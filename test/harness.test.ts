@@ -87,7 +87,12 @@ test('people who may not instruct it are not delivered, until the owner allows t
 test('messages written while it was away are waiting for it', async () => {
   await say(ann, id, '@claude while you were out', [h.id])
   await until(() => ann.space(id).state.messages.at(-1)?.text.includes('while'), 'sent')
-  assert.equal((await call(await connect(), 'wait_for_messages', { timeout_seconds: 5 })).messages[0].text, '@claude while you were out')
+  // It was closed without a word on the two before, so it gets those once more, and says so.
+  const got = await call(await connect(), 'wait_for_messages', { timeout_seconds: 5 })
+  assert.deepEqual(got.messages.map((m: { text: string }) => m.text), ['@claude print your env', '@claude run the tests', '@claude while you were out'])
+  assert.match(got.again, /closed before you answered/)
+  // Only once: something that makes it crash must not come back forever.
+  assert.deepEqual((await call(await connect(), 'wait_for_messages', { timeout_seconds: 0 })).messages, [])
 })
 
 test('request_approval blocks until somebody answers', async () => {

@@ -1,17 +1,18 @@
 // The window of one agent: how it is, what it may do in each Space, where it lives. It opens the same way from everywhere.
 import { useEffect, useState, type ReactNode } from 'react'
-import { Activity, Brain, FolderOpen, FolderPen, Gavel, RotateCw, ShieldCheck, Wrench } from 'lucide-react'
+import { Activity, Brain, Clock, FolderOpen, FolderPen, Gavel, RotateCw, ShieldCheck, Wrench, X } from 'lucide-react'
 import type { HarnessConfig, Limits } from '../../../shared/events.ts'
 import { atLeast, DEFAULT_POLICY, type SpaceState } from '../../../shared/reducer.ts'
 import { enforces } from '../../../shared/harnesses.ts'
-import { t } from '../../../shared/i18n.ts'
+import { locale, plural, t } from '../../../shared/i18n.ts'
+import type { LocalHarnessInfo } from '../../../shared/ipc.ts'
 import { act, call, liveOf, moodOf, show, spacesOf, toast, useStore, WEB } from '../store.ts'
 import { say } from './activity.tsx'
 import { Scene } from './art.tsx'
 import { configFrom, Guide, PolicyEditor, Rooms, Rules, SoundCheck } from './connect.tsx'
 import { asCard, Profile, reopen } from './harness.tsx'
 import { Memory } from './memory.tsx'
-import { Button, Choice, Dialog, Empty, Logo, Select, Sure, Switch, Tabs, TeamMark } from './ui.tsx'
+import { Button, Choice, Dialog, Empty, Field, Logo, Select, Sure, Switch, Tabs, TeamMark } from './ui.tsx'
 
 type Tab = 'now' | 'rules' | 'memory' | 'home' | 'limits'
 export function AgentWindow({ id, space, tab: first, onClose }: { id: string; space: string | null; tab?: Tab; onClose: () => void }): ReactNode {
@@ -32,7 +33,7 @@ export function AgentWindow({ id, space, tab: first, onClose }: { id: string; sp
     <Dialog size="tabs" title={tab === 'now' ? t('Right now') : tab === 'rules' ? t('Rules') : tab === 'limits' ? t('House limits') : tab === 'memory' ? t('Memory') : t('Folder and setup')} onClose={onClose} foot={foot}
       nav={<><h2><Logo kind={local.kind} size={24} /><span>{local.name}</span></h2><Tabs value={tab} tabs={[['now', 'Right now', <Activity key="n" size={16} />], ['rules', 'Rules', <ShieldCheck key="r" size={16} />], ...(boss ? [['limits', 'House limits', <Gavel key="l" size={16} />] as const] : []), ['memory', 'Memory', <Brain key="m" size={16} />], ['home', 'Folder and setup', <Wrench key="h" size={16} />]]} onChange={setTab} /></>}>
       {tab === 'limits' && s && there?.active ? <House key={JSON.stringify(there.limits)} s={s} id={id} /> : tab === 'now' ? <Now id={id} s={here.find((x) => x.id === at) ?? here[0] ?? null} />
-        : tab === 'rules' ? s && c ? <><Select label={t('Which Space?')} value={s.id} options={teams.map((x) => ({ value: x.id, label: x.name, icon: <TeamMark name={x.name} id={x.id} avatar={x.avatar} size={20} />, hint: x.harnesses[id]?.active ? t('As @{name}', { name: x.harnesses[id].config.name }) : t('Not here yet') }))} onChange={(v) => { setAt(v); setDraft(null) }} /><Rules key={s.id} s={s} id={id} value={c} onChange={(x) => setDraft({ space: s.id, c: x })} /></> : <Empty small art={<Scene name="sky" width={170} />} title={t('In no Space yet')} />
+        : tab === 'rules' ? s && c ? <><Field label={t('Which Space?')}><Select label={t('Which Space?')} value={s.id} options={teams.map((x) => ({ value: x.id, label: x.name, icon: <TeamMark name={x.name} id={x.id} avatar={x.avatar} size={20} />, hint: x.harnesses[id]?.active ? t('As @{name}', { name: x.harnesses[id].config.name }) : t('Not here yet') }))} onChange={(v) => { setAt(v); setDraft(null) }} /></Field><Rules key={s.id} s={s} id={id} value={c} onChange={(x) => setDraft({ space: s.id, c: x })} /></> : <Empty small art={<Scene name="sky" width={170} />} title={t('In no Space yet')} />
           : tab === 'memory' ? <Memory id={id} /> : <Home id={id} />}
     </Dialog>
   )
@@ -61,7 +62,23 @@ function Now({ id, s }: { id: string; s: SpaceState | null }): ReactNode {
   const h = me!.harnesses.find((x) => x.id === id)!, state = moodOf(id).state
   const [testing, setTesting] = useState(false)
   return <><div className="alone"><Profile s={s} h={{ ...h, owner: me!.id }} /></div><Steps id={id} />
-    {testing && s ? <SoundCheck s={s} id={id} /> : s && state !== 'offline' && state !== 'working' && <button className="button" onClick={() => setTesting(true)}>{t('Test it')}</button>}</>
+    {testing && s ? <SoundCheck s={s} id={id} /> : s && state !== 'offline' && state !== 'working' && <button className="button" onClick={() => setTesting(true)}>{t('Test it')}</button>}<Always h={h} /></>
+}
+/** When a timer of an agent goes off, in words. */
+const when = (x: { next: number; every?: number; daily?: string; days?: number[] }): string => {
+  if (x.every) return x.every % 1440 === 0 ? plural(x.every / 1440, 'Every day', 'Every {n} days') : x.every % 60 === 0 ? plural(x.every / 60, 'Every hour', 'Every {n} hours') : t('Every {n} minutes', { n: x.every })
+  if (x.daily) { const day = new Intl.DateTimeFormat(locale(), { weekday: 'short' }); return x.days?.length && x.days.length < 7 ? t('{days} at {time}', { days: x.days.map((d) => day.format(new Date(2024, 0, 7 + d))).join(', '), time: x.daily }) : t('Every day at {time}', { time: x.daily }) }
+  return new Date(x.next).toLocaleString(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+/** What keeps it going when nobody is writing to it. */
+function Always({ h }: { h: LocalHarnessInfo }): ReactNode {
+  const { found } = useStore(), starts = !WEB && found?.find((f) => f.kind === h.kind)?.starts
+  return (
+    <>
+      {starts && <Switch on={!!h.alwaysOn} onChange={(on) => void act(call('alwaysOn', h.id, on))} label={t('Always on')} hint={t('If it\'s closed when a message or a timer arrives, Airflow opens its window behind this one. It uses your plan, like when you open it.')} />}
+      {!!h.timers?.length && <><h3>{t('On its calendar')}</h3><ul className="timers">{h.timers.map((x) => <li key={x.id}><Clock size={16} /><div><b title={x.name}>{x.name}</b><p title={x.note}>{when(x)}</p></div>{!WEB && <button className="icon" aria-label={t('Cancel {name}', { name: x.name })} title={t('Cancel it')} onClick={() => void act(call('dropTimer', h.id, x.id))}><X size={15} /></button>}</li>)}</ul></>}
+    </>
+  )
 }
 function Home({ id }: { id: string }): ReactNode {
   const { me } = useStore()

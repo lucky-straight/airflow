@@ -39,10 +39,11 @@ export async function logIn(http: string, rawName: string, password: string): Pr
   return seed
 }
 
-export interface Trip { id: string; secret: string; code: string; url: string }
+/** `direct`: GitHub sends the browser back to the web app, which shows `confirm` instead of asking to compare a code. */
+export interface Trip { id: string; secret: string; code: string; url: string; direct?: boolean; confirm?: string }
 export interface Look { sure: boolean; login: string | null; user: string | null; answer: string | null }
-export const startGitHub = (http: string): Promise<Trip> => ask(http, 'github', {})
-export const lookGitHub = (http: string, t: Trip): Promise<Look> => ask(http, 'github/look', { id: t.id, secret: t.secret })
+export const startGitHub = (http: string, web = false): Promise<Trip> => ask(http, 'github', web ? { web } : {})
+export const lookGitHub = (http: string, t: Trip): Promise<Look> => ask(http, 'github/look', { id: t.id, secret: t.secret, ...(t.confirm ? { confirm: t.confirm } : {}) })
 /** GitHub tells who you are, but it has no key of yours. One of your devices hands it over, once you press Allow there. */
 export async function askDevices(http: string, t: Trip, seed: string): Promise<string> {
   const { boxKey } = c.identity(seed)

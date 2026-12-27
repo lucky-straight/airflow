@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { notesFile } from './agenda.ts'
 import { fileName, projectOf, write, type Machine } from './connect.ts'
 import type { LocalHarness } from './keep.ts'
 import type { MemoryFile } from '../shared/ipc.ts'
@@ -20,7 +21,7 @@ export function memoryDir(m: Machine, h: Pick<LocalHarness, 'kind' | 'dir'>): st
   const all = [...new Set([projectOf(real), real, h.dir])].map((d) => join(root, mangled(d), 'memory'))
   return all.find(existsSync) ?? all[0]
 }
-function spots(m: Machine, h: Pick<LocalHarness, 'kind' | 'dir'>): Spot[] {
+function spots(m: Machine, h: Pick<LocalHarness, 'kind' | 'dir'> & { id?: string }): Spot[] {
   const claude = m.env.CLAUDE_CONFIG_DIR ?? join(m.home, '.claude'), dir = memoryDir(m, h)
   const here = (...names: string[]): Spot[] => (h.dir ? names.map((n, i): Spot => ({ file: join(h.dir!, n), sort: 'project', offer: i === 0 })) : [])
   const always = (file: string): Spot => ({ file, sort: 'always', offer: true })
@@ -35,16 +36,18 @@ function spots(m: Machine, h: Pick<LocalHarness, 'kind' | 'dir'>): Spot[] {
     crush: () => here('CRUSH.md', 'AGENTS.md'),
     cursor: () => [...here('AGENTS.md', '.cursorrules'), ...(h.dir ? inside(join(h.dir, '.cursor/rules'), /\.mdc?$/).map((file): Spot => ({ file, sort: 'project' })) : [])]
   }
-  return [...(own[h.kind] ?? (() => here('AGENTS.md')))(), ...kept]
+  // What it asked Airflow to remember for it.
+  const notes = h.id && existsSync(notesFile(m.data, h.id)) ? [{ file: notesFile(m.data, h.id), sort: 'memory' as const }] : []
+  return [...(own[h.kind] ?? (() => here('AGENTS.md')))(), ...notes, ...kept]
 }
 const stamp = (text: string): string => createHash('sha256').update(text).digest('base64url').slice(0, 22)
 const text = (file: string): string => readFileSync(file, 'utf8')
 
-export function memories(m: Machine, h: Pick<LocalHarness, 'kind' | 'dir'>): MemoryFile[] {
+export function memories(m: Machine, h: Pick<LocalHarness, 'kind' | 'dir'> & { id?: string }): MemoryFile[] {
   return spots(m, h).flatMap(({ file, sort, offer }): MemoryFile[] => {
     const s = existsSync(file) ? statSync(file) : null
     if (s ? !s.isFile() : !offer) return []
-    return [{ path: file, name: basename(file), place: fileName(m, file), sort, size: s?.size ?? null, at: s?.mtimeMs ?? null }]
+    return [{ path: file, name: h.id && file === notesFile(m.data, h.id) ? 'Airflow notes.md' : basename(file), place: fileName(m, file), sort, size: s?.size ?? null, at: s?.mtimeMs ?? null }]
   })
 }
 /** Only the files of the list: the window never gets to choose a path of its own. */

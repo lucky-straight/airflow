@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { AtSign, Bot, Clock, CornerUpLeft, Eye, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2 } from 'lucide-react'
+import { ArrowDown, AtSign, Bot, Clock, CornerUpLeft, Eye, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2 } from 'lucide-react'
 import { EMOJI } from '../../../shared/events.ts'
 import { atLeast, eligibleVoters, inChannel, mayInstruct, votesNeeded, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
@@ -153,7 +153,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   const [limit, setLimit] = useState(150)
   const [number, setNumber] = useState(''), [editing, setEditing] = useState(''), [pins, setPins] = useState(false)
   const list = useRef<HTMLDivElement>(null)
-  const stick = useRef(true), top = useRef(0)
+  const stick = useRef(true), top = useRef(0), [far, setFar] = useState(false)
   const all = s.messages.filter((m) => m.channel === channel && !m.deleted)
   const shown = all.slice(-limit)
   const last = all.at(-1)
@@ -187,6 +187,9 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   const busy = Object.values(s.harnesses).filter((h) => h.active && inChannel(s, h, channel)).map((h) => ({ h, l: liveOf(h.id) })).filter((x) => x.l && x.l.state === 'working' && (!x.l.channel || x.l.channel === channel))
   const news = from > 0 ? all.filter((m) => m.seq > from && m.seq <= until && !isMine(m.author)) : [], pinned = s.pins.map((id) => s.index.get(id)!).filter((m) => m && m.channel === channel && !m.deleted).reverse()
   const decisions = all.filter((m) => needsMe(s, m))
+  // What arrived while the reader was further up.
+  const end = useRef(s.seq); if (!far) end.current = s.seq
+  const late = far ? all.filter((m) => m.seq > end.current && !isMine(m.author)).length : 0
   const c = s.channels[channel], home = c.agents ? roomOf(s, null) : undefined
   const live = pref('live', window.innerWidth > 1180), crew = agentsOf(s).filter((h) => inChannel(s, h, channel))
   const rows = useMemo(() => shown.map((m, i) => {
@@ -208,7 +211,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
           // New content also fires scroll events: only moving up means that the reader left the bottom.
           const el = e.currentTarget
           if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) stick.current = true; else if (el.scrollTop < top.current) stick.current = false
-          top.current = el.scrollTop
+          top.current = el.scrollTop; setFar(el.scrollHeight - el.scrollTop - el.clientHeight > 320)
         }}>
           <div className={`inner ${all.length ? '' : 'blank'}`}>
             {all.length > limit && <button className="link more" onClick={() => setLimit(limit + 200)}>{t('Older messages')}</button>}
@@ -226,6 +229,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
           </div>
         </div>
         <div className="bottom">
+          {far && <button className="to-end" title={t('Go to the last message')} aria-label={t('Go to the last message')} onClick={() => { stick.current = true; list.current!.scrollTo({ top: list.current!.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }}><ArrowDown size={18} />{late > 0 && <em>{late > 99 ? '99+' : late}</em>}</button>}
           {c.agents ? <div className="agents-only"><Bot size={18} /><p><b>{t('This one is for the agents')}</b>{t('You can read everything. When they need you, they ask in a channel with people.')}</p>{home && <button className="button small" onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: home })}>{t('Go to #{name}', { name: s.channels[home].name })}</button>}</div>
           : levelOf(s, channel) !== 'write' ? <div className="agents-only"><Eye size={18} /><p><b>{t('You\'re here to read')}</b>{t('Only some people write in this channel. An admin can let you in.')}</p></div>
           : <Composer key={channel} s={s} channel={channel} reply={reply} setReply={setReply} onEditLast={() => { const m = all.findLast((x) => isMine(x.author) && !x.poll && !gifIn(x.text)); if (m) { setEditing(m.id); document.getElementById('m-' + m.id)?.scrollIntoView({ block: 'nearest' }) } }} />}

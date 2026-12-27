@@ -10,11 +10,13 @@ import type { Monitor } from './monitor.ts'
 import type { LocalHarness } from './keep.ts'
 import { CAPABILITIES, EMOJI, type Body, type FileRef } from '../shared/events.ts'
 import { activeMembers, approved, effectivePolicy, eligibleVoters, has, inChannel, mayInstruct, progress, skillsFor, votesNeeded, type Message, type Skill, type SpaceState } from '../shared/reducer.ts'
-import { crewFor, disband, gather, keepsCards, missing, parts, patience, take, type Crew } from './jobs.ts'
+import { answerOf, crewFor, join as joinCrew, keepsCards, missing, parts, take, type Crew } from './jobs.ts'
+import { AHEAD, dropTimer, hand, MIN_EVERY, note, notes, setTimer } from './agenda.ts'
+import { newId } from './crypto.ts'
 import { secret } from './policy.ts'
 import { findMentions } from '../shared/mentions.ts'
 
-export interface Ctx { engine: Engine; monitor: Monitor; github: GitHub; signal: AbortSignal }
+export interface Ctx { engine: Engine; monitor: Monitor; github: GitHub; signal: AbortSignal; /** Where the notes of an agent are. */ notes?: (id: string) => string }
 export interface ToolResult { data: unknown; images?: { data: string; mimeType: string }[] }
 export interface Tool { name: string; description: string; input: z.ZodRawShape; readOnly: boolean; run: (h: LocalHarness, args: any, ctx: Ctx) => Promise<ToolResult> }
 
@@ -66,6 +68,33 @@ export const answered = new Set<string>()
 /** Messages an agent already got in some other way than by waiting. */
 const handed = new Set<string>()
 
+/** Among agents a conversation goes on without writing a name every time: whoever wrote there a moment ago hears the answer. */
+const talking = (s: SpaceState, id: string, m: Message): boolean => {
+  if (!s.channels[m.channel].agents || !s.harnesses[m.author] || m.mentions.some((x) => s.harnesses[x])) return false
+  for (let i = s.messages.length - 1; i >= 0; i--) { const x = s.messages[i]; if (x.ts < m.ts - 20 * 60_000) return false; if (x.seq < m.seq && x.author === id && x.channel === m.channel) return true }
+  return false
+}
+/** Requests that a busy agent already knows about. */
+const mentioned = new Set<string>()
+/** Up to where each agent has heard the talk of the others. */
+const ears = new Map<string, number>()
+/** What the other agents said among themselves since the last time, for an agent that is busy or was not called. It is news, not a request. */
+export function overheard(engine: Engine, h: LocalHarness): string[] {
+  return engine.homes(h.id).flatMap(({ space, channels }) => {
+    const s = space.state, key = `${h.id}|${space.id}`, from = ears.get(key) ?? s.seq
+    ears.set(key, s.seq)
+    return s.messages.slice(-200).filter((m) => m.seq > from && s.channels[m.channel].agents && channels.includes(m.channel) && m.author !== h.id && !m.deleted && !m.poll && !m.mentions.includes(h.id) && !handed.has(`${h.id}|${m.id}`) && !mentioned.has(`${h.id}|${m.id}`))
+      .slice(-5).map((m) => `@${nameOf(space, m.author)} in #${s.channels[m.channel].name}: ${m.text.replace(/\s+/g, ' ').slice(0, 300)}`)
+  })
+}
+/** Requests that wait for an agent while it works, in a line each. They are told once. */
+export function knocking(engine: Engine, h: LocalHarness): string[] {
+  return pending(engine, h).filter((x) => !mentioned.has(`${h.id}|${x.message.id}`)).slice(0, 5).map(({ space, message: m, decision }) => {
+    mentioned.add(`${h.id}|${m.id}`)
+    return decision ? `your poll "${m.poll!.question.slice(0, 120)}" was decided` : `${nameOf(space, m.author)} in ${channelRef(space, m.channel)}: ${m.text.replace(/\s+/g, ' ').slice(0, 300)}`
+  })
+}
+
 /** What arrived for this harness since its last look: messages addressed to it and answers to its polls. */
 export function pending(engine: Engine, h: LocalHarness): { space: Space; message: Message; decision: boolean }[] {
   const out: { space: Space; message: Message; decision: boolean }[] = []
@@ -79,7 +108,7 @@ export function pending(engine: Engine, h: LocalHarness): { space: Space; messag
         const reply = m.replyTo ? s.index.get(m.replyTo)?.author === h.id : false
         const fromPerson = !s.harnesses[m.author]
         if (handed.has(`${h.id}|${m.id}`)) continue
-        if (m.mentions.includes(h.id) || reply || (hs.config.listen === 'all' && fromPerson && !m.mentions.some((x) => s.harnesses[x]))) mine.unshift({ space, message: m, decision: false })
+        if (m.mentions.includes(h.id) || reply || talking(s, h.id, m) || (hs.config.listen === 'all' && fromPerson && !m.mentions.some((x) => s.harnesses[x]))) mine.unshift({ space, message: m, decision: false })
       }
       // Polls stay answerable for a while, so look back a bit further than the cursor.
       if (m.seq < from - 5000) break
@@ -101,10 +130,12 @@ export function markDelivered(engine: Engine, h: LocalHarness): void {
 export function until<T>(ctx: Ctx, seconds: number, check: () => T | null): Promise<T | null> {
   return new Promise((resolve) => {
     const done = (v: T | null): void => {
-      clearTimeout(timer); ctx.engine.off('event', look); ctx.engine.off('gone', look); ctx.engine.off('replaced', look); ctx.signal.removeEventListener('abort', abort); resolve(v)
+      clearTimeout(timer); clearInterval(beat); ctx.engine.off('event', look); ctx.engine.off('gone', look); ctx.engine.off('replaced', look); ctx.signal.removeEventListener('abort', abort); resolve(v)
     }
     const look = (): void => { const v = check(); if (v !== null) done(v) }
     const abort = (): void => done(null)
+    // Time changes things too: a timer goes off, an agent stops working.
+    const beat = setInterval(look, 1500)
     const timer = setTimeout(() => done(null), seconds * 1000)
     ctx.engine.on('event', look); ctx.engine.on('gone', look); ctx.engine.on('replaced', look)
     if (ctx.signal.aborted) return done(null)
@@ -210,6 +241,8 @@ export async function putCards(engine: Engine, h: LocalHarness, at: { space: Spa
 
 /** Agents that already know who and where they are. The others are told together with their first message. */
 export const greeted = new Set<string>()
+/** Agents whose program was started again since they last listened. */
+export const restarted = new Set<string>()
 /** What was told about skills and house rules, to say it again when it changes. */
 const told = new Map<string, string>()
 const lore = (engine: Engine, h: LocalHarness): string => engine.homes(h.id).flatMap(({ space }) => skillsFor(space.state, h.id).map((x) => x.id + x.at)).join()
@@ -222,10 +255,12 @@ function loreOf(s: SpaceState, h: LocalHarness): Record<string, unknown> {
     ...(skills.length ? { skills: skills.map((x) => ({ name: x.name, use_it_for: x.description })) } : {})
   }
 }
-function contextOf(h: LocalHarness, { engine, monitor }: Pick<Ctx, 'engine' | 'monitor'>): unknown {
+function contextOf(h: LocalHarness, { engine, monitor, notes: file }: Pick<Ctx, 'engine' | 'monitor' | 'notes'>): unknown {
   greeted.add(h.id); told.set(h.id, lore(engine, h))
+  const kept = file ? notes(file(h.id)) : ''
   return {
-    you: h.name, working_folder: h.dir,
+    you: h.name, working_folder: h.dir, now: new Date().toString(),
+    ...(kept ? { your_notes: kept } : {}), ...(h.timers?.length ? { your_timers: timersOf(h) } : {}),
     chats: engine.homes(h.id).map(({ space: s, channels }) => {
       const me = s.state.harnesses[h.id]
       return {
@@ -242,10 +277,12 @@ function contextOf(h: LocalHarness, { engine, monitor }: Pick<Ctx, 'engine' | 'm
     permissions_help: 'allow: go ahead. ask: call request_approval and act only if approved. deny: do not do it.'
   }
 }
+const timersOf = (h: LocalHarness): unknown[] => (h.timers ?? []).map((t) => ({ name: t.name, note: t.note, next: new Date(t.next).toString(), ...(t.every ? { every_minutes: t.every } : {}), ...(t.daily ? { daily_at: t.daily, ...(t.days ? { days: t.days } : {}) } : {}) }))
 const sharing = (s: Space, h: LocalHarness, c: Crew): unknown => {
-  const names = c.all.filter((x) => x !== h.id).map((x) => '@' + nameOf(s, x)), room = `#${s.state.channels[c.room].name}`
+  const names = c.all.filter((x) => x !== h.id).map((x) => '@' + nameOf(s, x)), room = `#${s.state.channels[c.room].name}`, out = c.lead !== h.id && answerOf(s.state, c)
+  if (out) return { others: names, room: c.room, already_answered: out.text.slice(0, 4000), what_to_do: `You were all asked, and @${nameOf(s, c.lead)} already answered for everybody. If the answer is wrong or something important is missing, tell @${nameOf(s, c.lead)} in ${room}. Otherwise there is nothing to do: go back to wait_for_messages.` }
   return c.lead === h.id
-    ? { others: names, room: c.room, what_to_do: `You were all asked, and one answer is expected. You write it. First talk with ${names.join(', ')} in ${room}: share out the work or compare what you found. Then put everything together in this channel, saying who did what where it matters. If they have not said anything yet, send_message waits for them a little and shows you what they wrote.` }
+    ? { others: names, room: c.room, what_to_do: `You were all asked, and one answer is expected. You write it, once: do not announce it in this channel, because what you send there is the answer. First talk with ${names.join(', ')} in ${room}: share out the work or compare what you found. Then put everything together in this channel, saying who did what where it matters. If they have not said anything yet, send_message waits for them a little and shows you what they wrote.` }
     : { others: names, room: c.room, what_to_do: `You were all asked, and one answer is expected. @${nameOf(s, c.lead)} writes it. Do your part with your usual care, then send it to @${nameOf(s, c.lead)} in ${room}, not in this channel.` }
 }
 /** Two agents on the same files get in each other's way, so they are told before they start. */
@@ -258,24 +295,39 @@ function headsUp({ monitor }: Ctx, h: LocalHarness, s: Space): Record<string, un
 async function listen(h: LocalHarness, ctx: Ctx, seconds?: number): Promise<Record<string, unknown>> {
   let replaced = false
   const over = (id: string): void => { if (id === h.id) { replaced = true } }
+  // It comes back to listen, so the job is over. If its program was closed halfway, it gets the job once more.
+  const lost = restarted.delete(h.id) && h.doing && !h.doing.again && Date.now() - h.doing.at < 86_400_000 ? h.doing : null
+  if (!lost && h.doing) { h.doing = undefined; ctx.engine.vault.save() }
+  const old = lost ? lost.messages.flatMap(({ space, id }): ReturnType<typeof pending> => { const s = ctx.engine.spaces.get(space), m = s?.state.index.get(id); return s && m && !m.deleted && ctx.engine.homes(h.id).some((x) => x.space === s && x.channels.includes(m.channel)) && (m.poll || mayInstruct(s.state, s.state.harnesses[h.id], m.author, s.state.channels[m.channel].agents)) ? [{ space: s, message: m, decision: !!m.poll }] : [] }) : []
+  if (lost?.due.length) h.inbox = [...lost.due, ...(h.inbox ?? [])]
   ctx.engine.on('replaced', over)
-  const found = await ctx.monitor.during(h.id, 'waits', () => until(ctx, waitSeconds(h, seconds), () => { if (replaced) return []; const p = pending(ctx.engine, h); return p.length ? p : null })).finally(() => ctx.engine.off('replaced', over))
+  const found = await ctx.monitor.during(h.id, 'waits', () => until(ctx, waitSeconds(h, seconds), () => { if (replaced) return []; const p = [...old, ...pending(ctx.engine, h)]; return p.length || h.inbox?.length ? p : null })).finally(() => ctx.engine.off('replaced', over))
   if (replaced) return { messages: [], note: 'Another session took your place in Airflow. Stop here and do not call Airflow again.' }
   if (ctx.signal.aborted) ctx.monitor.left(h.id)
   if (!found || ctx.signal.aborted) return { messages: [], note: 'Nothing new. Call wait_for_messages again to keep listening.' }
+  const news = overheard(ctx.engine, h)
+  // A timer of a chat it is no longer in has nobody to talk to.
+  const due = hand(h, found.map((x) => ({ space: x.space.id, id: x.message.id }))).filter((x) => ctx.engine.homes(h.id).some((y) => y.space.id === x.space && y.channels.includes(x.channel)))
+  if (lost && h.doing) h.doing.again = true
   markDelivered(ctx.engine, h)
-  const last = found.at(-1)!
-  focus.set(h.id, { space: last.space.id, channel: last.message.channel })
+  if (!found.length && !due.length) return { messages: [], note: 'Nothing new. Call wait_for_messages again to keep listening.' }
+  const at = found.length ? { space: found.at(-1)!.space, channel: found.at(-1)!.message.channel } : { space: ctx.engine.space(due.at(-1)!.space), channel: due.at(-1)!.channel }
+  focus.set(h.id, { space: at.space.id, channel: at.channel })
   const asked = found.findLast((x) => !x.decision && !x.space.state.harnesses[x.message.author])
-  const crew = asked ? gather(ctx.engine, ctx.monitor, h, asked.space, asked.message) : null
+  // A word that was for nobody in particular does not take an agent off the job it shares with the others.
+  const mine = found.findLast((x) => !x.decision && !x.space.state.harnesses[x.message.author] && (x.message.mentions.includes(h.id) || !!x.message.replyTo))
+  const crew = mine ? joinCrew(ctx.engine, ctx.monitor, h, mine.space, mine.message) : null
   if (asked) take(h, asked.space, asked.message, crew)
-  if (!last.space.state.channels[last.message.channel].agents) people.set(h.id, last.message.channel)
-  ctx.monitor.begin(h.id, last.message.channel)
+  if (!at.space.state.channels[at.channel].agents) people.set(h.id, at.channel)
+  ctx.monitor.begin(h.id, at.channel)
   return {
+    ...(lost ? { again: 'You were closed before you answered this, so here it is once more. Look at what is already done before you start over.' } : {}),
+    ...(due.length ? { events: due.map((x) => ({ event: ({ timer: 'your timer went off', unsent: 'a message of yours could not be sent', lead: 'now you write the answer' } as const)[x.kind], name: x.title, text: x.text, channel: x.channel, where: channelRef(ctx.engine.space(x.space), x.channel), at: new Date(x.at).toISOString() })) } : {}),
+    ...(news.length ? { overheard: news } : {}),
     ...(!greeted.has(h.id) ? { context: contextOf(h, ctx) } : told.get(h.id) !== lore(ctx.engine, h) ? { changed_here: (told.set(h.id, lore(ctx.engine, h)), ctx.engine.homes(h.id).map(({ space }) => ({ chat: space.state.name, ...loreOf(space.state, h) }))) } : {}),
     messages: found.map(({ space, message, decision }) => ({ ...(decision ? { event: 'your poll was decided' } : {}), ...describe(space, message), ...(crew?.request === message.id ? { shared_with: sharing(space, h, crew) } : {}) })),
-    ...headsUp(ctx, h, last.space),
-    note: 'Answer in the same channel with send_message and wait: true, which also brings you the next message.'
+    ...headsUp(ctx, h, at.space),
+    note: found.length ? 'Answer in the same channel with send_message and wait: true, which also brings you the next message.' : 'Do what the timer says. Write in the channel only if there is something people need to know, otherwise call wait_for_messages again.'
   }
 }
 
@@ -300,25 +352,39 @@ export const TOOLS: Tool[] = [
   tool('send_message', 'Writes in a chat. Markdown works. Mention people with @Name. Attach images or documents by path.', false, {
     text: z.string().max(20_000), channel, reply_to: z.string().optional().describe('Id of the message you are answering'),
     files: z.array(z.string()).max(10).optional().describe('Absolute paths, inside the working folder or the temp folder'),
-    tasks: cards, wait: z.boolean().optional().describe('true: after sending, stay on the line and return the next messages, like wait_for_messages. Use it for your last answer, it saves a step.')
+    tasks: cards, send_at: z.string().optional().describe('ISO date: keep it and send it then, as it is'), remember: z.array(z.string().min(1).max(500)).max(10).optional().describe('Short notes to yourself, one fact each. You get them back when you start again. Never put passwords or keys here'),
+    wait: z.boolean().optional().describe('true: after sending, stay on the line and return the next messages, like wait_for_messages. Use it for your last answer, it saves a step.')
   }, async (h, a, ctx) => {
     const { engine } = ctx
+    if (a.remember && ctx.notes) note(ctx.notes(h.id), a.remember)
     let at = a.reply_to && !a.channel ? (() => { const f = findMessage(engine, h, a.reply_to!); return { space: f.space, channel: f.message.channel } })() : findChannel(engine, h, a.channel)
+    if (a.send_at) {
+      const when = Date.parse(a.send_at), later = (h.later ??= [])
+      if (!(when > Date.now()) || when > Date.now() + AHEAD) throw new Error('send_at has to be in the next 90 days.')
+      if (a.files?.length) throw new Error('A message for later cannot carry files. Set a timer instead, and send them then.')
+      if (later.length >= 20) throw new Error('You have 20 messages waiting already.')
+      later.push({ id: newId(), at: when, space: at.space.id, channel: at.channel, text: a.text }); engine.vault.save()
+      return { data: { scheduled: new Date(when).toString(), ...(a.wait ? await listen(h, ctx) : {}) } }
+    }
     let crew = crewFor(engine, ctx.monitor, h, at.channel), text = a.text, moved = ''
     if (crew && crew.lead !== h.id) {
       // One answer was asked of all of them, so this part goes to the one that writes it.
       const leadId = crew.lead, lead = nameOf(at.space, leadId)
-      moved = `Sent to @${lead} in #${at.space.state.channels[crew.room].name} instead: it answers for all of you.`
+      moved = answerOf(at.space.state, crew) ? `Sent to @${lead} in #${at.space.state.channels[crew.room].name} instead: the answer is already out, and @${lead} can correct it.` : `Sent to @${lead} in #${at.space.state.channels[crew.room].name} instead: it answers for all of you.`
       at = { space: at.space, channel: crew.room }; crew = null
       if (!findMentions(at.space.state, text).includes(leadId)) text = `@${lead} ${text}`
     } else if (crew) {
       const c = crew
-      if (missing(ctx.monitor, at.space.state, c)) await until(ctx, patience(c), () => (missing(ctx.monitor, at.space.state, c) ? null : true))
+      const late = (): string[] => missing(ctx.monitor, at.space.state, c)
+      if (late().length) await until(ctx, waitSeconds(h) - 5, () => (late().length ? null : true))
+      if (ctx.signal.aborted) return { data: { sent: false } }
       const fresh = parts(at.space.state, c).filter((m) => m.seq > (h.cursors[at.space.id] ?? 0) && !c.seen.has(m.id))
       if (fresh.length) {
         for (const m of fresh) { c.seen.add(m.id); handed.add(`${h.id}|${m.id}`) }
         return { data: { sent: false, from_the_others: fresh.map((m) => describe(at.space, m)), note: 'Not sent yet: this is what the others wrote. Put it together with yours and call send_message again.' } }
       }
+      const still = late()
+      if (still.length) return { data: { sent: false, note: `Not sent yet: ${still.map((x) => '@' + nameOf(at.space, x)).join(', ')} ${still.length > 1 ? 'are' : 'is'} still working on this. Call send_message again to keep waiting.` } }
     }
     const together = crew ? [...new Set(parts(at.space.state, crew).map((m) => m.author))] : []
     const agents = at.space.state.channels[at.channel].agents
@@ -336,8 +402,22 @@ export const TOOLS: Tool[] = [
     if (a.tasks) keepsCards(h)
     if (a.tasks) void putCards(engine, h, at, a.tasks).catch(() => {})
     const id = await engine.publish(at.space.id, { type: 'message.send', channel: at.channel, text, replyTo: moved ? null : a.reply_to ?? null, mentions: findMentions(at.space.state, text), files, ...(together.length ? { with: together } : {}), ...(work && at.space.state.harnesses[h.id].config.shareActivity ? { work } : {}) }, h.id)
-    if (crew) disband(h)
+    // It answered, so there is nothing to hand it again if it is closed now.
+    if (h.doing?.messages.some((m) => at.space.state.index.get(m.id)?.channel === at.channel || moved)) { h.doing = undefined; engine.vault.save() }
     return { data: { id, sent_to: channelRef(at.space, at.channel), ...(moved ? { note: moved } : {}), ...(a.wait ? await listen(h, ctx) : {}) } }
+  }),
+  tool('set_timer', 'Reminds you of something later: a follow up, a check that repeats, a report every morning. When it goes off, wait_for_messages gives you the note. With the name of an existing timer it changes it, with cancel it removes it, with nothing it lists yours. Your timers work while Airflow is open on this computer.', false, {
+    name: z.string().min(1).max(80).optional(), note: z.string().max(2000).optional().describe('What to do then, written for yourself: you may have forgotten the rest'), channel,
+    in_minutes: z.number().min(1).max(129_600).optional(), at: z.string().optional().describe('ISO date with time zone, once'), every_minutes: z.number().int().min(MIN_EVERY).max(43_200).optional(),
+    daily_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe('HH:MM in the time zone of this computer'), days: z.array(z.number().int().min(0).max(6)).max(7).optional().describe('With daily_at. 0 is Sunday'), cancel: z.boolean().optional()
+  }, async (h, a, { engine }) => {
+    if (a.name && a.cancel) dropTimer(engine, h, a.name)
+    else if (a.name) {
+      if (!a.note) throw new Error('Write in note what you will have to do.')
+      const at = findChannel(engine, h, a.channel)
+      setTimer(engine, h, { space: at.space.id, channel: at.channel }, { name: a.name, note: a.note, in_minutes: a.in_minutes, at: a.at, every_minutes: a.every_minutes, daily_at: a.daily_at, days: a.days })
+    }
+    return { data: { now: new Date().toString(), timers: timersOf(h), ...(h.later?.length ? { messages_for_later: h.later.map((x) => ({ at: new Date(x.at).toString(), text: x.text.slice(0, 200) })) } : {}) } }
   }),
   tool('edit_message', 'Rewrites one of your messages. Useful for a progress update that stays in place.', false, { message: z.string(), text: z.string().min(1).max(20_000) }, async (h, a, { engine }) => {
     const { space } = findMessage(engine, h, a.message)

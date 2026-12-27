@@ -302,7 +302,7 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
     const value = make(); q('INSERT INTO meta VALUES(?, ?)').run(key, value); return value
   }
   const push = pusher(db, meta, opts.origin.replace(/^ws/, 'http'))
-  const account = accounts({ db, meta, tx, origin: opts.origin.replace(/^ws/, 'http'), github: opts.github, toUser })
+  const account = accounts({ db, meta, tx, origin: opts.origin.replace(/^ws/, 'http'), app: opts.app, github: opts.github, toUser })
   Object.assign(ops, account.ops)
 
   const ipOf = (req: IncomingMessage): string =>

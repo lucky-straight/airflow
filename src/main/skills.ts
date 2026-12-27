@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib'
 import { parse } from 'yaml'
 import type { Engine } from './engine.ts'
 import { mimeOf } from '../shared/mime.ts'
+import { skillSource } from '../shared/source.ts'
 import { secret } from './policy.ts'
 
 export interface Offer { path: string; name: string; description: string; files: number; size: number }
@@ -41,7 +42,7 @@ export function readSkill(text: string, fallback: string): { name: string; descr
   return { name, description: String(head.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000), text: (m ? m[2] : text).trim() }
 }
 /** Accepts `owner/name` and any address inside a repository. */
-export const repoName = (x: string): string => { const m = x.trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\.git$/, '').split(/[?#]/)[0].split('/').slice(0, 2).join('/'); if (!REPO.test(m)) throw new Error('write it like owner/name, or paste its GitHub address'); return m }
+export const repoName = (x: string): string => skillSource(x).repo
 
 async function fetchRepo(repo: string, token: string | null): Promise<Map<string, Buffer>> {
   const known = parcels.get(repo)

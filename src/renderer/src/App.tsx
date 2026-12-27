@@ -2,8 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type R
 import { AtSign, BookOpen, Bot, ChevronDown, ChevronLeft, Files as FilesIcon, FolderGit2, Hash, Inbox, KanbanSquare, Link2, Lock, MessageCircle, Pencil, ScrollText, Plug, Plus, Search, Settings, UserPlus, Users, Vote, WandSparkles } from 'lucide-react'
 import { activeMembers, atLeast, can, has, type SpaceState } from '../../shared/reducer.ts'
 import { t } from '../../shared/i18n.ts'
-import { act, agentsOf, ago, call, changed, channelsOf, conversations, go, goBack, isMine, isRequest, levelOf, liveOf, moodOf, nameIn, narrow, needsMe, openChannel, openRooms, peerOf, pref, roomOf, scan, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
-import { AppMark, Avatar, Button, CopyLine, Dialog, Dot, Empty, Face, Field, Logo, ROLE, Switch, TeamMark } from './components/ui.tsx'
+import { act, agentsOf, ago, call, changed, channelsOf, conversations, go, goBack, isMine, isRequest, levelOf, liveOf, moodOf, moveChannel, nameIn, narrow, needsMe, openChannel, openRooms, peerOf, pref, roomOf, scan, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
+import { AppMark, Avatar, Button, CopyLine, Dialog, Dot, Empty, Face, Field, InApp, Logo, ROLE, Switch, TeamMark } from './components/ui.tsx'
 import { Crew, Scene } from './components/art.tsx'
 import { Jump } from './components/jump.tsx'
 import { UpdateCard } from './components/update.tsx'
@@ -93,18 +93,19 @@ export function App(): ReactNode {
       <Dock s={room0?.s ?? null} channel={room0?.channel ?? null} />
       <Suspense>
         {settings && <AppSettings onClose={() => show({ settings: false })} />}
-        {connect && <Connect key={connect.kind} s={spaces.get(connect.space ?? '') ?? null} kind={connect.kind} onClose={() => show({ connect: null })} />}
+        {connect && <Connect key={'plug' + connect.kind} s={spaces.get(connect.space ?? '') ?? null} kind={connect.kind} onClose={() => show({ connect: null })} />}
         {team && spaces.has(team.id) && <SpaceSettings s={spaces.get(team.id)!} first={team.tab} onClose={() => setTeam(null)} />}
         {invite && spaces.has(invite) && <Invite s={spaces.get(invite)!} onClose={() => setInvite(null)} />}
         {building && <NewSpace onClose={() => show({ building: false })} />}
         {tour && <Tour last={t('Got it')} onDone={() => show({ tour: false })} />}
       </Suspense>
-      {person && spaces.has(person.space) && <PersonWindow key={person.id} s={spaces.get(person.space)!} id={person.id} onClose={() => show({ person: null })} />}
-      {room && spaces.has(room.space) && <ChannelWindow key={room.id} s={spaces.get(room.space)!} id={room.id} onClose={() => show({ room: null })} />}
-      {agent && <AgentWindow key={agent.id} {...agent} onClose={() => show({ agent: null })} />}
-      {diff && <Diff key={diff.agent + diff.path} {...diff} onClose={() => show({ diff: null })} />}
+      {/* Each key starts with its own word: an agent can have two windows open, and two brothers with one key are drawn again and again. */}
+      {person && spaces.has(person.space) && <PersonWindow key={'person' + person.id} s={spaces.get(person.space)!} id={person.id} onClose={() => show({ person: null })} />}
+      {room && spaces.has(room.space) && <ChannelWindow key={'room' + room.id} s={spaces.get(room.space)!} id={room.id} onClose={() => show({ room: null })} />}
+      {agent && <AgentWindow key={'agent' + agent.id} {...agent} onClose={() => show({ agent: null })} />}
+      {diff && <Diff key={'diff' + diff.agent + diff.path} {...diff} onClose={() => show({ diff: null })} />}
       {viewer && <Viewer v={viewer} onClose={() => show({ viewer: null })} />}
-      {waker && <WakeWindow key={waker} id={waker} />}
+      {waker && <WakeWindow key={'wake' + waker} id={waker} />}
       {jump && <Jump onClose={() => show({ jump: false })} />}
       {add && <Add onClose={() => show({ add: false })} />}
       <Cards />
@@ -160,8 +161,9 @@ function UserBar(): ReactNode {
       <button className="icon" title={t('Settings')} aria-label={t('Settings')} onClick={() => { setOpen(false); show({ settings: true }) }}><Settings size={17} /></button></div>
   )
 }
-const Item = ({ on, onClick, icon, children, count, strong, end, dim }: { on?: boolean; dim?: boolean; onClick: () => void; icon: ReactNode; children: ReactNode; count?: number | string; strong?: boolean; end?: ReactNode }): ReactNode => (
-  <button className={`item ${strong ? 'strong' : ''} ${dim ? 'dim' : ''}`} aria-current={!!on} onClick={onClick}>{icon}<span>{children}</span>{count ? <em className={typeof count === 'number' && strong ? 'num' : ''}>{count}</em> : null}{end}</button>
+interface Drag { over: boolean; on: Pick<React.HTMLAttributes<HTMLElement>, 'draggable' | 'onDragStart' | 'onDragOver' | 'onDragEnd' | 'onDrop'> }
+const Item = ({ on, onClick, icon, children, count, strong, end, dim, drag }: { /** What makes it move among the others. */ drag?: Drag; on?: boolean; dim?: boolean; onClick: () => void; icon: ReactNode; children: ReactNode; count?: number | string; strong?: boolean; end?: ReactNode }): ReactNode => (
+  <button className={`item ${strong ? 'strong' : ''} ${dim ? 'dim' : ''} ${drag?.over ? 'over' : ''}`} aria-current={!!on} onClick={onClick} {...drag?.on}>{icon}<span>{children}</span>{count ? <em className={typeof count === 'number' && strong ? 'num' : ''}>{count}</em> : null}{end}</button>
 )
 function Section({ id, title, add, addLabel, children }: { id: string; title: string; add?: () => void; addLabel?: string; children: ReactNode }): ReactNode {
   const open = pref('open-' + id, true)
@@ -213,10 +215,15 @@ function InboxView({ list, quests }: { list: Conversation[]; quests: ReactNode }
 
 function TeamSide({ s, onSettings, onInvite }: { s: SpaceState; onSettings: () => void; onInvite: () => void }): ReactNode {
   const { view } = useStore()
-  const [channel, setChannel] = useState<'' | 'people' | 'agents'>('')
+  const [channel, setChannel] = useState<'' | 'people' | 'agents'>(''), [held, setHeld] = useState<string | null>(null), [over, setOver] = useState('')
   if (view.at !== 'space') return null
   const me = store.me!.id, rooms = openRooms(s), quiet = channelsOf(s).filter((c) => c.agents), current = roomOf(s, view.channel), agents = agentsOf(s), people = activeMembers(s)
   const tab = (x: typeof view.tab): void => go({ ...view, tab: x })
+  const drag = (list: typeof rooms, i: number): Drag | undefined => (list.length < 2 || !can(s, me, 'createChannels') ? undefined : {
+    over: held !== null && held !== list[i].id && over === list[i].id,
+    on: { draggable: true, onDragStart: (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', list[i].name); setHeld(list[i].id) }, onDragOver: (e) => { if (list.some((c) => c.id === held)) { e.preventDefault(); setOver(list[i].id) } },
+      onDragEnd: () => { setHeld(null); setOver('') }, onDrop: (e) => { e.preventDefault(); if (held && held !== list[i].id) void moveChannel(s, held, i); setHeld(null); setOver('') } }
+  })
   const asks = s.messages.filter((m) => !m.deleted && needsMe(s, m)).length
   const doing = Object.values(s.tasks).filter((x) => x.column === 'doing').length
   const plug = can(s, me, 'addHarness') ? (): void => show({ connect: { space: s.id } }) : undefined, invite = can(s, me, 'invite') ? onInvite : undefined
@@ -230,8 +237,8 @@ function TeamSide({ s, onSettings, onInvite }: { s: SpaceState; onSettings: () =
       {has(s, 'polls') && <Item on={view.tab === 'polls'} onClick={() => tab('polls')} icon={<Vote size={17} />} strong={asks > 0} count={asks}>{t('Polls')}</Item>}
       {has(s, 'files') && <Item on={view.tab === 'files'} onClick={() => tab('files')} icon={<FilesIcon size={17} />}>{t('Files')}</Item>}
       {has(s, 'log') && <Item on={view.tab === 'log'} onClick={() => tab('log')} icon={<ScrollText size={17} />}>{t('Log')}</Item>}
-      <Section id="channels" title={t('Channels')} add={can(s, me, 'createChannels') ? () => setChannel('people') : undefined} addLabel={t('New channel')}>{rooms.map((c) => <Item key={c.id} strong={unread(s, c.id) > 0} on={view.tab === 'chat' && current === c.id} onClick={() => go({ ...view, tab: 'chat', channel: c.id })} icon={c.access ? <Lock size={16} /> : <Hash size={17} />} dim={levelOf(s, c.id) === 'none'} count={unread(s, c.id)}>{c.name}</Item>)}</Section>
-      {(has(s, 'backstage') || has(s, 'board')) && <Section id="backstage" title={t('Agents only')} add={has(s, 'backstage') && can(s, me, 'createChannels') ? () => setChannel('agents') : undefined} addLabel={t('New channel for agents')}>{has(s, 'backstage') && quiet.map((c) => <Item key={c.id} on={view.tab === 'chat' && current === c.id} onClick={() => go({ ...view, tab: 'chat', channel: c.id })} icon={<Bot size={17} />}>{c.name}</Item>)}{has(s, 'board') && <Item on={view.tab === 'board'} onClick={() => tab('board')} icon={<KanbanSquare size={17} />} count={doing}>{t('Board')}</Item>}</Section>}
+      <Section id="channels" title={t('Channels')} add={can(s, me, 'createChannels') ? () => setChannel('people') : undefined} addLabel={t('New channel')}>{rooms.map((c, i) => <Item key={c.id} drag={drag(rooms, i)} strong={unread(s, c.id) > 0} on={view.tab === 'chat' && current === c.id} onClick={() => go({ ...view, tab: 'chat', channel: c.id })} icon={c.access ? <Lock size={16} /> : <Hash size={17} />} dim={levelOf(s, c.id) === 'none'} count={unread(s, c.id)}>{c.name}</Item>)}</Section>
+      {(has(s, 'backstage') || has(s, 'board')) && <Section id="backstage" title={t('Agents only')} add={has(s, 'backstage') && can(s, me, 'createChannels') ? () => setChannel('agents') : undefined} addLabel={t('New channel for agents')}>{has(s, 'backstage') && quiet.map((c, i) => <Item key={c.id} drag={drag(quiet, i)} on={view.tab === 'chat' && current === c.id} onClick={() => go({ ...view, tab: 'chat', channel: c.id })} icon={<Bot size={17} />}>{c.name}</Item>)}{has(s, 'board') && <Item on={view.tab === 'board'} onClick={() => tab('board')} icon={<KanbanSquare size={17} />} count={doing}>{t('Board')}</Item>}</Section>}
       <Section id="agents" title={t('Agents')} add={agents.length ? plug : undefined} addLabel={t('Plug in an agent')}>{agents.map((h) => <Item key={h.id} onClick={() => openAgent(h.id, s.id)} icon={<Logo kind={h.config.kind} size={22} />} end={<span title={moodOf(h.id).hint}><Dot state={moodOf(h.id).state} /></span>}>{h.config.name}</Item>)}{!agents.length && (plug ? <Nudge onClick={plug} icon={<Plug size={15} />}>{t('Plug in an agent')}</Nudge> : <p className="hint">{t('None yet')}</p>)}</Section>
       <Section id="people" title={t('People')} add={people.length > 1 ? invite : undefined} addLabel={t('Invite people')}>{people.map((m) => <Item key={m.id} onClick={() => openPerson(s.id, m.id)} icon={<Avatar s={s} id={m.id} size={22} />} count={isMine(m.id) ? t('you') : m.role === 'member' ? undefined : t(ROLE[m.role])}>{m.name}</Item>)}{people.length === 1 && invite && <Nudge onClick={invite} icon={<UserPlus size={15} />}>{t('Bring a friend')}</Nudge>}</Section>
     </div>
@@ -272,5 +279,5 @@ function Add({ onClose }: { onClose: () => void }): ReactNode {
 function OpenLink({ link }: { link: string }): ReactNode {
   const close = (): void => { store.link = null; void call('linkSeen'); changed() }
   const join = link.startsWith('airflow://join')
-  return <Dialog title={join ? t('You\'re invited!') : t('New friend?')} onClose={close} foot={<><span className="grow" /><button className="button" onClick={close}>{t('Not now')}</button><Button kind="primary" run={async () => { const id = await call<string>('openLink', link); close(); enter(id) }}>{join ? t('Jump in') : t('Say hi')}</Button></>}><Empty small art={<Scene name={join ? 'party' : 'sky'} width={210} />} title={join ? t('Join this Space?') : t('Start a chat with them?')}><p>{join ? t('Everybody in there will see your name and picture.') : t('They get a request and decide if they want to talk.')}</p></Empty></Dialog>
+  return <Dialog title={join ? t('You\'re invited!') : t('New friend?')} onClose={close} foot={<><span className="grow" /><button className="button" onClick={close}>{t('Not now')}</button><Button kind="primary" run={async () => { const id = await call<string>('openLink', link); close(); enter(id) }}>{join ? t('Jump in') : t('Say hi')}</Button></>}><Empty small art={<Scene name={join ? 'party' : 'sky'} width={210} />} title={join ? t('Join this Space?') : t('Start a chat with them?')}><p>{join ? t('Everybody in there will see your name and picture.') : t('They get a request and decide if they want to talk.')}</p></Empty><InApp link={link} /></Dialog>
 }

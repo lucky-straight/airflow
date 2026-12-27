@@ -1,6 +1,7 @@
 import type { Language } from './i18n.ts'
 import type { HarnessLive, Live, SpaceEvent } from './events.ts'
-export interface LocalHarnessInfo { id: string; name: string; kind: string; dir: string | null; connectedAt: number | null; auto: boolean; strict: boolean; model: string | null; repo: string | null; /** The computer where it lives, when that is not this one. */ on?: string }
+export interface LocalHarnessInfo { id: string; name: string; kind: string; dir: string | null; connectedAt: number | null; auto: boolean; strict: boolean; model: string | null; repo: string | null; /** The computer where it lives, when that is not this one. */ on?: string
+  /** Opened by itself when something arrives. */ alwaysOn?: boolean; timers?: { id: string; name: string; note: string; next: number; every?: number; daily?: string; days?: number[] }[] }
 /** A computer of yours, as it describes itself to your other devices. */
 export interface Computer { id: string; name: string; at: number; harnesses: LocalHarnessInfo[] }
 export interface Me {
@@ -24,4 +25,5 @@ export type Push =
   | { t: 'wake'; id: string; step: WakeStep } | { t: 'term'; id: string; data: string | null }
   | { t: 'ask'; ask: string; boxKey: string; code: string } | { t: 'asked'; ask: string } | { t: 'moved' } | { t: 'notice'; title: string; where?: string; body: string; space: string; channel: string } | { t: 'erased' }
   | { t: 'device'; userCode: string; url: string } | { t: 'show'; space: string; channel: string } | { t: 'update'; percent: number }
-export interface Boot { me: Me | null; spaces: SpaceDump[]; status: string; live: Record<string, HarnessLive>; link: string | null }
+export interface Boot { me: Me | null; spaces: SpaceDump[]; status: string; live: Record<string, HarnessLive>; link: string | null; /** The browser is back from GitHub. */ back?: Back }
+export interface Back { how: 'in' | 'link'; /** GitHub said no, or the person did. */ no: boolean; /** It started right after signing up. */ first: boolean; relay: string | null }

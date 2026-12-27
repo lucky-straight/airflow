@@ -17,7 +17,7 @@ It listens on `127.0.0.1:47810`. Put a reverse proxy with TLS in front of it: [n
 | `MAX_DISK_MB` | `20000` | Total space for attachments |
 | `TRUST_PROXY` | off | Set to `1` behind a proxy, so that limits apply to the real client address |
 | `DATA_DIR` | `data` | SQLite database and attachments |
-| `APP_URL` | off | Address of your web app. Invite links then offer to open there |
+| `APP_URL` | off | Address of your web app. Invite links then open there, and signing in with GitHub goes straight back to it |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | off | An OAuth App of GitHub, with `https://relay.example.com/github/back` as callback, to let people sign in with GitHub |
 
 One process is enough for a few thousand people. On a laptop, 5,000 people in Spaces of 50, with 400 messages a second, had 99% of the messages delivered within 5 ms, with 200 MB of memory. Behind nginx each person takes two of its `worker_connections`.

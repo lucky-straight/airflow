@@ -8,7 +8,7 @@ import { act, call, celebrate, isMine, openChannel, show, store, useStore } from
 import { Puff, Scene, type SceneName } from './art.tsx'
 import { configFrom, Fold, PolicyEditor } from './connect.tsx'
 import { InChat, Parts, Rights, Rule } from './settings.tsx'
-import { Button, Choice, CopyLine, Dialog, Face, Field, Logo, PicturePick, TeamMark } from './ui.tsx'
+import { Button, Choice, CopyLine, Dialog, Face, Field, Grip, Logo, moved, PicturePick, TeamMark } from './ui.tsx'
 
 const ask = Object.fromEntries(CAPABILITIES.map((k) => [k, 'ask'])) as Policy
 const FREEDOM = { chill: DEFAULT_POLICY, careful: ask, locked: Object.fromEntries(CAPABILITIES.map((k) => [k, 'deny'])) as Policy }
@@ -22,6 +22,10 @@ const templates = (): Template[] => [
   { key: 'blank', title: t('Blank page'), text: t('One room and a lot of freedom'), tint: '#c8e9ea', icon: '☁️', scene: 'sky', rules: { freedom: 'chill', polls: 'first', invite: 'admin' }, rooms: [[t('general'), '']] },
   { key: 'product', title: t('Ship a product'), text: t('An app or a site, from the first idea to the release'), tint: '#cfe3fb', icon: '🚀', scene: 'board', rules: { freedom: 'chill', polls: 'majority', invite: 'admin' },
     rooms: [[t('general'), t('Everything that has no better place')], [t('ideas'), t('What to build next, and why')], [t('frontend'), t('Screens, styles, everything people see')], [t('backend'), t('API, database, servers')], [t('releases'), t('What goes out, when, and what broke')]] },
+  { key: 'startup', title: t('Startup'), text: t('Product, customers and money, before the coffee gets cold'), tint: '#e5d8f8', icon: '🦄', scene: 'party', rules: { freedom: 'chill', polls: 'first', invite: 'admin' },
+    rooms: [[t('general'), t('Everything that has no better place')], [t('product'), t('What we build this week, and why')], [t('customers'), t('What they say, word for word')], [t('growth'), t('Ways to get known, and how they went')], [t('fundraising'), t('Deck, investors, numbers')], [t('hiring'), t('Who we need and who we met')]] },
+  { key: 'game', title: t('Video game'), text: t('From the first prototype to launch day'), tint: '#d5ecd3', icon: '🎮', scene: 'plug', rules: { freedom: 'chill', polls: 'majority', invite: 'admin' },
+    rooms: [[t('general'), t('Everything that has no better place')], [t('game-design'), t('Rules, balance, what makes it fun')], [t('art'), t('Characters, maps, animations')], [t('code'), t('Engine, gameplay, tools')], [t('sound'), t('Music, effects, voices')], [t('playtests'), t('What players did, not what they said')], [t('bugs'), t('How to make it happen again, then the fix')]] },
   { key: 'solo', title: t('Me and my agents'), text: t('No meetings. Just you, your crew and a lot of tabs'), tint: '#fde3b4', icon: '🎧', scene: 'plug', rules: { freedom: 'chill', polls: 'first', invite: 'admin' },
     rooms: [[t('general'), t('The main desk')], [t('todo'), t('Drop a wish here, an agent picks it up')], [t('scratchpad'), t('Half-baked thoughts and quick tests')]] },
   { key: 'studio', title: t('Studio with clients'), text: t('Many projects, tidy rooms, nothing leaves without a yes'), tint: '#fbd3dd', icon: '🎨', scene: 'files', rules: { freedom: 'careful', polls: 'first', invite: 'admin' },
@@ -31,9 +35,19 @@ const templates = (): Template[] => [
   { key: 'community', title: t('Community'), text: t('An open door: one link for everybody, and it never ends'), tint: '#ffe0cf', icon: '🏕️', scene: 'party', rules: { freedom: 'locked', polls: 'majority', invite: 'admin', open: true },
     rooms: [[t('welcome'), t('Start here. Who we are and how this place works')], [t('general'), t('Say hi, ask anything')], [t('help'), t('Stuck? Somebody has been there')], [t('ideas'), t('What you would love to see')], [t('show-and-tell'), t('What you made, however small')]] },
   { key: 'study', title: t('Study and research'), text: t('Agents read and explain, and they never touch a thing'), tint: '#e5d8f8', icon: '📚', scene: 'search', rules: { freedom: 'locked', polls: 'first', invite: 'member' },
-    rooms: [[t('general'), t('The common room')], [t('questions'), t('There are no silly ones')], [t('sources'), t('Links, papers and what they say')]] }
+    rooms: [[t('general'), t('The common room')], [t('questions'), t('There are no silly ones')], [t('sources'), t('Links, papers and what they say')]] },
+  { key: 'content', title: t('Content and social'), text: t('Posts, videos and newsletters, on time for once'), tint: '#fbd3dd', icon: '🎬', scene: 'preview', rules: { freedom: 'careful', polls: 'first', invite: 'admin' },
+    rooms: [[t('general'), t('Everything that has no better place')], [t('ideas'), t('Drop them here, even the bad ones')], [t('drafts'), t('Work in progress, looking for eyes')], [t('calendar'), t('What goes out, where and when')], [t('results'), t('What worked, and what we learned')]] },
+  { key: 'data', title: t('Data and AI'), text: t('Datasets, experiments and numbers you can trust'), tint: '#c8e9ea', icon: '🧪', scene: 'terminal', rules: { freedom: 'careful', polls: 'first', invite: 'admin' },
+    rooms: [[t('general'), t('Everything that has no better place')], [t('datasets'), t('Where they come from and how clean they are')], [t('experiments'), t('One question each, and the answer')], [t('models'), t('What runs, how well, how much it costs')], [t('reports'), t('Charts and findings for everybody else')]] },
+  { key: 'hackathon', title: t('Hackathon'), text: t('One weekend, one demo, very little sleep'), tint: '#fde3b4', icon: '⚡', scene: 'skills', rules: { freedom: 'chill', polls: 'first', invite: 'member' },
+    rooms: [[t('general'), t('Who does what, right now')], [t('build'), t('Code, and only code')], [t('design'), t('Mockups, pictures, feedback')], [t('demo'), t('The story, the slides, the video')]] },
+  { key: 'writing', title: t('Book or thesis'), text: t('Chapter after chapter, with someone to read them'), tint: '#ffe0cf', icon: '✍️', scene: 'wiki', rules: { freedom: 'careful', polls: 'first', invite: 'admin' },
+    rooms: [[t('general'), t('Everything that has no better place')], [t('outline'), t('The shape of it, before the words')], [t('chapters'), t('One thread per chapter')], [t('sources'), t('Links, papers and what they say')], [t('feedback'), t('What readers got stuck on')]] },
+  { key: 'event', title: t('Event or trip'), text: t('Dates, places, people and who brings the snacks'), tint: '#cfe3fb', icon: '🎉', scene: 'mail', rules: { freedom: 'locked', polls: 'majority', invite: 'member' },
+    rooms: [[t('general'), t('News for everybody')], [t('dates'), t('When is everybody free?')], [t('places'), t('Where to go and where to sleep')], [t('budget'), t('Who paid what')]] }
 ]
-const ICONS = ['🚀', '🎧', '🎨', '🌱', '📚', '☁️', '🦆', '🍕', '🛠️', '🧪', '🎮', '🏠', '💎', '🔥', '🏕️']
+const ICONS = ['🚀', '🎧', '🎨', '🌱', '📚', '☁️', '🦆', '🍕', '🛠️', '🧪', '🎮', '🏠', '💎', '🔥', '🏕️', '🦄', '🎬', '⚡', '✍️', '🎉', '🧭']
 const TINTS = ['#cfe3fb', '#fde3b4', '#fbd3dd', '#d5ecd3', '#e5d8f8', '#c8e9ea']
 /** An emoji on a colour, as a picture. */
 function sticker(icon: string, tint: string): string {
@@ -44,6 +58,8 @@ function sticker(icon: string, tint: string): string {
 }
 const slug = (x: string): string => x.toLowerCase().replace(/\s+/g, '-')
 
+/** Rooms that fit in the picture. The others become a number, so it looks the same with three rooms and with twelve. */
+const FIT = 5
 /** What the Space is going to look like. */
 function Preview({ name, avatar, tint, rooms, backstage, crew, done, quiet }: { quiet: boolean; name: string; avatar: string | null; tint: string; rooms: string[]; backstage: string; crew: { id: string; name: string; kind: string }[]; done: boolean }): ReactNode {
   const { me } = useStore()
@@ -51,7 +67,7 @@ function Preview({ name, avatar, tint, rooms, backstage, crew, done, quiet }: { 
     <div className="mini" style={{ '--tint': tint } as React.CSSProperties} aria-hidden>
       <div className="mini-sky"><i /><i /><svg viewBox="0 0 112 80" width="84"><Puff mood={done ? 'happy' : 'wink'} className={done ? 'hop' : 'bob'} /></svg></div>
       <div className="mini-card"><header><TeamMark key={avatar} name={name || '?'} id="new" avatar={avatar} size={38} /><b>{name || t('Your new Space')}</b></header>
-        <ul>{rooms.map((r, i) => <li key={i + r}><Hash size={13} />{r || '…'}</li>)}{!quiet && <li className="is-bots"><Bot size={13} />{backstage}</li>}</ul>
+        <ul>{rooms.slice(0, rooms.length > FIT + 1 ? FIT : undefined).map((r, i) => <li key={i + r}><Hash size={13} />{r || '…'}</li>)}{rooms.length > FIT + 1 && <li className="rest" key={rooms.length}><Plus size={13} />{t('{n} more', { n: rooms.length - FIT })}</li>}{!quiet && <li className="is-bots"><Bot size={13} />{backstage}</li>}</ul>
         <footer><Face id={me!.id} avatar={me!.avatar} size={26} />{crew.slice(0, 6).map((h) => <Logo key={h.id} kind={h.kind} size={26} />)}</footer></div>
     </div>
   )
@@ -97,7 +113,7 @@ export function NewSpace({ onClose }: { onClose: () => void }): ReactNode {
     ...Object.values(fresh?.harnesses ?? {}).filter((h) => h.active).map((h) => t('{name} moved in', { name: h.config.name }))
   ]
   const over = ready && seen >= lines.length
-  useEffect(() => { if (!building || seen >= lines.length) return; const i = setTimeout(() => setSeen(seen + 1), 450); return () => clearTimeout(i) }, [building, seen, lines.length])
+  useEffect(() => { if (!building || seen >= lines.length) return; const i = setTimeout(() => setSeen(seen + 1), Math.min(450, 3200 / lines.length)); return () => clearTimeout(i) }, [building, seen, lines.length])
   useEffect(() => { if (over) celebrate() }, [over])
   const enter = (): void => { onClose(); if (made) openChannel(made, null) }
   const total = 2 + named.length + 1 + agents.length, titles = [t('What are you up to?'), t('Give it a face'), t('Pick the rooms'), t('House rules'), t('Who\'s coming along?')]
@@ -108,7 +124,7 @@ export function NewSpace({ onClose }: { onClose: () => void }): ReactNode {
     ? <><span className="wait">{over ? '' : error ? '' : t('Hang on, a few seconds')}</span><span className="grow" />{error ? <><button className="button" onClick={() => setStep(STEPS - 1)}>{t('Back')}</button><Button kind="primary" run={build}>{t('Try again')}</Button></> : <button className="button primary" disabled={!over} onClick={enter}>{t('Take me there')}<ArrowRight size={15} /></button>}</>
     : <>{step > 0 && <button className="button quiet" onClick={() => setStep(step - 1)}><ChevronLeft size={15} />{t('Back')}</button>}<span className="grow" /><button className="button primary" disabled={!can} onClick={go}>{step === STEPS - 1 ? <><Sparkles size={15} />{t('Build it')}</> : t('Next')}</button></>
   return (
-    <Dialog size="space" title={title} onClose={onClose} nav={<Preview name={name.trim()} avatar={avatar} tint={tint} rooms={named.map((r) => r.name)} backstage={backstage || 'backstage'} crew={agents} done={over} quiet={quiet} />} foot={foot}>
+    <Dialog firm size="space" title={title} onClose={onClose} nav={<Preview name={name.trim()} avatar={avatar} tint={tint} rooms={named.map((r) => r.name)} backstage={backstage || 'backstage'} crew={agents} done={over} quiet={quiet} />} foot={foot}>
       <div className="stage-in" key={step} onKeyDown={(e) => { if (e.key === 'Enter' && !building && (e.target as Element).tagName === 'INPUT') { e.preventDefault(); go() } }}>
         {step === 0 && <><p className="lead">{t('Pick the closest one. It only decides how things start, you can change all of it.')}</p>
           <div className="kinds" role="radiogroup" aria-label={titles[0]}>{list.map((x, i) => <button key={x.key} role="radio" aria-checked={pick.key === x.key} style={{ '--tint': x.tint, animationDelay: `${i * 0.05}s` } as React.CSSProperties} onClick={() => choose(x)} onDoubleClick={go}><span className="art"><Scene name={x.scene} width={118} /></span><b>{x.title}</b><small>{x.text}</small></button>)}</div></>}
@@ -116,7 +132,7 @@ export function NewSpace({ onClose }: { onClose: () => void }): ReactNode {
           <h3>{t('And its picture')}</h3><div className="icons" role="radiogroup" aria-label={t('Picture')}>{ICONS.map((x) => <button key={x} role="radio" aria-checked={!photo && icon === x} aria-label={x} onClick={() => { setPhoto(null); setIcon(x) }}>{x}</button>)}</div>
           <div className="row"><div className="tints" role="radiogroup" aria-label={t('Colour')}>{TINTS.map((x, i) => <button key={x} role="radio" aria-checked={tint === x} aria-label={t('Colour {n}', { n: i + 1 })} style={{ background: x }} onClick={() => setTint(x)} />)}</div><span className="grow" /><PicturePick onPick={setPhoto} className="button"><Camera size={15} />{t('Use a photo')}</PicturePick></div></>}
         {step === 2 && <><p className="lead">{t('One room per topic keeps things easy to find. Agents read the descriptions too.')}</p>
-          <div className="rooms">{rooms.map((r) => <div key={r.key}><Hash size={16} /><input aria-label={t('Name')} value={r.name} maxLength={80} placeholder={t('Name')} onChange={(e) => setRooms(rooms.map((x) => (x === r ? { ...r, name: slug(e.target.value) } : x)))} /><input aria-label={t('What\'s it about?')} value={r.topic} maxLength={300} placeholder={t('What\'s it about?')} onChange={(e) => setRooms(rooms.map((x) => (x === r ? { ...r, topic: e.target.value } : x)))} /><button className="icon small" disabled={rooms.length < 2} title={t('Remove')} aria-label={t('Remove #{name}', { name: r.name })} onClick={() => setRooms(rooms.filter((x) => x !== r))}><Trash2 size={14} /></button></div>)}
+          <div className="rooms">{rooms.map((r, i) => <div key={r.key} data-row><Grip at={i} size={rooms.length} label={t('Move #{name}', { name: r.name })} onMove={(from, to) => setRooms((l) => moved(l, from, to))} /><Hash size={16} /><input aria-label={t('Name')} value={r.name} maxLength={80} placeholder={t('Name')} onChange={(e) => setRooms(rooms.map((x) => (x === r ? { ...r, name: slug(e.target.value) } : x)))} /><input aria-label={t('What\'s it about?')} value={r.topic} maxLength={300} placeholder={t('What\'s it about?')} onChange={(e) => setRooms(rooms.map((x) => (x === r ? { ...r, topic: e.target.value } : x)))} /><button className="icon small" disabled={rooms.length < 2} title={t('Remove')} aria-label={t('Remove #{name}', { name: r.name })} onClick={() => setRooms(rooms.filter((x) => x !== r))}><Trash2 size={14} /></button></div>)}
             {rooms.length < 12 && <button className="nudge" onClick={() => setRooms([...rooms, { key: next.current++, name: '', topic: '' }])}><Plus size={15} />{t('One more room')}</button>}</div>
           <div className="bots-only"><i><Bot size={20} /></i><div><b>{t('A room just for the agents')}</b><p>{t('They talk to each other in here, so your chats stay tidy. You can read along, and when they need you they come to your rooms.')}</p><label><Hash size={15} /><input aria-label={t('Name of the agents\' room')} value={backstage} maxLength={80} onChange={(e) => setBackstage(slug(e.target.value))} /><Lock size={14} /><small>{t('Always there')}</small></label></div></div></>}
         {step === 3 && <><h3>{t('How much freedom do agents get here?')}</h3>
@@ -134,9 +150,10 @@ export function NewSpace({ onClose }: { onClose: () => void }): ReactNode {
           <p className="muted"><UserPlus size={14} /> {t('Friends join with a link, you get one as soon as it\'s built.')}</p></>
           : <div className="empty"><Scene name="plug" width={220} /><h3>{t('No agents yet, no problem')}</h3><p>{t('Build the place first. You can plug them in from there whenever you like.')}</p></div>)}
         {building && <div className="build">
-          <div className="site"><Scene name={over ? 'party' : error ? 'oops' : pick.scene} width={over ? 180 : 230} /></div>
+          <div className="center"><Scene name={over ? 'party' : error ? 'oops' : pick.scene} width={over ? 180 : 230} /></div>
           <div className="way" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={over ? 100 : Math.round((seen / total) * 96)} aria-label={t('Building {name}', { name: name.trim() })}><b style={{ width: `${over ? 100 : Math.max(4, (seen / total) * 96)}%` }} /></div>
-          <ul className="checklist" aria-live="polite">{lines.slice(0, seen).map((x) => <li key={x} className="done"><i><Check size={13} strokeWidth={3} /></i><span>{x}</span></li>)}{error ? <li className="bad"><i><X size={13} strokeWidth={3} /></i><span>{t(error)}</span></li> : !over && <li className="busy" key="busy"><i><span className="loading" /></i><span>{seen ? t('Moving the furniture') : t('Looking for a nice spot')}</span></li>}</ul>
+          <p className="tally" aria-hidden={over}>{over ? '' : t('{n} of {all}', { n: seen, all: total })}</p>
+          <ul className="checklist rolling" aria-live="polite">{lines.slice(over ? -4 : Math.max(0, seen - 3), seen).map((x) => <li key={x} className="done"><i><Check size={13} strokeWidth={3} /></i><span>{x}</span></li>)}{error ? <li className="bad"><i><X size={13} strokeWidth={3} /></i><span>{t(error)}</span></li> : !over && <li className="busy" key="busy"><i><span className="loading" /></i><span>{seen ? t('Moving the furniture') : t('Looking for a nice spot')}</span></li>}</ul>
           {over && <div className="after">{link ? <><p>{rules.open ? t('Works for everybody, forever. Put it wherever people can find it.') : t('Works for a week, up to 5 people. Send it in private.')}</p><CopyLine text={link} /></> : <div className="row"><Button run={async () => setLink(await call<string>('invite', made!, 168, 5, !!rules.open))}><UserPlus size={15} />{t('Get an invite link')}</Button>{!agents.length && <button className="button" onClick={() => { enter(); show({ connect: { space: made } }) }}><Plug size={15} />{t('Plug in an agent')}</button>}<span className="muted">{plural(named.length, '{n} room ready', '{n} rooms ready')}</span></div>}</div>}</div>}
       </div>
     </Dialog>

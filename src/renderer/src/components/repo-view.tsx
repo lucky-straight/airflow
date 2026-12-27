@@ -1,9 +1,9 @@
 // The inside of a repository, laid out the way people know it from GitHub.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowLeft, BookOpen, ChartNoAxesColumn, CircleCheck, CircleDot, CirclePlay, CircleX, CodeXml, Download, ExternalLink, File, Folder, GitBranch, GitCommitHorizontal, GitFork, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, History, LoaderCircle, Lock, MessagesSquare, Scale, Search, Settings2, ShieldCheck, Star, Table2, Tag } from 'lucide-react'
 import type { Access, GhAsk, GhCommit, GhFile, GhItem, GhPages, GhRepo, Section } from '../../../main/github.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { ago, bytes, call, show } from '../store.ts'
+import { ago, bytes, call, show, useStep } from '../store.ts'
 import { Scene } from './art.tsx'
 import { Code as Coloured, Patch } from './code.tsx'
 import { Choice, Empty, Face, GitHubMark, Select } from './ui.tsx'
@@ -43,16 +43,41 @@ const Mark = ({ i, pull }: { i: GhItem; pull: boolean }): ReactNode => <span cla
 const Outcome = ({ x, size = 16 }: { x: { status: string; conclusion: string | null }; size?: number }): ReactNode => <span className={`gh ${x.status === 'completed' ? x.conclusion : 'running'}`}>{x.status !== 'completed' ? <LoaderCircle size={size} className="spin" /> : x.conclusion === 'success' ? <CircleCheck size={size} /> : <CircleX size={size} />}</span>
 const Files = ({ list }: { list: GhFile[] }): ReactNode => <div className="patches">{list.map((f) => <details key={f.path} open={list.length < 4}><summary><span className={'st ' + (f.status === 'added' ? 'a' : f.status === 'removed' ? 'd' : 'm')}>{f.status === 'added' ? 'A' : f.status === 'removed' ? 'D' : f.status === 'renamed' ? 'R' : 'M'}</span><b title={f.path}>{f.path}</b><em><b className="add">+{f.add}</b> <b className="del">-{f.del}</b></em></summary>{f.patch ? <Patch text={f.patch} path={f.path} limit={24} /> : <p className="muted">{t('Nothing to show for this one')}</p>}</details>)}</div>
 
+/** Where a picture of a document is: in the repository, or somewhere GitHub serves it from. */
+export function pictureAt(repo: string, at: string, from: string, src: string, copies: Record<string, string> = {}): { path: string; at: string } | { url: string } | null {
+  if (copies[src]) return { url: copies[src] }
+  const mine = src.match(/^https:\/\/(?:github\.com|raw\.githubusercontent\.com)\/([^/]+\/[^/]+)\/(?:(?:blob|raw)\/)?([^/]+)\/([^?#]+)/)
+  if (mine && mine[1].toLowerCase() === repo.toLowerCase() && mine[2] !== 'assets') return { path: decodeURIComponent(mine[3]), at: mine[2] === 'HEAD' ? at : mine[2] }
+  if (/^https:\/\/([\w-]+\.githubusercontent\.com|github\.com\/user-attachments)\//.test(src)) return { url: src }
+  if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(src)) return null
+  const path = new URL(src.replace(/[?#].*$/, ''), `https://x/${src.startsWith('/') ? '' : from.split('/').slice(0, -1).map(encodeURIComponent).join('/') + '/'}`).pathname
+  try { return { path: decodeURIComponent(path).replace(/^\/+/, ''), at } } catch { return null }
+}
+/** A picture that is a file of the repository. It comes through GitHub's door, so private ones work too. */
+function Inside({ r, at, path, alt, size }: { r: GhRepo; at: string; path: string; alt: string; size?: CSSProperties }): ReactNode {
+  const { data, error } = usePage(r, 'image', { at, path })
+  return error ? <em>{alt || path}</em> : data ? <img src={`data:${data.type};base64,${data.data}`} alt={alt} style={size} /> : <span className="loading" />
+}
+function Web({ src, alt, size }: { src: string; alt: string; size: CSSProperties }): ReactNode {
+  const [bad, setBad] = useState(false)
+  return bad ? <em>{alt}</em> : <img src={src} alt={alt} style={size} loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} />
+}
+const pictures = (r: GhRepo, at: string, from: string, copies?: Record<string, string>) => (src: string, alt: string, size: CSSProperties): ReactNode => {
+  const x = pictureAt(r.repo, at, from, src, copies)
+  return !x ? <em>{alt}</em> : 'url' in x ? <Web src={x.url} alt={alt} size={size} /> : <Inside r={r} at={x.at} path={x.path} alt={alt} size={size} />
+}
+
 type Spot = { path?: string; id?: string; log?: boolean }
 export function RepoView({ r, part, refresh }: { r: GhRepo; part: Section; refresh: () => void }): ReactNode {
   const [at, setAt] = useState(r.branch), [spot, setSpot] = useState<Spot>({})
   useEffect(() => { setSpot({}) }, [part])
+  useStep(!!(spot.id || spot.log || spot.path), () => setSpot(spot.id && part === 'code' ? { log: true } : {}))
   const access = r.access[part]
   if (access !== 'ok') return <Closed r={r} part={part} access={access} refresh={refresh} />
   if (part === 'code') return spot.id ? <Commit r={r} id={spot.id} go={() => setSpot({ log: true })} /> : spot.log ? <Log r={r} at={at} setAt={setAt} open={setSpot} /> : <Code r={r} at={at} setAt={(x) => { setAt(x); setSpot({}) }} path={spot.path ?? ''} open={setSpot} />
   if (part === 'issues' || part === 'pulls') return spot.id ? <Thread r={r} id={spot.id} pull={part === 'pulls'} go={() => setSpot({})} /> : <Items key={part} list={r[part]} pull={part === 'pulls'} open={(id) => setSpot({ id })} />
   if (part === 'actions') return spot.id ? <Run r={r} id={spot.id} go={() => setSpot({})} /> : !r.runs.length ? <Quiet text={t('No workflow has run here yet.')} /> : <div className="rows">{r.runs.map((x) => <button key={x.id} onClick={() => setSpot({ id: x.id.toString() })}><Outcome x={x} /><span className="t"><b>{x.title || x.name}</b><small>{x.name}, {x.branch}{x.author && `, ${x.author}`}</small></span><time>{when(x.at)}</time></button>)}</div>
-  if (part === 'releases') return !r.releases.length ? <Quiet text={t('No releases yet.')} /> : <div className="releases">{r.releases.map((x, i) => <article key={x.url}><header><h3>{x.name}</h3>{i === 0 && !x.early && !x.draft && <span className="role moderator">{t('Latest')}</span>}{x.early && <span className="role">{t('Early')}</span>}{x.draft && <span className="role">{t('Draft')}</span>}<span className="grow" /><small>{x.tag}, {when(x.at)}</small><Out href={x.url}>{t('Open')}</Out></header>{x.notes && <Doc text={x.notes} small />}{x.files.length > 0 && <ul className="assets">{x.files.map((f) => <li key={f.url}><Download size={14} /><a href={f.url} target="_blank" rel="noreferrer" title={f.name}>{f.name}</a><small>{bytes(f.size)}, {plural(f.count, '{n} download', '{n} downloads')}</small></li>)}</ul>}</article>)}</div>
+  if (part === 'releases') return !r.releases.length ? <Quiet text={t('No releases yet.')} /> : <div className="releases">{r.releases.map((x, i) => <article key={x.url}><header><h3>{x.name}</h3>{i === 0 && !x.early && !x.draft && <span className="role moderator">{t('Latest')}</span>}{x.early && <span className="role">{t('Early')}</span>}{x.draft && <span className="role">{t('Draft')}</span>}<span className="grow" /><small>{x.tag}, {when(x.at)}</small><Out href={x.url}>{t('Open')}</Out></header>{x.notes && <Doc text={x.notes} small picture={pictures(r, r.branch, '')} />}{x.files.length > 0 && <ul className="assets">{x.files.map((f) => <li key={f.url}><Download size={14} /><a href={f.url} target="_blank" rel="noreferrer" title={f.name}>{f.name}</a><small>{bytes(f.size)}, {plural(f.count, '{n} download', '{n} downloads')}</small></li>)}</ul>}</article>)}</div>
   if (part === 'discussions') return !r.discussions.length ? <Quiet text={t('Nobody started a discussion yet.')} /> : <div className="rows">{r.discussions.map((x) => <a key={x.number} href={x.url} target="_blank" rel="noreferrer"><span className={`gh ${x.answered ? 'open' : ''}`}><MessagesSquare size={16} /></span><span className="t"><b>{x.title}</b><small>{[x.topic, x.author, plural(x.comments, '{n} comment', '{n} comments')].filter(Boolean).join(', ')}</small></span><time>{when(x.at)}</time></a>)}</div>
   if (part === 'projects') return !r.projects.length ? <Quiet text={t('No projects are linked to this repo.')} /> : <div className="rows">{r.projects.map((x) => <a key={x.url} href={x.url} target="_blank" rel="noreferrer"><span className={`gh ${x.closed ? '' : 'open'}`}><Table2 size={16} /></span><span className="t"><b>{x.title}</b><small>{x.about || (x.closed ? t('Closed') : t('Open'))}</small></span><time>{when(x.at)}</time></a>)}</div>
   if (part === 'security') return <div className="rows">{r.alerts.map((x) => <a key={x.number} href={x.url} target="_blank" rel="noreferrer"><span className={`severity ${x.severity}`}>{t({ low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' }[x.severity] ?? 'Low')}</span><span className="t"><b>{x.title}</b><small>{x.name}{x.fix && `, ${t('fixed in {version}', { version: x.fix })}`}</small></span><time>{when(x.at)}</time></a>)}{!r.alerts.length && <Empty small art={<Scene name="party" width={170} />} title={t('Nothing to worry about')}><p>{t('GitHub knows of no weak spots in the packages of this repo.')}</p></Empty>}</div>
@@ -87,6 +112,7 @@ function Commit({ r, id, go }: { r: GhRepo; id: string; go: () => void }): React
 function Code({ r, at, setAt, path, open }: { r: GhRepo; at: string; setAt: (x: string) => void; path: string; open: (s: Spot) => void }): ReactNode {
   const [file, setFile] = useState(''), parts = (file || path).split('/').filter(Boolean)
   useEffect(() => { setFile('') }, [path, at])
+  useStep(!!file, () => setFile(''))
   const { data, error } = usePage(r, 'tree', { at, path })
   const crumb = (i: number): void => { setFile(''); open({ path: parts.slice(0, i).join('/') }) }
   return (
@@ -96,7 +122,7 @@ function Code({ r, at, setAt, path, open }: { r: GhRepo; at: string; setAt: (x: 
         <div className="tree-box">{data.last && <button className="last" onClick={() => open({ id: data.last!.sha })}><Face id={data.last.author} size={22} /><b>{data.last.author}</b><span className="cut-line">{data.last.title}</span><code>{data.last.sha.slice(0, 7)}</code><time>{when(data.last.at)}</time></button>}
           {path && <button onClick={() => open({ path: path.split('/').slice(0, -1).join('/') })}><Folder size={16} /><span>..</span></button>}
           {data.entries.map((x) => <button key={x.path} title={x.path} onClick={() => (x.dir ? open({ path: x.path }) : setFile(x.path))}>{x.dir ? <Folder size={16} className="dir" /> : <File size={16} />}<span className="cut-line">{x.name}</span>{!x.dir && <small>{bytes(x.size)}</small>}</button>)}</div>
-        {data.readme && <section className="readme"><header><BookOpen size={15} />{data.readme.name}</header><Doc text={data.readme.text} /></section>}</>}
+        {data.readme && <section className="readme"><header><BookOpen size={15} />{data.readme.name}</header><Doc text={data.readme.text} picture={pictures(r, at, path ? `${path}/x` : 'x', data.readme.pictures)} /></section>}</>}
     </div>
       {!path && !file && <aside className="about"><h3>{t('About')}</h3><p>{r.description || t('No description, very mysterious')}</p>{/^https?:\/\//.test(r.homepage) && <a href={r.homepage} target="_blank" rel="noreferrer" className="cut-line">{r.homepage.replace(/^https?:\/\//, '')}</a>}
         {r.topics.length > 0 && <div className="topics">{r.topics.map((x) => <span key={x}>{x}</span>)}</div>}
@@ -105,11 +131,12 @@ function Code({ r, at, setAt, path, open }: { r: GhRepo; at: string; setAt: (x: 
     </div>
   )
 }
+const PICTURES = /\.(png|apng|jpe?g|gif|webp|avif|svg|ico|bmp)$/i
 function Source({ r, at, path }: { r: GhRepo; at: string; path: string }): ReactNode {
   const { data, error } = usePage(r, 'file', { at, path }), [raw, setRaw] = useState(false), doc = sortOf(path) === 'doc'
   if (!data) return <Wait error={error} />
   return <div className="source"><header><small>{bytes(data.size)}{data.text !== null && `, ${plural(data.text.split('\n').length, '{n} line', '{n} lines')}`}</small><span className="grow" />{doc && data.text !== null && <Choice label={t('Show')} value={raw ? 'source' : 'nice'} options={[['nice', t('Preview')], ['source', t('Source')]]} onChange={(x) => setRaw(x === 'source')} />}<Out href={data.url}>{t('Open')}</Out></header>
-    {data.text === null ? <Empty small art={<Scene name="files" width={170} />} title={t('Not something to read')}><p>{t('It\'s a picture, a program or a very big file. GitHub can show it to you.')}</p></Empty> : doc && !raw ? <Doc text={data.text} /> : <Coloured text={data.text} path={path} />}</div>
+    {PICTURES.test(path) ? <div className="picture-box"><Inside r={r} at={at} path={path} alt={path.split('/').at(-1)!} /></div> : data.text === null ? <Empty small art={<Scene name="files" width={170} />} title={t('Not something to read')}><p>{t('It\'s a picture, a program or a very big file. GitHub can show it to you.')}</p></Empty> : doc && !raw ? <Doc text={data.text} picture={pictures(r, at, path)} /> : <Coloured text={data.text} path={path} />}</div>
 }
 
 function Items({ list, pull, open }: { list: GhItem[]; pull: boolean; open: (id: string) => void }): ReactNode {
@@ -120,7 +147,7 @@ function Items({ list, pull, open }: { list: GhItem[]; pull: boolean; open: (id:
 }
 function Thread({ r, id, pull, go }: { r: GhRepo; id: string; pull: boolean; go: () => void }): ReactNode {
   const { data, error } = usePage(r, 'issue', { id }), [tab, setTab] = useState<'talk' | 'files'>('talk'), i = data?.item
-  const note = (key: string | number, author: string, at: string, body: string): ReactNode => <article key={key} className="gh-note"><Face id={author} size={32} /><div><header><b>{author}</b><time>{when(at)}</time></header>{body.trim() ? <Doc text={body} small /> : <p className="muted">{t('No words, just vibes')}</p>}</div></article>
+  const note = (key: string | number, author: string, at: string, body: string): ReactNode => <article key={key} className="gh-note"><Face id={author} size={32} /><div><header><b>{author}</b><time>{when(at)}</time></header>{body.trim() ? <Doc text={body} small picture={pictures(r, r.branch, '')} /> : <p className="muted">{t('No words, just vibes')}</p>}</div></article>
   return <><div className="repo-tools"><Back go={go}>{pull ? t('All pull requests') : t('All issues')}</Back><span className="grow" />{data?.pull && <Choice label={t('Show')} value={tab} options={[['talk', t('Conversation')], ['files', plural(data.pull.files.length, '{n} file', '{n} files')]]} onChange={setTab} />}{i && <Out href={i.url}>{t('Open')}</Out>}</div>
     {!data || !i ? <Wait error={error} /> : <div className="thread"><h2>{i.title} <span>#{i.number}</span></h2>
       <p className="facts-line"><span className={`badge-state ${i.state} ${i.draft ? 'draft' : ''}`}><Mark i={i} pull={pull} />{t({ open: i.draft ? 'Draft' : 'Open', closed: 'Closed', merged: 'Merged' }[i.state] ?? 'Open')}</span><span>{i.author}</span>{data.pull && <><span><GitBranch size={13} />{data.pull.from} → {data.pull.to}</span><span><GitCommitHorizontal size={14} />{plural(data.pull.commits, '{n} commit', '{n} commits')}</span><span><b className="add">+{data.pull.add}</b> <b className="del">-{data.pull.del}</b></span></>}{i.labels.map((l) => <span className="tag" key={l.name}><i style={{ background: `#${l.color}` }} />{l.name}</span>)}</p>

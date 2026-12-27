@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BookOpen, ChevronLeft, FilePlus2, History, Link2, Pencil, Search } from 'lucide-react'
 import { can, has, type Page, type SpaceState } from '../../../shared/reducer.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
-import { ago, agentsOf, call, isMine, nameIn, openRooms, prefill, openChannel, store, toast, useStore } from '../store.ts'
+import { ago, agentsOf, call, isMine, nameIn, openRooms, prefill, openChannel, store, toast, useStep, useStore } from '../store.ts'
 import { Scene } from './art.tsx'
 import { Avatar, Button, Choice, Empty, Field, Sure } from './ui.tsx'
 import { Doc } from './viewer.tsx'
@@ -25,16 +25,18 @@ export function Wiki({ s }: { s: SpaceState }): ReactNode {
   const from = useMemo(() => (page ? pages.filter((p) => p !== page && linksOf(p.text).some((x) => x.toLowerCase() === page.title.toLowerCase())) : []), [page?.rev, s.seq])
   const write = (title = ''): void => setDraft({ page: null, title, summary: '', text: '' })
   const visit = (href: string): boolean => { if (!href.startsWith('#wiki/')) return false; const title = decodeURIComponent(href.slice(6)), there = find(title); if (there) { setOpen(there.id); setPast(false) } else if (may) write(title); else toast(t('Nobody wrote "{title}" yet', { title })); return true }
-  const crew = agentsOf(s)[0], room = openRooms(s)[0]
+  const crew = agentsOf(s).length, room = openRooms(s)[0]
+  // On a phone the list and the page take turns.
+  useStep(open !== null && !draft, () => { setOpen(null); setPast(false) }); useStep(!!draft, () => setDraft(null))
   if (draft) return <Editor s={s} first={draft} onClose={(id) => { setDraft(null); if (id) setOpen(id) }} />
   if (!pages.length) return <div className="page"><header className="top"><h1>{t('Wiki')}</h1></header><Empty art={<Scene name="wiki" width={270} />} title={t('Nothing to remember yet')}><p>{t('Things worth knowing next month go here: how the project works, what you decided and why. Agents read it before they ask, and write in it as they learn.')}</p>
-    {may && <div className="row center"><button className="button primary" onClick={() => write(t('Home'))}><FilePlus2 size={15} />{t('Write the first page')}</button>{crew && room && has(s, 'wiki') && <button className="button" onClick={() => { prefill(room.id, `@${crew.config.name} ${t('look at this project and start our wiki: a Home page with links, how it is built, how to run it, and the decisions you can find')}`); openChannel(s.id, room.id) }}>{t('Ask {name} to start it', { name: crew.config.name })}</button>}</div>}</Empty></div>
+    {may && <div className="row center"><button className="button primary" onClick={() => write(t('Home'))}><FilePlus2 size={15} />{t('Write the first page')}</button>{crew > 0 && room && has(s, 'wiki') && <button className="button" onClick={() => { prefill(room.id, `@${t('everyone')} ${t('look at this project and start our wiki: a Home page with links, how it is built, how to run it, and the decisions you can find')}`); openChannel(s.id, room.id) }}>{t('Ask your agents to start it')}</button>}</div>}</Empty></div>
   return (
-    <div className="repo-page wiki">
+    <div className={`repo-page wiki ${open ? 'reading' : ''}`}>
       <aside className="repo-nav"><header className="top"><h1>{t('Wiki')}</h1><span className="grow" />{may && <button className="icon" title={t('New page')} aria-label={t('New page')} onClick={() => write()}><FilePlus2 size={17} /></button>}</header>
         <div className="scroll"><label className="searchbox"><Search size={14} /><input placeholder={t('Find a page')} aria-label={t('Find a page')} value={q} onChange={(e) => setQ(e.target.value)} /></label>
           <nav>{shown.map((p) => <button key={p.id} className="item" aria-current={p === page} title={p.summary || p.title} onClick={() => { setOpen(p.id); setPast(false) }}><BookOpen size={16} /><span>{p.title}</span></button>)}{!shown.length && <p className="hint">{t('Nope, nothing')}</p>}</nav></div></aside>
-      <div className="page"><header className="top"><h1>{page.title}</h1><span className="grow" /><span className="muted by-line"><Avatar s={s} id={page.by} size={20} />{t('{name}, {when}', { name: isMine(page.by) ? t('You') : nameIn(s, page.by), when: ago(page.at) })}</span>
+      <div className="page"><header className="top"><h1 title={page.title}>{page.title}</h1><span className="grow" /><span className="muted by-line"><Avatar s={s} id={page.by} size={20} />{t('{name}, {when}', { name: isMine(page.by) ? t('You') : nameIn(s, page.by), when: ago(page.at) })}</span>
         {page.past.length > 0 && <button className="icon" aria-pressed={past} title={t('Older versions')} aria-label={t('Older versions')} onClick={() => setPast(!past)}><History size={17} /></button>}{may && <button className="button" onClick={() => setDraft({ page, title: page.title, summary: page.summary, text: page.text })}><Pencil size={14} />{t('Edit')}</button>}</header>
         <div className="wiki-body">{past ? <Past s={s} page={page} may={may} onDone={() => setPast(false)} /> : <>
           {page.summary && <p className="lead">{page.summary}</p>}<Doc text={wired(page.text)} onLink={visit} />

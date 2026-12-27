@@ -23,36 +23,41 @@ export function Login({ first = '', fresh, children }: { first?: string; /** Cho
   )
 }
 
-interface Look { in: boolean; sure?: boolean; login?: string | null; known?: boolean }
-/** Through GitHub: a code here, the same one there, and then either you are in or one of your devices has to say yes. */
-export function GitHubTrip({ how, relay = null, onDone, onNew }: { how: 'in' | 'link'; relay?: string | null; onDone: (login: string) => void; /** GitHub knows you, Airflow does not yet. */ onNew?: (login: string) => void }): ReactNode {
-  const [trip, setTrip] = useState<{ url: string; code: string } | null>(null), [ask, setAsk] = useState(''), [problem, setProblem] = useState(''), [turn, setTurn] = useState(0)
+interface Look { in: boolean; sure?: boolean; login?: string | null; known?: boolean; /** It opens another Airflow already. */ taken?: boolean }
+/** Through GitHub, and then either you are in or one of your devices has to say yes. An app shows a code that GitHub's page has to repeat. In a browser this page goes to GitHub and comes back, so there is nothing to compare. */
+export function GitHubTrip({ how, relay = null, onDone, onNew, onStop }: { how: 'in' | 'link'; relay?: string | null; onDone: (login: string) => void; onStop?: () => void; /** GitHub knows you, Airflow does not yet. */ onNew?: (login: string) => void }): ReactNode {
+  const [trip, setTrip] = useState<{ url: string; code: string; direct?: boolean } | null>(null), [taken, setTaken] = useState(''), [ask, setAsk] = useState(''), [problem, setProblem] = useState(''), [turn, setTurn] = useState(0)
   useEffect(() => {
     let live = true, asked = false
-    setTrip(null); setAsk(''); setProblem('')
+    setTrip(null); setAsk(''); setProblem(''); setTaken('')
     const look = async (): Promise<void> => {
       if (!live) return
       try {
         const l = await call<Look>(how === 'in' ? 'tripLook' : 'linkLook')
         if (!live) return
         if (l.in) return onDone(l.login ?? '')
+        if (l.taken) return setTaken(l.login ?? 'GitHub')
         if (l.sure && !l.known && onNew) return onNew(l.login ?? '')
         if (l.sure && !asked) { asked = true; setAsk(await call<string>('tripAsk')) }
       } catch (e) { if (live) setProblem((e as Error).message); return }
       setTimeout(() => void look(), 2000)
     }
-    call<{ url: string; code: string }>(how === 'in' ? 'tripStart' : 'linkStart', relay).then((x) => { if (live) { setTrip(x); setTimeout(() => void look(), 2000) } }, (e: Error) => { if (live) setProblem(e.message) })
+    const b = store.back
+    if (b?.how === how) { store.back = null; if (b.no) setProblem('GitHub did not let you through. Nothing changed'); else void look() }
+    else call<{ url: string; code: string; direct?: boolean }>(how === 'in' ? 'tripStart' : 'linkStart', relay, store.fresh === 'account').then((x) => { if (live) { setTrip(x); if (!x.direct) setTimeout(() => void look(), 2000) } }, (e: Error) => { if (live) setProblem(e.message) })
     return () => { live = false }
   }, [turn])
+  if (taken) return <div className="trip"><h3>{t('{name} already opens another Airflow', { name: taken })}</h3><p>{t('One GitHub account opens one Airflow. You can bring it here: the other one keeps its chats, but from then on it opens only with its password or its recovery key.')}</p>
+    <div className="row"><button type="button" className="button" onClick={onStop}>{t('Leave it there')}</button><Button kind="primary" run={() => call<Look>('linkMove').then((l) => onDone(l.login ?? taken))}>{t('Bring it here')}</Button></div></div>
   if (problem) return <div className="trip"><p className="alert">{t(problem)}</p><button type="button" className="button" onClick={() => setTurn(turn + 1)}>{t('Try again')}</button></div>
   if (ask) return <div className="trip"><h3>{t('One last check')}</h3><p>{t('Open Airflow on a device where you\'re already in. It asks if this is you: say yes only if it shows these letters.')}</p><b className="big-code">{ask}</b><p className="wait"><span className="loading" />{t('Waiting for your other device')}</p><small>{t('No other device at hand? Go back and use your password or your recovery key.')}</small></div>
-  if (!trip) return <span className="loading center" />
+  if (!trip || trip.direct) return <div className="trip"><p className="wait"><span className="loading" />{t('One moment, GitHub is on its way')}</p></div>
   return <div className="trip"><p>{t('GitHub opens in the browser. When it\'s done, it shows a code. It has to be this one:')}</p><b className="big-code">{trip.code}</b><a className="button primary big" href={trip.url} target="_blank" rel="noreferrer"><GitHubMark size={17} />{t('Open GitHub')}<ExternalLink size={14} /></a><p className="wait"><span className="loading" />{t('Waiting for GitHub')}</p></div>
 }
 
 /** Right after picking a name: how you get in from your phone, or from another computer. */
 export function SignUp(): ReactNode {
-  const { me, status } = useStore(), [how, setHow] = useState<'' | 'github'>(''), [there, setThere] = useState(false)
+  const { me, status } = useStore(), [how, setHow] = useState<'' | 'github'>(store.back ? 'github' : ''), [there, setThere] = useState(false)
   const next = (): void => show({ fresh: WEB ? false : 'agent' })
   useEffect(() => { void call<boolean>('githubThere', me!.relay).then(setThere, () => {}) }, [])
   const online = status === 'online'
@@ -60,7 +65,7 @@ export function SignUp(): ReactNode {
     <div className="full signup drag"><div>
       <Scene name="mail" width={170} />
       <h1>{t('Take it everywhere')}</h1><p>{t('With a username and a password you open Airflow on your phone, in a browser and on your other computers.')}</p>
-      {how === 'github' ? <><GitHubTrip how="link" onDone={(l) => { celebrate(); toast(t('Hey {name}, you\'re in', { name: l })); next() }} /><button className="link" onClick={() => setHow('')}>{t('Use a password instead')}</button></> : <>
+      {how === 'github' ? <><GitHubTrip how="link" onDone={(l) => { celebrate(); toast(t('Hey {name}, you\'re in', { name: l })); next() }} onStop={() => setHow('')} /><button className="link" onClick={() => setHow('')}>{t('Use a password instead')}</button></> : <>
         <Login first={handleOf(me!.name)} fresh>{(name, password) => <Button kind="primary big" disabled={!online || !name || password.length < 10} run={async () => { await call('setPassword', name, password); toast('All set'); next() }}>{online ? t('Save it') : t('Connecting…')}<ArrowRight size={16} /></Button>}</Login>
         {there && <button className="button big" disabled={!online} onClick={() => setHow('github')}><GitHubMark size={17} />{t('Use my GitHub account')}</button>}
         <small className="terms">{t('Nobody can reset this password, not even us: it unlocks your messages. Your recovery key in Settings is the spare one.')}</small></>}
@@ -86,7 +91,7 @@ function download(name: string, text: string): void {
 /** Everything about the account, in Settings. */
 export function Account(): ReactNode {
   const { me: m, status } = useStore(), me = m!, online = status === 'online'
-  const [open, setOpen] = useState<'' | 'password' | 'github'>(''), [there, setThere] = useState(false), [sure, setSure] = useState<string | null>(null), [bye, setBye] = useState(false)
+  const [open, setOpen] = useState<'' | 'password' | 'github'>(store.back ? 'github' : ''), [there, setThere] = useState(false), [sure, setSure] = useState<string | null>(null), [bye, setBye] = useState(false)
   useEffect(() => { void call<boolean>('githubThere', me.relay).then(setThere, () => {}) }, [online])
   const word = t('delete')
   return (
@@ -95,7 +100,7 @@ export function Account(): ReactNode {
         <div className="place words"><KeyRound size={20} /><div><b>{me.account.name ?? t('No password yet')}</b><p>{me.account.name ? t('Opens your Airflow anywhere, with your password') : t('Pick one, and Airflow opens on your phone too')}</p></div>{open !== 'password' && <button className={`button ${me.account.name ? '' : 'primary'}`} disabled={!online} onClick={() => setOpen('password')}>{me.account.name ? t('Change') : t('Choose a password')}</button>}</div>
         {open === 'password' && <Login first={me.account.name ?? handleOf(me.name)} fresh>{(name, password) => <div className="row end"><button type="button" className="button quiet" onClick={() => setOpen('')}>{t('Never mind')}</button><Button kind="primary" disabled={!name || password.length < 10} run={() => call('setPassword', name, password).then(() => { setOpen(''); toast('Saved') })}>{t('Save')}</Button></div>}</Login>}
         {(there || me.account.github) && <div className="place words"><GitHubMark size={20} /><div><b>{me.account.github ?? 'GitHub'}</b><p>{me.account.github ? t('Opens your Airflow with GitHub, once another device of yours says yes') : t('Sign in with it on your other devices')}</p></div>{me.account.github ? <Button run={() => call('unlink')}>{t('Disconnect')}</Button> : open !== 'github' && <button className="button" disabled={!online} onClick={() => setOpen('github')}>{t('Connect')}</button>}</div>}
-        {open === 'github' && <GitHubTrip how="link" onDone={(l) => { setOpen(''); toast(t('Hey {name}, you\'re in', { name: l })) }} />}</>}
+        {open === 'github' && <GitHubTrip how="link" onDone={(l) => { setOpen(''); toast(t('Hey {name}, you\'re in', { name: l })) }} onStop={() => setOpen('')} />}</>}
       {!WEB && <><Switch on={me.cloud} onChange={(on) => void act(call('cloud', on))} label={t('Cloud')} hint={me.cloud ? t('Encrypted messages go through the relay, to your friends and your other devices.') : t('Nothing leaves this computer. What you write now goes up as soon as you switch this on.')} />
         <Switch on={me.remote} disabled={!me.cloud} onChange={(remote) => void act(call('settings', { remote }))} label={t('Reach my agents from my other devices')} hint={t('Your phone can open them, stop them and read what they changed, while Airflow is open here.')} /></>}
       <div className="place words"><FileDown size={20} /><div><b>{t('Your data')}</b><p>{t('Every message this device can read, in one JSON file')}</p></div><Button run={async () => download(`airflow-${new Date().toISOString().slice(0, 10)}.json`, await call<string>('exportData'))}>{t('Download it')}</Button></div>

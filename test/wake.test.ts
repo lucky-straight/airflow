@@ -69,3 +69,11 @@ test('the start script says when it opens and when the agent closes', { skip: !u
   execFileSync('/bin/sh', [s.file], { env: { TERM: 'dumb', PATH: '/usr/bin:/bin' } })
   assert.deepEqual([readFileSync(s0, 'utf8').trim(), readFileSync(s.mark, 'utf8').trim()], ['open', 'closed'])
 })
+
+test('two windows of the interface never share a key', () => {
+  // An agent can have its own window and the one that wakes it open together. With the same key React left a copy of both behind at every update.
+  const app = readFileSync(join(import.meta.dirname, '../src/renderer/src/App.tsx'), 'utf8')
+  const words = [...app.matchAll(/^ +\{.*<(\w+) key=\{([^}]*)\}.*onClose|^ +\{waker && <(\w+) key=\{([^}]*)\}/gm)].map((m) => (m[2] ?? m[4]).match(/^'(\w+)' \+/)?.[1])
+  assert.ok(words.length >= 6 && words.every(Boolean), 'every window starts its key with a word: ' + words.join())
+  assert.equal(new Set(words).size, words.length)
+})
