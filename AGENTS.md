@@ -40,7 +40,7 @@ Read before you change them: [security design](docs/security.md), [harness API](
 
 ## Rules that do not bend
 
-1. **Airflow never acts as a harness.** If an agent is not running, nothing answers in its place.
+1. **Airflow never acts as a harness.** If an agent is not running, nothing answers in its place. Commands run in the app only when a person presses the button.
 2. **The relay is not trusted.** A permission belongs in the reducer, where every client checks it. A check only in the interface or in the relay is not a check.
 3. **Events are forever.** Old events stay in every log. A new field is optional, no field changes its meaning, and a version that does not know the field must still read the rest.
 4. **Nothing from outside is trusted before it is parsed.** Events, tool calls and answers of other services go through a schema or an explicit check.
@@ -50,6 +50,9 @@ Read before you change them: [security design](docs/security.md), [harness API](
 ## Conventions
 
 - Text on screen goes through `t()` or `plural()`, and into all four files of `src/shared/lang`, in the same order. A test fails if one is missing.
+- On screen we say agents and Spaces. In the documents, harness.
+- The interface never uses a monospaced font for code. Long lines end with an ellipsis and can always be opened in full.
+- No system selectors: use the components in `src/renderer/src/components/ui.tsx`.
 - A new harness tool is added in `src/main/tools.ts`, which serves both MCP and plain HTTP, and in the table of `docs/harness-api.md`.
 - A comment says why, in one or two lines. What the code does should be clear from the code.
 - A new dependency needs a reason in the pull request. Prefer Node, Electron or what is already installed.

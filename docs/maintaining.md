@@ -23,7 +23,7 @@ A person who writes in a `ready` issue that they are taking it gets it for seven
 Read in this order, and stop at the first problem:
 
 1. Does it do what the issue agreed, and only that?
-2. Does it respect the [rules that do not bend](../AGENTS.md#rules-that-do-not-bend)? Look twice at `events.ts`, `reducer.ts`, `crypto.ts`, `vault.ts`, `policy.ts`, `connect.ts`, `update.ts`, `relay` and `.github`.
+2. Does it respect the [rules that do not bend](../AGENTS.md#rules-that-do-not-bend)? Look twice at `events.ts`, `reducer.ts`, `crypto.ts`, `vault.ts`, `harness-host.ts`, `tools.ts`, `policy.ts`, `connect.ts`, `update.ts`, `relay` and `.github`.
 3. Is there a test that would fail without the change? Was any test removed or made weaker?
 4. New dependencies, install scripts and workflow changes: who publishes them, and what can they reach?
 
@@ -47,7 +47,7 @@ Signed commits are not required: an unsigned commit in a branch would block the 
 1. Set the version in `package.json` and `package-lock.json`, and merge it.
 2. Put the tag `v` plus the version on that commit of `main`. The Release workflow builds, tests and attests the packages, and leaves a draft.
 3. Download the packages from the draft and try them, including an update from the previous version with its data.
-4. Write the notes, then publish the draft as latest. The app offers it within four hours.
+4. Write the notes. They say what was not tried and that the packages are not signed. Then publish the draft as latest. The app offers it within four hours.
 
 The version always goes up. An installed app ignores a number lower than its own.
 
