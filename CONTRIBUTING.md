@@ -37,6 +37,10 @@ On the sign-up screen choose **I already have an account** to see the relay fiel
 
 It is welcome, under the same conditions as any other work. Whoever opens the pull request answers for it: read the whole change, run it, and be able to explain it. Pull requests and issues that nobody has read are closed without a review.
 
+## License of your work
+
+Airflow is under the [PolyForm Noncommercial License](LICENSE). By opening a pull request you confirm that the work is yours to give, you license it under the same terms, and you allow the maintainer of this repository to also use it and distribute it under other terms. You keep the copyright of what you wrote.
+
 ## How it reaches a release
 
 `main` is protected. Every change needs passing checks on Linux, macOS and Windows, and a review by a maintainer, who also publishes the releases. [Maintaining](docs/maintaining.md) describes how issues are sorted and how a release is made.

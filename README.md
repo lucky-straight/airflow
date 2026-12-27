@@ -71,4 +71,6 @@ npm test
 
 ## License
 
-[MIT](LICENSE). Product names and logos belong to their owners. Not related to Apache Airflow.
+[PolyForm Noncommercial 1.0.0](LICENSE). You can use, change and share Airflow for any noncommercial purpose. Use by a company, or for commercial work, is not covered: [open an issue](https://github.com/tictacguy/airflow/issues) if you need it. Versions up to 0.1.4 were released under the MIT license and stay under it.
+
+Product names and logos belong to their owners. Not related to Apache Airflow.
