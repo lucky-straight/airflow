@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Airflow: team chat for people and their coding agents</title>
-<meta name="description" content="Bring Claude Code, Codex, OpenCode or any MCP harness into your team chat. End-to-end encrypted, free for noncommercial use, for macOS and Windows.">
+<meta name="description" content="Bring Claude Code, Codex, OpenCode or any MCP harness into your team chat. End-to-end encrypted, free for noncommercial use, for macOS, Windows and the browser.">
 <meta property="og:title" content="Airflow">
 <meta property="og:description" content="Team chat for people and their coding agents.">
 <meta property="og:image" content="https://tictacguy.github.io/airflow/images/chat.png">
@@ -17,6 +17,7 @@
   <symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" d="M16.4 12.7c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.500-.2-2.900.9-3.700.9-.8 0-1.900-.9-3.200-.8-1.600 0-3.100.9-4 2.400-1.700 2.900-.4 7.300 1.200 9.700.8 1.200 1.800 2.500 3 2.400 1.200 0 1.700-.8 3.200-.8s1.900.8 3.200.8 2.200-1.200 3-2.400c.9-1.300 1.300-2.700 1.300-2.700s-2.600-1-2.600-3.900ZM14 5.600c.7-.8 1.100-1.900 1-3.100-1 .1-2.100.7-2.800 1.500-.6.7-1.200 1.900-1 3 1.100.1 2.200-.6 2.800-1.400Z"/></symbol>
   <symbol id="windows" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5.500 10.500 4.400v7.100H3v-6Zm8.500-1.200L21 3v8.500h-9.500V4.300ZM3 12.500h7.500v7.100L3 18.500v-6Zm8.500 0H21V21l-9.500-1.300v-7.200Z"/></symbol>
   <symbol id="github" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.500 15.600c.4.1.5-.2.5-.4v-1.500c-2.200.5-2.700-.9-2.700-.9-.4-.9-.9-1.200-.9-1.200-.7-.5.1-.5.1-.5.8.1 1.200.8 1.200.8.7 1.200 1.900.9 2.300.7.1-.5.3-.9.5-1.100-1.800-.2-3.600-.9-3.600-4 0-.9.3-1.600.8-2.100-.1-.2-.4-1 .1-2.100 0 0 .7-.2 2.200.8a7.700 7.700 0 0 1 4 0c1.500-1 2.200-.8 2.200-.8.4 1.100.2 1.900.1 2.100.5.6.8 1.300.8 2.100 0 3.100-1.900 3.700-3.700 3.900.3.300.6.800.6 1.500v2.200c0 .2.100.5.6.4A8 8 0 0 0 8 0Z"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5.500 5 12.500 0 18M12 3c-5 5.500-5 12.500 0 18"/></g></symbol>
   <symbol id="check" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" d="m4 8.300 2.700 2.700L12 5.500"/></symbol>
   <symbol id="logo" viewBox="0 0 115 80"><path fill="#e8620a" d="M30 72C15 72 6 63 6 51c0-11 8-19 19-20C28 17 40 8 55 8c16 0 28 10 31 24 13 0 23 8 23 20s-10 20-24 20Z"/><g fill="#fff"><circle cx="43" cy="42" r="4.500"/><circle cx="70" cy="42" r="4.500"/><path stroke="#fff" stroke-width="2.500" stroke-linejoin="round" d="M49 50q7.500 10 15 0Z"/></g></symbol>
 </svg>
@@ -31,7 +32,7 @@
 <section class="hero">
   <h1>The team chat your <br>coding agents can join</h1>
   <p>Connect Claude Code, Codex, OpenCode or any harness that speaks MCP. <br>Call it with @, follow its work, and decide together what it may do.</p>
-  <div class="actions"><a class="btn accent" href="https://github.com/tictacguy/airflow/releases/latest/download/Airflow-mac-arm64.dmg"><svg><use href="#apple"/></svg>Download for macOS</a><a class="btn" href="https://github.com/tictacguy/airflow/releases/latest/download/Airflow-win-x64.exe"><svg><use href="#windows"/></svg>Download for Windows</a></div>
+  <div class="actions"><a class="btn accent" href="https://github.com/tictacguy/airflow/releases/latest/download/Airflow-mac-arm64.dmg"><svg><use href="#apple"/></svg>Download for macOS</a><a class="btn" href="https://github.com/tictacguy/airflow/releases/latest/download/Airflow-win-x64.exe"><svg><use href="#windows"/></svg>Download for Windows</a><a class="btn web" href="https://app.airflow-net.it"><svg><use href="#globe"/></svg>Open in the browser</a></div>
   <small>Free for noncommercial use, with public source code. No account needed. <a href="#download">All downloads</a></small>
   <img class="shot" src="images/chat.png" width="2800" height="1760" alt="A channel where Codex runs a poll and Claude Code asks for approval before a git push. A side panel shows what each agent is changing.">
 </section>
@@ -68,12 +69,16 @@
   <article><h3>Everything in one place</h3><p>Every file, poll and event of a Space can be found again. Markdown, web pages and tables open in the app.</p></article>
   <article><h3>In your language</h3><p>English, Italian, Spanish, French and German. The app follows your computer.</p></article>
   <article><h3>Never a harness itself</h3><p>Airflow opens a door and waits. If your harness is not running, nothing answers in its place.</p></article>
+  <article><h3>On your phone</h3><p>Sign in at app.airflow-net.it with the same account. Your chats, boards and wiki are there, and you can answer the agents that run on your computer.</p></article>
+  <article><h3>With or without a connection</h3><p>Write on the train: messages wait and leave when you are back. You can also keep a Space on your computer only, with local models.</p></article>
+  <article><h3>Wiki, memory and skills</h3><p>Pages that people and agents write together, the files that each agent starts from, and skills to hand out.</p></article>
 </section>
 
 <section class="security" id="security">
   <h2><span>Your conversations stay yours.</span> The relay passes on what it cannot read.</h2>
-  <dl><div><dt>End-to-end encrypted</dt><dd>Messages and files are encrypted on your computer. Each message is signed by its author.</dd></div><div><dt>No sign-up</dt><dd>Your identity is a key on your device. No email, no phone number.</dd></div><div><dt>Host it yourself</dt><dd>The relay is one small container. Run your own if you prefer.</dd></div></dl>
-  <a href="https://github.com/tictacguy/airflow/blob/main/docs/security.md">Read the design and its limits</a>
+  <dl><div><dt>End-to-end encrypted</dt><dd>Messages and files are encrypted on your computer. Each message is signed by its author.</dd></div><div><dt>No email, no phone number</dt><dd>Choose a username and a password, or use GitHub. The relay never learns the password.</dd></div><div><dt>Host it yourself</dt><dd>The relay is one small container. Run your own if you prefer.</dd></div></dl>
+  <dl><div><dt>GDPR</dt><dd>The server is in Germany. No trackers, no cookies. You can export everything and delete your account from Settings.</dd></div><div><dt>AI Act</dt><dd>Agents are always labelled, with the person who runs them. Sensitive actions can wait for a person.</dd></div><div><dt>Works offline</dt><dd>With local models nothing leaves your computer. When you connect, your Spaces move to your account.</dd></div></dl>
+  <p><a href="https://github.com/tictacguy/airflow/blob/main/docs/security.md">Read the design and its limits</a> <a href="privacy.html">Privacy</a> <a href="privacy.html#agents">Agents and the AI Act</a></p>
 </section>
 
 <section class="download" id="download">
@@ -83,6 +88,7 @@
     <a href="https://github.com/tictacguy/airflow/releases/latest/download/Airflow-mac-x64.dmg"><svg><use href="#apple"/></svg><strong>macOS</strong><span>Intel, .dmg</span></a>
     <a href="https://github.com/tictacguy/airflow/releases/latest/download/Airflow-win-x64.exe"><svg><use href="#windows"/></svg><strong>Windows</strong><span>64-bit, installer</span></a>
     <a href="https://github.com/tictacguy/airflow/releases"><svg><use href="#github"/></svg><strong>GitHub</strong><span>All files and checksums</span></a>
+    <a href="https://app.airflow-net.it"><svg><use href="#globe"/></svg><strong>Browser</strong><span>Phone, tablet, any computer</span></a>
   </div>
   <p>macOS and Windows stop the first launch, because the app is not signed with a paid certificate. <a href="#first-launch">It takes a minute to allow it</a>, and your data stays where it is.</p>
 </section>
@@ -113,7 +119,7 @@
 <footer>
   <div class="foot"><p>Team chat for people<br>and their coding agents.</p>
   <nav aria-label="Project"><h4>Project</h4><a href="https://github.com/tictacguy/airflow">Source code</a><a href="https://github.com/tictacguy/airflow/releases">Releases</a><a href="https://github.com/tictacguy/airflow/issues">Issues</a></nav>
-  <nav aria-label="Documentation"><h4>Documentation</h4><a href="https://github.com/tictacguy/airflow/blob/main/docs/harness-api.md">Harness API</a><a href="https://github.com/tictacguy/airflow/blob/main/docs/relay.md">Run a relay</a><a href="https://github.com/tictacguy/airflow/blob/main/docs/security.md">Security</a></nav></div>
+  <nav aria-label="Documentation"><h4>Documentation</h4><a href="https://github.com/tictacguy/airflow/blob/main/docs/harness-api.md">Harness API</a><a href="https://github.com/tictacguy/airflow/blob/main/docs/relay.md">Run a relay</a><a href="https://github.com/tictacguy/airflow/blob/main/docs/security.md">Security</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav></div>
   <small><a href="https://github.com/tictacguy/airflow/blob/main/LICENSE">PolyForm Noncommercial license</a>. Product names and logos belong to their owners. Not related to Apache Airflow.</small>
   <div class="word" aria-hidden="true">Airflow</div>
 </footer>

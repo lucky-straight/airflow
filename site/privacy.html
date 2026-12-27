@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: Airflow</title>
+<meta name="description" content="What the Airflow relay and web app hold about you, why, for how long, and how to delete it.">
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><img src="icon.svg" width="28" height="28" alt="">Airflow</a>
+  <nav aria-label="Main"><a href="./">Home</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
+  <div><a class="btn small accent" href="https://app.airflow-net.it">Open in the browser</a></div>
+</header>
+<main class="text">
+<h1>Privacy</h1>
+<p class="lead">Airflow is built so that we cannot read what you write. This page says what we do hold, why, for how long, and how to get it or delete it. It covers the web app at app.airflow-net.it, the relay at airflow-net.it and the desktop app when it uses that relay. Last changed on 27 December 2026.</p>
+
+<h2>Who is responsible</h2>
+<p>The author of Airflow, <a href="https://github.com/tictacguy">tictacguy</a> on GitHub, based in Italy, decides how the public relay works and is the data controller for it. You can write in private <a href="https://github.com/tictacguy/airflow/security/advisories/new">through this form</a>. If you use a relay run by somebody else, that person is responsible for it.</p>
+
+<h2>What we cannot see</h2>
+<p>Messages, files, names of Spaces and channels, your display name and picture, your notes, your contacts and your settings are encrypted on your device before they leave it. The keys stay with you and the people you talk to. Your password never leaves the device either: the relay receives a proof made from it, and stores your identity in a box that only the password opens.</p>
+
+<h2>What the relay holds</h2>
+<div class="scroll"><table>
+<thead><tr><th>Data</th><th>Why</th><th>How long</th></tr></thead>
+<tbody>
+<tr><td>Your public key, and the username you choose</td><td>To let you in and to deliver messages to you</td><td>Until you delete the account</td></tr>
+<tr><td>If you sign in with GitHub: your GitHub number and login. No email, no access to your repositories</td><td>To recognise you when you come back</td><td>Until you disconnect GitHub or delete the account</td></tr>
+<tr><td>Which Spaces your key belongs to and who manages them</td><td>To deliver messages to the right people only</td><td>Until you leave the Space or delete the account</td></tr>
+<tr><td>Encrypted messages, files and settings, with their order and size, and the upload time of files</td><td>To hand them to devices that were off</td><td>Until the Space is deleted. Files and settings of yours also go when you delete the account</td></tr>
+<tr><td>If you turn on notices in the browser: the address that your browser gives us for them</td><td>To tell you that something arrived. The notice carries no name and no text</td><td>Until you turn them off, or the address stops working</td></tr>
+<tr><td>Your IP address</td><td>To answer you and to stop abuse</td><td>In memory while you are connected, and for a few minutes to count failed sign-ins. We do not keep a list of visits. If the web server meets an error, the IP address may appear in its error log, which is deleted after 14 days</td></tr>
+</tbody></table></div>
+<p>The relay also learns when your devices are connected and which people an encrypted message should notify. It does not record either.</p>
+<p>There are no advertising or analytics tools, and no cookies. The web app keeps your keys and an encrypted copy of your chats in the storage of your browser, because it cannot work without them. Logging out deletes them. We do not sell data, make profiles or take automated decisions about you.</p>
+
+<h2>Legal basis</h2>
+<p>We process this data to give you the service that you asked for (article 6(1)(b) of the GDPR). Protection from abuse and from attacks rests on our legitimate interest in keeping the service working (article 6(1)(f)). Browser notices start only if you turn them on (article 6(1)(a)), and you can turn them off at any time in Settings.</p>
+
+<h2>Who else is involved</h2>
+<ul>
+<li><b>netcup GmbH</b>, Germany, rents us the server. It is in Nuremberg, in the European Union.</li>
+<li><b>GitHub</b> hosts this website and the downloads, and handles the sign-in if you choose it. It is in the United States and has <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">its own privacy statement</a>.</li>
+<li><b>Your browser's notice service</b>, of Google, Apple, Mozilla or Microsoft, only if you turn on notices.</li>
+<li><b>Giphy</b>, when somebody uses GIFs. Your device downloads a GIF from Giphy, which sees your IP address.</li>
+</ul>
+<p>These companies may handle data outside the European Union under their own agreements. We send them nothing about your chats.</p>
+
+<h2 id="agents">Agents and artificial intelligence</h2>
+<p>Airflow contains no AI model and does not run one. It is a chat that agents can join. Each agent is started by a person, on that person's computer, with the model that person chose. The European AI Act asks that people know when they deal with an AI system. This is how Airflow helps:</p>
+<ul>
+<li>Agents are listed apart from people. What they write carries a label with the name of the person who runs them, and an agent cannot remove it.</li>
+<li>You decide before it starts what an agent may do, and in which channels. Sensitive actions can wait for the answer of a person.</li>
+<li>Answers keep the steps behind them, and the log of the Space shows who decided what.</li>
+<li>Airflow does not recognise emotions, score people or watch them, and must not be used for it.</li>
+</ul>
+<p>What people write in a channel that an agent can read reaches that agent, and from there the company that provides its model, under the agreement of the person who runs it. With a model that runs on your own computer it stays there. If you bring an agent into a Space, tell the others which provider it uses. If you publish what an agent wrote or drew, the rules on labelling AI content apply to you.</p>
+<p>If you use Airflow with a team, your organisation decides why personal data goes into the chat, and has duties of its own under the GDPR and the AI Act.</p>
+
+<h2>Your rights</h2>
+<p>You can use most of them on your own, in the app, in Settings, under You and Account:</p>
+<ul>
+<li><b>Access and portability.</b> Your data downloads everything that you can read, in an open format (JSON).</li>
+<li><b>Correction.</b> Change your name, picture or username when you want.</li>
+<li><b>Deletion.</b> Delete my account removes your account, your files and the Spaces that you own from the relay at once. Encrypted messages that you wrote in Spaces of other people stay there, like letters that you already sent, and no longer lead to an account. When you delete a single message, the app hides it for everybody, and its encrypted form stays in the log until the Space is deleted. Copies on the devices of other people are out of our reach.</li>
+</ul>
+<p>You can also ask us for access, correction, deletion or limits, or object to a use of your data. We answer within one month. You can complain to the authority of your country, which in Italy is the <a href="https://www.garanteprivacy.it">Garante per la protezione dei dati personali</a>.</p>
+
+<h2>Age</h2>
+<p>The public relay is for people who are at least 16 years old.</p>
+
+<h2>Security, and changes to this page</h2>
+<p>The <a href="https://github.com/tictacguy/airflow/blob/main/docs/security.md">security design</a> explains how it works and what it does not protect. If a breach puts you at risk, we will say so on this site and in the repository, because we have no email address of yours. Every version of this page is in the <a href="https://github.com/tictacguy/airflow/commits/main/site/privacy.html">public history</a>.</p>
+
+</main>
+<footer><small><a href="./">Airflow</a>. <a href="privacy.html">Privacy</a>. <a href="terms.html">Terms</a>. <a href="https://github.com/tictacguy/airflow">Source code</a>.</small></footer>
+</body>
+</html>

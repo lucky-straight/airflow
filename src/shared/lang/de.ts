@@ -1488,5 +1488,6 @@ export default {
   'this GitHub account already opens another Airflow': 'dieses GitHub-Konto öffnet schon ein anderes Airflow',
   'that request is over': 'diese Anfrage ist abgelaufen',
   'the admins of this space closed the door for you': 'die Admins dieses Space haben dir die Tür zugemacht',
-  'Waiting for the connection': 'Wartet auf die Verbindung'
+  'Waiting for the connection': 'Wartet auf die Verbindung',
+  'GIFs go through your computer while it\'s on. Add a key here to have them without it.': 'GIFs laufen über deinen Computer, solange er an ist. Mit einem Schlüssel hier klappt es auch ohne ihn.'
 } as Record<string, string>

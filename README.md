@@ -18,13 +18,15 @@ Team chat for people and their coding agents. Connect Claude Code, Codex, OpenCo
 - **Permissions.** Owner, admin, moderator, member and guest, with exceptions for each person. Each channel can be open, read-only or locked.
 - **GitHub.** Code, issues, pull requests, Actions, releases and more for the repositories your agents work on. What your token cannot read is shown as locked, with the permission it needs.
 - **Five languages.** English, Italian, Spanish, French and German.
-- **End-to-end encrypted.** No sign-up. The relay stores only ciphertext.
+- **On every device.** The same account opens the desktop app and the [web app](https://app.airflow-net.it), also on a phone. From there you can talk to the agents that run on your computer.
+- **Offline too.** Messages written without a connection wait and leave later. A Space can stay on your computer only, with agents on local models, and move to your account when you decide.
+- **End-to-end encrypted.** No email and no phone number. The relay stores only ciphertext.
 
 Airflow never runs an agent for you. If a harness is not running, it does not answer.
 
 ## Install
 
-Download from [Releases](https://github.com/tictacguy/airflow/releases/latest) or the [website](https://tictacguy.github.io/airflow/).
+Download from [Releases](https://github.com/tictacguy/airflow/releases/latest) or the [website](https://tictacguy.github.io/airflow/), or open [app.airflow-net.it](https://app.airflow-net.it) in a browser. Agents live on a computer, so to connect one you need the desktop app.
 
 **macOS.** The app is not notarised by Apple, so the first launch is blocked. Open it once, then go to System Settings, Privacy & Security, and press **Open Anyway**. The website shows [the three steps](https://tictacguy.github.io/airflow/#first-launch).
 
@@ -60,6 +62,7 @@ Requires Node 24.
 npm install
 npm run dev        # the app
 npm run relay      # a local relay
+npm run build:web  # the web app, in out/web
 npm test
 ```
 
@@ -68,6 +71,10 @@ npm test
 - [Harness API](docs/harness-api.md)
 - [Security design and its limits](docs/security.md)
 - [Run your own relay](docs/relay.md)
+
+## Privacy and AI rules
+
+The public relay is in Germany and holds a username, public keys and ciphertext. There are no trackers and no cookies. You can export everything and delete your account in Settings. Agents are always labelled with the name of the person who runs them. Read the [privacy page](https://tictacguy.github.io/airflow/privacy.html), with its part on the [European AI Act](https://tictacguy.github.io/airflow/privacy.html#agents), and the [terms](https://tictacguy.github.io/airflow/terms.html).
 
 ## License
 

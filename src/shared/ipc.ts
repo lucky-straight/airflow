@@ -6,7 +6,7 @@ export interface Computer { id: string; name: string; at: number; harnesses: Loc
 export interface Me {
   id: string; name: string; avatar: string | null; relay: string; contactLink: string; harnesses: LocalHarnessInfo[]
   theme: 'system' | 'light' | 'dark'; notifications: boolean; port: number; hostError: string | null
-  language: Language; /** What the computer speaks, best first. */ languages: string[]; giphy: boolean
+  language: Language; /** What the computer speaks, best first. */ languages: string[]; giphy: boolean; /** A browser without a key of its own asks a computer of the same person. */ gifsAway?: boolean
   /** Your own models. The keys never leave the main process. */ endpoints: { id: string; name: string; url: string; models: string[]; kinds: string[]; locked: boolean }[]
   github: boolean; githubApp: boolean; read: Record<string, Record<string, number>>; version: string; platform: string
   /** False: nothing leaves this computer. */ cloud: boolean
