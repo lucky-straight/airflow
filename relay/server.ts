@@ -6,20 +6,23 @@ import { DatabaseSync } from 'node:sqlite'
 import { createReadStream, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { accounts, type GitHubApp } from './accounts.ts'
+import { pusher } from './push.ts'
 
 const MB = 1024 * 1024
-export interface RelayOptions { port: number; host?: string; dataDir: string; origin: string; trustProxy?: boolean; maxDiskMb?: number }
+export interface RelayOptions { port: number; host?: string; dataDir: string; origin: string; trustProxy?: boolean; maxDiskMb?: number; /** Where the web app lives, for links that open in a browser. */ app?: string; github?: GitHubApp }
 
 const ID = /^[A-Za-z0-9_-]{16,64}$/
-const LIMITS = { frame: 256 * 1024, blob: 26_214_400 + 1024, spacesPerUser: 200, members: 200, connectionsPerIp: 40, blobsPerUserPerDay: 500 * MB, burst: 120, perSecond: 30 }
+const FOREVER = 8_640_000_000_000_000
+const LIMITS = { frame: 256 * 1024, blob: 26_214_400 + 1024, spacesPerUser: 200, members: 5000, open: 20_000, connectionsPerIp: 200, stored: 512 * 1024, storedKeys: 40, blobsPerUserPerDay: 500 * MB, burst: 120, perSecond: 30 }
 
-class RelayError extends Error {}
-const fail = (m: string): never => { throw new RelayError(m) }
-const str = (v: unknown, max: number, name: string): string => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : fail(`bad ${name}`))
-const ident = (v: unknown, name: string): string => (typeof v === 'string' && ID.test(v) ? v : fail(`bad ${name}`))
+export class RelayError extends Error {}
+export const fail = (m: string): never => { throw new RelayError(m) }
+export const str = (v: unknown, max: number, name: string): string => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : fail(`bad ${name}`))
+export const ident = (v: unknown, name: string): string => (typeof v === 'string' && ID.test(v) ? v : fail(`bad ${name}`))
 const int = (v: unknown, name: string): number => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : fail(`bad ${name}`))
-const sha = (s: string): string => createHash('sha256').update(s).digest('base64url')
-const same = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+export const sha = (s: string): string => createHash('sha256').update(s).digest('base64url')
+export const same = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 function checkSignature(user: string, text: string, sig: string): boolean {
   try {
@@ -28,8 +31,8 @@ function checkSignature(user: string, text: string, sig: string): boolean {
   } catch { return false }
 }
 
-interface Client { ws: WebSocket; user: string; token: string; nonce: string; ip: string; budget: number; refilled: number; alive: boolean }
-type Msg = Record<string, unknown>
+export interface Client { ws: WebSocket; user: string; token: string; nonce: string; ip: string; budget: number; refilled: number; alive: boolean; /** The address where this browser gets woken up. */ push: string }
+export type Msg = Record<string, unknown>
 
 export function startRelay(opts: RelayOptions): Promise<{ port: number; close: () => Promise<void> }> {
   const blobDir = join(opts.dataDir, 'blobs')
@@ -44,6 +47,11 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
     CREATE TABLE IF NOT EXISTS events(space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE, seq INTEGER NOT NULL, epoch INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(space, seq)) STRICT, WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS invites(id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE, proof TEXT NOT NULL, keys TEXT NOT NULL, expires INTEGER NOT NULL, uses INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS blobs(id TEXT PRIMARY KEY, space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE, user TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS blobs_user ON blobs(user, at);
+    CREATE INDEX IF NOT EXISTS blobs_space ON blobs(space);
+    CREATE TABLE IF NOT EXISTS bans(space TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE, user TEXT NOT NULL, PRIMARY KEY(space, user)) STRICT, WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS stored(user TEXT NOT NULL, key TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(user, key)) STRICT, WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT, WITHOUT ROWID;
   `)
   const cache = new Map<string, ReturnType<DatabaseSync['prepare']>>()
   const q = (sql: string): ReturnType<DatabaseSync['prepare']> => cache.get(sql) ?? cache.set(sql, db.prepare(sql)).get(sql)!
@@ -61,7 +69,16 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
   const admin = (space: string, user: string): void => { if (!member(space, user).admin) fail('admins only') }
   const epochOf = (space: string): number => (q('SELECT epoch FROM spaces WHERE id = ?').get(space) as { epoch: number }).epoch
   const head = (space: string): number => (q('SELECT coalesce(max(seq), 0) AS n FROM events WHERE space = ?').get(space) as { n: number }).n
-  const memberIds = (space: string): string[] => q('SELECT user FROM members WHERE space = ?').all(space).map((r) => r.user as string)
+  // Every message asks who is in the space, so the answer is kept. Whoever changes the members throws it away.
+  const rosters = new Map<string, string[]>()
+  const memberIds = (space: string): string[] => {
+    const known = rosters.get(space)
+    if (known) { rosters.delete(space); rosters.set(space, known); return known }
+    const list = q('SELECT user FROM members WHERE space = ?').all(space).map((r) => r.user as string)
+    rosters.set(space, list)
+    if (rosters.size > 5000) rosters.delete(rosters.keys().next().value!)
+    return list
+  }
   const send = (c: Client, m: unknown): void => { if (c.ws.readyState === 1) c.ws.send(JSON.stringify(m)) }
   const toUser = (user: string, m: unknown): void => clients.get(user)?.forEach((c) => send(c, m))
   const toSpace = (space: string, m: unknown, except?: Client): void => {
@@ -78,8 +95,13 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
     if (!list.length || list.length > LIMITS.members) fail('bad sealed keys')
     return list.map(([u, s]) => [ident(u, 'user'), str(s, 100_000, 'sealed key')])
   }
-  const dropBlobs = (space: string): void => {
-    for (const b of q('SELECT id FROM blobs WHERE space = ?').all(space)) rmSync(join(blobDir, b.id as string), { force: true })
+  /** Files are removed from the disk only when the space is really gone from the database. */
+  const dropSpace = (space: string): string[] => {
+    const all = memberIds(space), files = q('SELECT id FROM blobs WHERE space = ?').all(space).map((b) => b.id as string)
+    q('DELETE FROM spaces WHERE id = ?').run(space)
+    rosters.delete(space)
+    for (const f of files) rmSync(join(blobDir, f), { force: true })
+    return all
   }
 
   const ops: Record<string, (c: Client, m: Msg) => unknown> = {
@@ -97,7 +119,8 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
         for (const [u, s] of sealed) q('INSERT INTO members VALUES(?, ?, ?, ?)').run(space, u, u === c.user || m.equals === true ? 1 : 0, s)
         q('INSERT INTO events VALUES(?, 1, 1, ?)').run(space, str(m.data, LIMITS.frame, 'data'))
       })
-      for (const [u] of sealed) if (u !== c.user) toUser(u, { t: 'space', ...(spaceInfo(space, u) as object) })
+      rosters.delete(space)
+      for (const [u] of sealed) if (u !== c.user) toUser(u, { t: 'space', ...(spaceInfo(space, u) as object) }); else others(c, { t: 'space', ...(spaceInfo(space, u) as object) })
       return { seq: 1 }
     },
     append: (c, m) => {
@@ -112,7 +135,25 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
         return { seq, epoch }
       })
       toSpace(space, { t: 'event', space, seq, epoch, data })
+      // The author's app names who should be woken up. The browser of each of them hears that something is there, never what.
+      if (Array.isArray(m.ping)) push.wake((m.ping as unknown[]).filter((u): u is string => typeof u === 'string' && u !== c.user).slice(0, 200).filter((u) => memberIds(space).includes(u)), clients)
       return { seq }
+    },
+    // A space that began on somebody's computer without a connection arrives with its history, in pieces and in order.
+    import: (c, m) => {
+      const space = ident(m.space, 'space'), list = Array.isArray(m.events) ? (m.events as Msg[]) : fail('bad events')
+      admin(space, c.user)
+      if (list.length > 500) fail('too many events')
+      const done = tx(() => {
+        let seq = head(space)
+        // The same piece twice is fine: whatever is already here is skipped.
+        const from = int(m.from, 'from'), epoch = epochOf(space)
+        if (from > seq || memberIds(space).length !== 1) fail('this space is already in use')
+        for (const e of list.slice(seq - from)) { if (int(e.epoch, 'epoch') !== epoch) fail('stale epoch'); q('INSERT INTO events VALUES(?, ?, ?, ?)').run(space, ++seq, epoch, str(e.data, LIMITS.frame, 'data')) }
+        return { head: seq }
+      })
+      others(c, { t: 'space', ...(spaceInfo(space, c.user) as object) })
+      return done
     },
     cast: (c, m) => {
       const space = ident(m.space, 'space')
@@ -136,21 +177,27 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
       member(space, c.user)
       if (int(m.epoch, 'epoch') !== epochOf(space)) fail('stale epoch')
       const expires = Date.now() + Math.min(Math.max(int(m.hours, 'hours'), 1), 720) * 3_600_000
+      // The door of a community: anybody with the link comes in, as long as the admins leave it there.
+      const open = m.open === true
+      if (open) admin(space, c.user)
       q('DELETE FROM invites WHERE expires < ?').run(Date.now())
-      const open = q('SELECT count(*) AS n FROM invites WHERE space = ?').get(space) as { n: number }
-      if (open.n >= 50) fail('too many open invites')
-      q('INSERT INTO invites VALUES(?, ?, ?, ?, ?, ?)').run(ident(m.invite, 'invite'), space, sha(str(m.proof, 64, 'proof')), str(m.keys, 100_000, 'keys'), expires, Math.min(Math.max(int(m.uses, 'uses'), 1), 100))
-      return { expires }
+      const there = q('SELECT count(*) AS n FROM invites WHERE space = ?').get(space) as { n: number }
+      if (there.n >= 50) fail('too many open invites')
+      q('INSERT INTO invites VALUES(?, ?, ?, ?, ?, ?)').run(ident(m.invite, 'invite'), space, sha(str(m.proof, 64, 'proof')), str(m.keys, 100_000, 'keys'), open ? FOREVER : expires, open ? -1 : Math.min(Math.max(int(m.uses, 'uses'), 1), 100))
+      return { expires: open ? FOREVER : expires }
     },
     join: (c, m) => {
       const inv = q('SELECT * FROM invites WHERE id = ? AND expires > ?').get(ident(m.invite, 'invite'), Date.now()) as { id: string; space: string; proof: string; keys: string; uses: number } | undefined
       if (!inv || !same(inv.proof, sha(str(m.proof, 64, 'proof')))) return fail('invite is not valid any more')
       tx(() => {
         if (q('SELECT 1 FROM members WHERE space = ? AND user = ?').get(inv.space, c.user)) return
-        if (inv.uses < 1) fail('invite is not valid any more')
-        if (memberIds(inv.space).length >= LIMITS.members) fail('space is full')
+        const open = inv.uses < 0
+        if (inv.uses === 0) fail('invite is not valid any more')
+        if (q('SELECT 1 FROM bans WHERE space = ? AND user = ?').get(inv.space, c.user)) fail('the admins of this space closed the door for you')
+        if (memberIds(inv.space).length >= (open ? LIMITS.open : LIMITS.members)) fail('space is full')
         q('INSERT INTO members VALUES(?, ?, 0, NULL)').run(inv.space, c.user)
-        q('UPDATE invites SET uses = uses - 1 WHERE id = ?').run(inv.id)
+        if (!open) q('UPDATE invites SET uses = uses - 1 WHERE id = ?').run(inv.id)
+        rosters.delete(inv.space)
       })
       return { ...(spaceInfo(inv.space, c.user) as object), keys: inv.keys }
     },
@@ -160,6 +207,7 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
       member(space, c.user)
       if (int(m.epoch, 'epoch') !== epochOf(space)) fail('stale epoch')
       q('UPDATE members SET sealed = ? WHERE space = ? AND user = ?').run(str(m.sealed, 100_000, 'sealed key'), space, c.user)
+      others(c, { t: 'space', ...(spaceInfo(space, c.user) as object) })
       return {}
     },
     rotate: (c, m) => {
@@ -182,8 +230,19 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
         }
         q('DELETE FROM invites WHERE space = ?').run(space)
       })
+      rosters.delete(space)
       for (const u of memberIds(space)) toUser(u, { t: 'rotated', ...(spaceInfo(space, u) as object) })
       for (const u of gone) toUser(u, { t: 'removed', space })
+      return {}
+    },
+    // Out of a community. Its key is known to everybody who has the link, so changing it would protect nothing.
+    kick: (c, m) => {
+      const space = ident(m.space, 'space'), user = ident(m.user, 'user')
+      admin(space, c.user)
+      if (user === c.user || (q('SELECT owner FROM spaces WHERE id = ?').get(space) as { owner: string }).owner === user) fail('not allowed')
+      tx(() => { q('DELETE FROM members WHERE space = ? AND user = ?').run(space, user); q('INSERT OR IGNORE INTO bans VALUES(?, ?)').run(space, user) })
+      rosters.delete(space)
+      toUser(user, { t: 'removed', space })
       return {}
     },
     admin: (c, m) => {
@@ -197,25 +256,67 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
       const space = ident(m.space, 'space')
       member(space, c.user)
       q('DELETE FROM members WHERE space = ? AND user = ?').run(space, c.user)
-      if (!memberIds(space).length) { dropBlobs(space); q('DELETE FROM spaces WHERE id = ?').run(space) }
+      rosters.delete(space)
+      if (!memberIds(space).length) dropSpace(space)
+      others(c, { t: 'removed', space })
       return {}
     },
     destroy: (c, m) => {
       const space = ident(m.space, 'space')
       const s = q('SELECT owner FROM spaces WHERE id = ?').get(space) as { owner: string } | undefined
       if (s?.owner !== c.user) fail('owner only')
-      const all = memberIds(space)
-      dropBlobs(space)
-      q('DELETE FROM spaces WHERE id = ?').run(space)
-      for (const u of all) toUser(u, { t: 'removed', space })
+      for (const u of dropSpace(space)) toUser(u, { t: 'removed', space })
+      return {}
+    },
+
+    // What the devices of one person share: read marks, name, list of agents. Closed with a key that only they have.
+    store: (c, m) => {
+      const key = str(m.key, 80, 'key')
+      if (m.data === null) q('DELETE FROM stored WHERE user = ? AND key = ?').run(c.user, key)
+      else {
+        const n = q('SELECT count(*) AS n FROM stored WHERE user = ? AND key <> ?').get(c.user, key) as { n: number }
+        if (n.n >= LIMITS.storedKeys) fail('too many things stored')
+        q('INSERT INTO stored VALUES(?, ?, ?) ON CONFLICT DO UPDATE SET data = excluded.data').run(c.user, key, str(m.data, LIMITS.stored, 'data'))
+      }
+      others(c, { t: 'stored', key, data: m.data })
+      return {}
+    },
+    // From one device to the others of the same person. Nothing is kept.
+    self: (c, m) => ({ heard: others(c, { t: 'self', data: str(m.data, 4 * MB, 'data') }) }),
+    'push.add': (c, m) => { c.push = str(m.endpoint, 1000, 'endpoint'); push.add(c.user, c.push); return {} },
+    'push.drop': (c, m) => { c.push = ''; push.drop(c.user, str(m.endpoint, 1000, 'endpoint')); return {} },
+
+    /** Everything this relay knows about somebody goes away: their account, what they own, and their seat everywhere else. */
+    erase: (c) => {
+      for (const r of q('SELECT id FROM spaces WHERE owner = ?').all(c.user)) for (const u of dropSpace(r.id as string)) toUser(u, { t: 'removed', space: r.id })
+      const left = q('SELECT space FROM members WHERE user = ?').all(c.user).map((r) => r.space as string)
+      tx(() => {
+        for (const t of ['members', 'stored', 'push', 'accounts', 'bans']) q(`DELETE FROM ${t} WHERE user = ?`).run(c.user)
+        q('DELETE FROM users WHERE id = ?').run(c.user)
+      })
+      for (const s of left) { rosters.delete(s); if (!memberIds(s).length) dropSpace(s) }
+      for (const f of q('SELECT id FROM blobs WHERE user = ?').all(c.user)) rmSync(join(blobDir, f.id as string), { force: true })
+      q('DELETE FROM blobs WHERE user = ?').run(c.user)
+      others(c, { t: 'erased' })
+      setTimeout(() => { for (const x of [...(clients.get(c.user) ?? [])]) x.ws.close(1000, 'erased') }, 200)
       return {}
     }
   }
+  /** Sends to the other devices of the same person and says how many there are. */
+  const others = (c: Client, m: unknown): number => { let n = 0; clients.get(c.user)?.forEach((x) => { if (x !== c) { send(x, m); n++ } }); return n }
+  const meta = (key: string, make: () => string): string => {
+    const r = q('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined
+    if (r) return r.value
+    const value = make(); q('INSERT INTO meta VALUES(?, ?)').run(key, value); return value
+  }
+  const push = pusher(db, meta, opts.origin.replace(/^ws/, 'http'))
+  const account = accounts({ db, meta, tx, origin: opts.origin.replace(/^ws/, 'http'), github: opts.github, toUser })
+  Object.assign(ops, account.ops)
 
   const ipOf = (req: IncomingMessage): string =>
     (opts.trustProxy && (req.headers['x-real-ip'] as string)) || req.socket.remoteAddress || ''
 
-  const page = readFileSync(join(import.meta.dirname, 'join.html'), 'utf8')
+  const page = readFileSync(join(import.meta.dirname, 'join.html'), 'utf8').replaceAll('{{APP}}', opts.app ?? '')
   const http = createServer((req, res) => { handle(req, res).catch((e) => { if (!(e instanceof RelayError)) console.error(e); if (!res.headersSent) reply(res, e instanceof RelayError ? 400 : 500, { error: e instanceof RelayError ? e.message : 'internal error' }); else res.destroy() }) })
   const reply = (res: ServerResponse, code: number, body: unknown): void => {
     res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body))
@@ -224,6 +325,10 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://relay')
     if (url.pathname === '/health') return reply(res, 200, { ok: true })
+    // The web app lives at another address. Nothing here depends on cookies, so any page may ask: what counts is the token.
+    res.setHeader('access-control-allow-origin', '*')
+    if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, PUT, POST', 'access-control-max-age': '86400' }).end(); return }
+    if (await account.http(req, res, url, ipOf(req))) return
     // Invite links carry their secret after "#", which browsers never send to the server.
     if (req.method === 'GET' && (url.pathname === '/join' || url.pathname === '/add')) {
       res.writeHead(200, {
@@ -258,7 +363,7 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
     if (req.method === 'GET') {
       const b = q('SELECT space FROM blobs WHERE id = ?').get(blob[1]) as { space: string } | undefined
       if (!b || !q('SELECT 1 FROM members WHERE space = ? AND user = ?').get(b.space, c.user)) return reply(res, 404, { error: 'not found' })
-      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': statSync(file).size })
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': statSync(file).size, 'cache-control': 'private, max-age=31536000, immutable' })
       createReadStream(file).pipe(res); return
     }
     reply(res, 405, { error: 'method not allowed' })
@@ -270,7 +375,7 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
     const open = (perIp.get(ip) ?? 0) + 1
     if (open > LIMITS.connectionsPerIp) { ws.close(1013, 'too many connections'); return }
     perIp.set(ip, open)
-    const c: Client = { ws, user: '', token: '', nonce: randomBytes(24).toString('base64url'), ip, budget: LIMITS.burst, refilled: Date.now(), alive: true }
+    const c: Client = { ws, user: '', token: '', nonce: randomBytes(24).toString('base64url'), ip, budget: LIMITS.burst, refilled: Date.now(), alive: true, push: '' }
     const timer = setTimeout(() => { if (!c.user) ws.close(1008, 'auth timeout') }, 10_000)
     send(c, { t: 'hello', nonce: c.nonce })
     ws.on('pong', () => { c.alive = true })
@@ -306,7 +411,7 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
           if (!clients.has(user)) clients.set(user, new Set())
           clients.get(user)!.add(c)
           const spaces = q('SELECT space FROM members WHERE user = ?').all(user).map((r) => spaceInfo(r.space as string, user))
-          send(c, { t: 'ready', token: c.token, spaces }); return
+          send(c, { t: 'ready', token: c.token, spaces, stored: Object.fromEntries(q('SELECT key, data FROM stored WHERE user = ?').all(user).map((r) => [r.key, r.data])), account: account.of(user), vapid: push.key }); return
         }
         const op = Object.hasOwn(ops, String(m.t)) ? ops[String(m.t)] : fail('unknown request')
         send(c, { rid: m.rid, ok: op(c, m) })
@@ -330,6 +435,7 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
       port: (http.address() as { port: number }).port,
       close: async () => {
         clearInterval(heartbeat)
+        account.stop()
         wss.clients.forEach((w) => w.terminate())
         await new Promise((r) => http.close(r))
         db.close()
@@ -341,7 +447,7 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
 if (import.meta.main) {
   const port = Number(process.env.PORT ?? 47810)
   const origin = process.env.RELAY_ORIGIN ?? `ws://localhost:${port}`
-  const relay = await startRelay({ port, host: process.env.HOST, dataDir: process.env.DATA_DIR ?? join(import.meta.dirname, 'data'), origin, trustProxy: process.env.TRUST_PROXY === '1', maxDiskMb: Number(process.env.MAX_DISK_MB ?? 20_000) })
+  const relay = await startRelay({ port, host: process.env.HOST, dataDir: process.env.DATA_DIR ?? join(import.meta.dirname, 'data'), origin, trustProxy: process.env.TRUST_PROXY === '1', maxDiskMb: Number(process.env.MAX_DISK_MB ?? 20_000), app: process.env.APP_URL, github: process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET ? { id: process.env.GITHUB_CLIENT_ID, secret: process.env.GITHUB_CLIENT_SECRET } : undefined })
   console.log(`relay ready on port ${relay.port} as ${origin}`)
   for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => { void relay.close().then(() => process.exit(0)) })
 }

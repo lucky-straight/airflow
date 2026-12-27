@@ -1,7 +1,7 @@
 // Read-only view of a repository. Public ones work without an account, private ones need your token.
 // The token is yours alone: it stays in the vault and is only ever sent to api.github.com.
 import { t } from '../shared/i18n.ts'
-import type { Vault } from './vault.ts'
+import type { Keep } from './vault.ts'
 
 export interface GhItem { number: number; title: string; url: string; author: string; avatar: string; at: string; state: string; draft: boolean; labels: { name: string; color: string }[]; comments: number }
 export interface GhRun { id: number; name: string; title: string; url: string; branch: string; status: string; conclusion: string | null; at: string; author: string }
@@ -52,10 +52,10 @@ const segments = (path: string): string => path.split('/').filter((x) => x && x 
 export class GitHub {
   private etags = new Map<string, { etag: string; body: unknown }>()
   private repos = new Map<string, GhRepo>()
-  private vault: Vault
+  private vault: Keep
   private api: string
   private web: string
-  constructor(vault: Vault, api = 'https://api.github.com', web = 'https://github.com') { this.vault = vault; this.api = api; this.web = web }
+  constructor(vault: Keep, api = 'https://api.github.com', web = 'https://github.com') { this.vault = vault; this.api = api; this.web = web }
 
   private async get(path: string): Promise<Json> {
     const token = this.vault.data!.githubToken

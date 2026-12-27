@@ -252,7 +252,7 @@ test('a space is made from a plan, and older ones get a room for agents', async 
     const old = await a.createSpace('Old')
     const back = Object.values(a.space(old).state.channels).find((c) => c.agents)!
     back.agents = false
-    a.relay.emit('ready', (await a.relay.request<{ spaces: never[] }>('list', {}).catch(() => ({ spaces: [...a.spaces.values()].map((x) => ({ space: x.id, epoch: 1, head: x.seq, sealed: null })) as never[] }))).spaces)
+    a.relay.emit('ready', { spaces: [...a.spaces.values()].map((x) => ({ space: x.id, epoch: 1, head: x.seq, sealed: null })) })
     await until(() => Object.values(a.space(old).state.channels).filter((c) => c.agents).length === 1, 'a room for agents')
   } finally { await w.close() }
 })

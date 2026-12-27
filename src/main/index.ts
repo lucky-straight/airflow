@@ -9,6 +9,7 @@ import { basename, join } from 'node:path'
 import { z } from 'zod'
 import { b64, identity, newKey, safetyNumber, unb64 } from './crypto.ts'
 import { Engine } from './engine.ts'
+import { Files } from './log.ts'
 import { GitHub, GITHUB_CLIENT_ID, type GhPages } from './github.ts'
 import { HarnessHost } from './harness-host.ts'
 import { Monitor } from './monitor.ts'
@@ -71,7 +72,7 @@ async function openDoor(): Promise<void> {
   try { await host.listen(engine!.data.port); hostError = null } catch (e) { hostError = (e as Error).message; host = null }
 }
 async function startEngine(): Promise<void> {
-  const e = (engine = new Engine(vault))
+  const e = (engine = new Engine(vault, new Files(vault.dir)))
   github = new GitHub(vault)
   monitor = new Monitor(e)
   e.on('status', (status) => send({ t: 'status', status }))

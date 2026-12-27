@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { startRelay } from '../relay/server.ts'
 import { newKey } from '../src/main/crypto.ts'
 import { Engine } from '../src/main/engine.ts'
+import { Files } from '../src/main/log.ts'
 import { Vault } from '../src/main/vault.ts'
 import { DEFAULT_POLICY } from '../src/shared/reducer.ts'
 import type { HarnessConfig } from '../src/shared/events.ts'
@@ -30,7 +31,7 @@ export async function world(): Promise<{ user: (name: string, dir?: string) => P
       dirs.push(dir)
       const v = new Vault(dir, plain)
       if (!v.data) v.create({ seed: newKey(), name, avatar: null, relay: `ws://127.0.0.1:${port}` })
-      const e = new Engine(v)
+      const e = new Engine(v, new Files(dir))
       engines.push(e)
       const ready = new Promise<void>((r) => e.relay.once('ready', () => r()))
       e.start()

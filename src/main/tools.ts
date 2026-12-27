@@ -93,7 +93,11 @@ export function pending(engine: Engine, h: LocalHarness): { space: Space; messag
   return out
 }
 export function markDelivered(engine: Engine, h: LocalHarness): void {
-  for (const { space } of engine.homes(h.id)) h.cursors[space.id] = space.state.seq
+  for (const { space } of engine.homes(h.id)) {
+    h.cursors[space.id] = space.state.seq
+    // What was written without a connection may still move further down the log. It must not be handed over again.
+    for (const p of space.pending) handed.add(`${h.id}|${p.id}`)
+  }
   engine.vault.save()
 }
 
@@ -359,7 +363,7 @@ export const TOOLS: Tool[] = [
     const path = join(dir, basename(f.name).replace(/[^\p{L}\p{N}._ -]/gu, '_').replace(/^\.+/, '_') || 'file')
     await writeFile(path, data, { mode: 0o600 })
     const image = /^image\/(png|jpeg|gif|webp)$/.test(f.mime) && data.length < 4_000_000
-    return { data: { path, name: f.name, type: f.mime, bytes: f.size }, ...(image ? { images: [{ data: data.toString('base64'), mimeType: f.mime }] } : {}) }
+    return { data: { path, name: f.name, type: f.mime, bytes: f.size }, ...(image ? { images: [{ data: Buffer.from(data).toString('base64'), mimeType: f.mime }] } : {}) }
   }),
   tool('create_poll', 'Asks the chat to choose, for example between two designs. Returns the decision once the rules of the chat are met.', false, {
     question: z.string().min(1).max(500), options: z.array(z.string().min(1).max(80)).min(2).max(8), detail: z.string().max(8000).optional().describe('Markdown shown under the question'), channel, timeout_seconds: wait

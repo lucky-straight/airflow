@@ -17,16 +17,20 @@ const publicKey = (kind: 'ed25519' | 'x25519', raw: string): KeyObject =>
   createPublicKey({ key: Buffer.concat([SPKI[kind], unb64(raw)]), format: 'der', type: 'spki' })
 const rawPublic = (k: KeyObject): string => ((k.type === 'private' ? createPublicKey(k) : k).export({ format: 'jwk' }) as { x: string }).x
 
-export interface Identity { id: string; boxKey: string; sign: (text: string) => string; open: (sealed: string, context: string) => string }
+export const text = (b: Uint8Array): string => new TextDecoder().decode(b)
+/** `lock` and `unlock` are for things that only the same person reads, on another device. */
+export interface Identity { id: string; boxKey: string; sign: (text: string) => string; open: (sealed: string, context: string) => string; lock: (text: string, context: string) => string; unlock: (data: string, context: string) => string }
 
 /** An identity is one 32-byte seed. Its id is the Ed25519 public key. */
 export function identity(seed: string): Identity {
   const signing = privateKey('ed25519', derive(unb64(seed), 'airflow/sign'))
   const box = privateKey('x25519', derive(unb64(seed), 'airflow/box'))
-  const boxKey = rawPublic(box)
+  const boxKey = rawPublic(box), own = derive(unb64(seed), 'airflow/own')
   return {
     id: rawPublic(signing),
     boxKey,
+    lock: (text, context) => encrypt(own, text, 'airflow/own/v1|' + context),
+    unlock: (data, context) => decrypt(own, data, 'airflow/own/v1|' + context).toString(),
     sign: (text) => b64(edSign(null, Buffer.from(text), signing)),
     open: (sealed, context) => {
       const [eph, ct] = sealed.split('.')
@@ -87,6 +91,9 @@ export function openEvent(key: string, space: string, epoch: number, seq: number
   const { author, content } = openSigned(key, space, epoch, data, 'event')
   return { ...eventSchema.parse(content), author, seq, epoch }
 }
+
+/** The browser gets ready for a long list here, with its faster and slower functions. On a computer there is nothing to prepare. */
+export const prepare = async (_space: string, _list: { epoch: number; data: string }[], _ring: string[]): Promise<void> => {}
 
 const roomContext = (space: string, channel: string, n: number, author: string): string => `airflow/room/v1|${space}|${channel}|${n}|${author}`
 /** Locks what is written in a channel that not everybody may read. It goes inside a normal event. */

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { Engine } from '../src/main/engine.ts'
+import { Files } from '../src/main/log.ts'
 import { Vault } from '../src/main/vault.ts'
 import { DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, levelIn, mayInstruct } from '../src/shared/reducer.ts'
 import { findMentions } from '../src/shared/mentions.ts'
@@ -32,7 +33,7 @@ test('a locked channel: its name is there, its messages cannot be opened, and ke
   assert.deepEqual([texts(cat, id, room), cat.space(id).rooms.size], [[], 0])
   await assert.rejects(write(cat, id, room, 'let me in'), /not allowed/)
   // The content did reach her computer, closed: she has it as a sealed event and no way to open it.
-  assert.ok(!readFileSync(join(cat.vault.dir, 'spaces', id + '.jsonl'), 'utf8').includes('budget'))
+  assert.ok(!readFileSync(join((cat.vault as Vault).dir, 'spaces', id + '.jsonl'), 'utf8').includes('budget'))
   // She is let in to read: what was written before opens too, but she still cannot write.
   await ann.setAccess(id, room, { everyone: 'none', people: { [bob.me.id]: 'write', [cat.me.id]: 'read' } })
   await until(() => texts(cat, id, room).includes('the new budget'), 'cat reads the past')
@@ -45,7 +46,7 @@ test('a locked channel: its name is there, its messages cannot be opened, and ke
   await until(() => texts(cat, id, room).includes('after bob'), 'cat goes on')
   assert.ok(!texts(bob, id, room).includes('after bob') && bob.space(id).rooms.get(room)!.length === 1)
   // Everything opens again after a restart.
-  const again = new Engine(new Vault(cat.vault.dir, plain))
+  const again = new Engine(new Vault((cat.vault as Vault).dir, plain), new Files((cat.vault as Vault).dir))
   assert.deepEqual(texts(again, id, room), texts(ann, id, room))
   // Open for everybody: the past opens for bob as well.
   await ann.setAccess(id, room, null)
