@@ -2,7 +2,7 @@ appId: it.airflow-net.desktop
 productName: Airflow
 copyright: MIT, tictacguy
 directories: { output: dist, buildResources: build }
-files: [out/**, package.json, '!node_modules/node-pty/{src,deps,scripts,third_party,typings,binding.gyp,build}', '!**/*.pdb']
+files: [out/**, package.json, '!node_modules/node-pty/{src,deps,scripts,third_party,typings,binding.gyp,build}', '!node_modules/node-addon-api', '!**/*.pdb']
 # The terminal is the only native part. It comes ready for every system, and its helper has to be a real file.
 npmRebuild: false
 asarUnpack: ['node_modules/node-pty/**']

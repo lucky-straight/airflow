@@ -294,7 +294,7 @@ try {
     await call(a, 'deleteHarness', sleepy.id)
   }
   // Direct chat, started from the people list.
-  await b.locator('.item', { hasText: 'Marta' }).first().click()
+  await b.locator('.item', { hasText: 'Marta' }).first().click(); await b.getByRole('button', { name: 'Text them' }).click()
   await b.getByLabel('Message', { exact: true }).fill('Can we ship this today?'); await b.keyboard.press('Enter')
   await a.getByRole('button', { name: 'Inbox' }).click()
   await a.locator('.conv', { hasText: 'Rico' }).click(); await shot(a, 'request')

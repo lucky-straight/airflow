@@ -61,7 +61,7 @@ test('memory: only its own files, and never over a version that nobody saw', () 
   const h = { id: 'h', kind: 'claude-code', dir: join(dir, 'app') } as LocalHarness
   assert.deepEqual(memories(m, h).map((x) => [x.name, x.sort, x.size]), [['CLAUDE.md', 'project', null], ['CLAUDE.md', 'always', null]])
   const note = addMemory(m, h, 'How we test')
-  assert.equal(note, join(memoryDir(m, h)!, 'how-we-test.md')); assert.ok(memoryDir(m, h)!.endsWith(`${dir.replace(/[^A-Za-z0-9]/g, '-')}/memory`))
+  assert.equal(note, join(memoryDir(m, h)!, 'how-we-test.md')); assert.ok(memoryDir(m, h)!.endsWith(join(dir.replace(/[^A-Za-z0-9]/g, '-'), 'memory')))
   const seen = readMemory(m, h, note); assert.equal(seen.text, '# How we test\n')
   const next = writeMemory(m, h, note, 'new', seen.stamp)
   assert.throws(() => writeMemory(m, h, note, 'late', seen.stamp), /changed in the meantime/)

@@ -59,6 +59,7 @@ test('the record of an agent: only the session that is in Airflow, only what is 
 test('tools have different names, and mean the same', () => {
   assert.deepEqual(did('apply_patch', '*** Begin Patch\n*** Update File: src/b.ts\n@@'), { kind: 'edit', label: 'Editing src/b.ts', path: 'src/b.ts' })
   assert.deepEqual(did('shell', { command: ['bash', '-lc', 'ls'] }), { kind: 'run', label: 'Running ls' })
+  assert.deepEqual(did('tool_call', { calls: [{ name: 'terminal', arguments: { command: 'ls' } }] }), { kind: 'run', label: 'Running ls' }); assert.equal(did('tool_call', { calls: [{ name: 'mcp__airflow__send_message', arguments: {} }] }), null)
   assert.deepEqual(did('edit', { filePath: '/r/x/y.css' }), { kind: 'edit', label: 'Editing x/y.css', path: '/r/x/y.css' })
   assert.equal(did('developer__shell', { command: 'pwd' })!.label, 'Running pwd'); assert.equal(did('something_new', {})!.kind, 'note')
 })

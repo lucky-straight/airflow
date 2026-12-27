@@ -22,9 +22,11 @@ const NAMES: [RegExp, string][] = [
 const text = (v: unknown): string => (Array.isArray(v) ? v.map(String).at(-1) ?? '' : typeof v === 'string' ? v : '')
 /** The same tool has another name in every agent. */
 export function did(name: string, raw: unknown): Did | null {
-  if (OURS.test(name)) return null
+  if (OURS.test(name) || /^tool_(search|describe)$/.test(name)) return null
   let a: Args = {}
   if (typeof raw === 'string') { try { a = JSON.parse(raw) as Args } catch { a = { input: raw } } } else if (raw && typeof raw === 'object') a = raw as Args
+  // Hermes reaches the tools of others through one of its own.
+  if (name === 'tool_call') { const x = (Array.isArray(a.calls) ? a.calls[0] : a) as { name?: unknown; arguments?: unknown } | undefined; return x?.name && x.name !== name ? did(String(x.name), x.arguments) : null }
   const known = NAMES.find(([re]) => re.test(name))?.[1] ?? name
   const patch = text(a.input ?? a.patch).match(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/m)?.[1]
   const path = text(a.path ?? a.file_path ?? a.filePath ?? a.file ?? a.filename) || patch || ''
