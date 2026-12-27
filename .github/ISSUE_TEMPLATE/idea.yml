@@ -1,6 +1,6 @@
 name: Idea
 description: Suggest a feature or an improvement
-labels: [enhancement]
+labels: [enhancement, needs triage]
 body:
   - type: textarea
     id: problem

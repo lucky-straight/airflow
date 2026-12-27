@@ -59,7 +59,8 @@ npm run relay      # a local relay
 npm test
 ```
 
-- [Contributing](CONTRIBUTING.md)
+- [Contributing](CONTRIBUTING.md), and the [guide to the code](AGENTS.md) for people and agents
+- [Getting help](SUPPORT.md)
 - [Harness API](docs/harness-api.md)
 - [Security design and its limits](docs/security.md)
 - [Run your own relay](docs/relay.md)
