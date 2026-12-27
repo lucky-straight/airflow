@@ -208,7 +208,7 @@ export function Connect({ s: given, kind: first, onClose }: { s: SpaceState | nu
   if (!s) return <Dialog size="steps" title={title} onClose={onClose}><Empty art={<Scene name={status === 'online' ? 'sky' : 'oops'} />} title={status === 'online' ? t('Getting your Hangar ready') : t('We need the internet for this bit')}><p>{status === 'online' ? t('One second, your place is almost done.') : t('Your Hangar gets created as soon as you\'re back online.')}</p></Empty></Dialog>
   if (id) {
     const here = !!me!.harnesses.find((h) => h.id === id)?.connectedAt
-    return <Dialog size="steps" title={title} onClose={onClose} foot={<><span className="wait"><Dot state={passed ? 'done' : 'pending'} />{passed ? t('Connected and tested') : here ? t('Testing the line') : t('Waiting for {name} to show up', { name: c!.name })}</span><span className="grow" /><button className={`button ${passed ? 'primary' : ''}`} onClick={() => { onClose(); if (passed) openChannel(s.id, null) }}>{passed ? t('Take me to the chat') : t('I\'ll finish later')}</button></>}><Wiring s={s} id={id} kind={kind!} name={c!.name} found={mine} passed={passed} onPass={() => setPassed(true)} /></Dialog>
+    return <Dialog firm size="steps" title={title} onClose={onClose} foot={<><span className="wait"><Dot state={passed ? 'done' : 'pending'} />{passed ? t('Connected and tested') : here ? t('Testing the line') : t('Waiting for {name} to show up', { name: c!.name })}</span><span className="grow" /><button className={`button ${passed ? 'primary' : ''}`} onClick={() => { onClose(); if (passed) openChannel(s.id, null) }}>{passed ? t('Take me to the chat') : t('I\'ll finish later')}</button></>}><Wiring s={s} id={id} kind={kind!} name={c!.name} found={mine} passed={passed} onPass={() => setPassed(true)} /></Dialog>
   }
   if (family) {
     const single = found?.find((f) => f.kind === family)?.folder === 'no'
@@ -221,7 +221,7 @@ export function Connect({ s: given, kind: first, onClose }: { s: SpaceState | nu
     )
   }
   if (kind && c) return (
-    <Dialog size="steps" title={title} onClose={onClose} foot={<><button className="button quiet" onClick={() => setKind(null)}><ChevronLeft size={15} />{t('Back')}</button><span className="grow" />{needsFolder && !dir && <span className="muted">{t('Pick a folder first')}</span>}<Button kind="primary" disabled={!c.name.trim() || (needsFolder && !dir)} run={async () => {
+    <Dialog firm size="steps" title={title} onClose={onClose} foot={<><button className="button quiet" onClick={() => setKind(null)}><ChevronLeft size={15} />{t('Back')}</button><span className="grow" />{needsFolder && !dir && <span className="muted">{t('Pick a folder first')}</span>}<Button kind="primary" disabled={!c.name.trim() || (needsFolder && !dir)} run={async () => {
       const made = await call<string>('createHarness', c.name, kind, dir)
       try { await call('attach', s.id, made, c) } catch (e) { await call('deleteHarness', made); throw e }
       setId(made)

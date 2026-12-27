@@ -1,8 +1,8 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { locale, setLanguage, t } from '../../shared/i18n.ts'
 import type { Body, HarnessLive, SpaceEvent } from '../../shared/events.ts'
-import type { Boot, Me, Push, SpaceDump, WakeStep } from '../../shared/ipc.ts'
-import { apply, emptySpace, eligibleVoters, levelIn, reads, type Message, type SpaceState } from '../../shared/reducer.ts'
+import type { Back, Boot, Me, Push, SpaceDump, WakeStep } from '../../shared/ipc.ts'
+import { apply, emptySpace, eligibleVoters, inOrder, levelIn, placeOf, reads, type Message, type SpaceState } from '../../shared/reducer.ts'
 import type { Found } from '../../main/connect.ts'
 import type { Viewing } from './components/viewer.tsx'
 
@@ -22,7 +22,7 @@ export const store = {
   /** Everything that happened in a Space, in order. */
   logs: new Map<string, SpaceEvent[]>(),
   live: {} as Record<string, HarnessLive & { at: number }>, typing: {} as Record<string, { user: string; at: number }[]>,
-  view: { at: 'inbox', filter: 'all', open: null } as View, link: null as string | null, toast: null as { text: string; bad: boolean } | null,
+  view: { at: 'inbox', filter: 'all', open: null } as View, link: null as string | null, back: null as Back | null, toast: null as { text: string; bad: boolean } | null,
   device: null as { userCode: string; url: string } | null,
   /** Windows that can be opened from many places. */
   connect: null as { space: string | null; kind?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models', tour: false, jump: false,
@@ -36,7 +36,7 @@ export const store = {
   /** Models that each of your agents can be opened with. Null when Airflow cannot choose. */
   models: {} as Record<string, string[] | null>,
   /** Agents that are being opened, and how far they got. */
-  waking: {} as Record<string, { steps: { step: WakeStep; at: number }[]; pasted: boolean }>, waker: null as string | null,
+  waking: {} as Record<string, { steps: { step: WakeStep; at: number }[]; pasted: boolean; at: number }>, waker: null as string | null,
   /** Agents whose model was changed while they were open. */
   stale: new Set<string>(),
   /** Agents that live on this computer. Null until somebody looked. */
@@ -109,7 +109,20 @@ export function go(view: View, stay = false): void {
   if (narrow.matches) for (let i = was; i < depth(); i++) history.pushState({ step: true }, '')
 }
 function back(): void { if (store.dock) store.dock = null; else if (store.view.at === 'inbox' && store.view.open && !store.nav) store.view = { ...store.view, open: null }; else store.nav = true; changed() }
-window.addEventListener('popstate', () => { if (narrow.matches) back() })
+/** Pages opened inside a page, the last one on top, and steps that were already taken without the back button. */
+const inner: (() => void)[] = []
+let taken = 0
+window.addEventListener('popstate', () => { if (taken) { taken--; return } if (narrow.matches) { const close = inner.pop(); if (close) close(); else back() } })
+/** On a phone, `on` is one more step from the lists, and going back undoes it. */
+export function useStep(on: boolean, close: () => void): void {
+  const last = useRef(close); last.current = close
+  useEffect(() => {
+    if (!on || !narrow.matches) return
+    const f = (): void => last.current()
+    inner.push(f); history.pushState({ step: true }, '')
+    return () => { const i = inner.indexOf(f); if (i >= 0) { inner.splice(i, 1); taken++; history.back() } }
+  }, [on])
+}
 export const goBack = (): void => { if (history.state?.step) history.back(); else back() }
 /** Opens the channel of a message and scrolls to it. */
 export function jumpTo(space: string, m: Message): void { store.jumpTo = m.id; openChannel(space, m.channel) }
@@ -173,7 +186,7 @@ export async function start(): Promise<void> {
       else store.typing[p.live.channel] = [...(store.typing[p.live.channel] ?? []).filter((x) => x.user !== p.author), { user: p.author, at: Date.now() }]
       // People who stopped writing disappear on time, not at the next round.
       if (p.live.type === 'typing') setTimeout(changed, 6100)
-    } else if (p.t === 'wake') { const w = (store.waking[p.id] ??= { steps: [], pasted: false }); w.steps = [...w.steps, { step: p.step, at: Date.now() }] } else if (p.t === 'link') store.link = p.link
+    } else if (p.t === 'wake') { const w = (store.waking[p.id] ??= { steps: [], pasted: false, at: Date.now() }); w.steps = [...w.steps, { step: p.step, at: Date.now() }] } else if (p.t === 'link') store.link = p.link
     // Its window is loaded with the first terminal, so there is somebody to listen by the time one speaks.
     else if (p.t === 'term') { void import('./components/terminal.tsx').then((m) => m.terminalSaid(p.id, p.data)); return }
     else if (p.t === 'device') store.device = p
@@ -187,6 +200,8 @@ export async function start(): Promise<void> {
   setLanguage('system', navigator.languages)
   if (b.me) learn(b.me)
   store.status = b.status; store.link = b.link
+  // Back from GitHub, to the same place where it started.
+  if (b.back) { store.back = b.back; if (b.back.how === 'link' && b.me) { if (b.back.first) store.fresh = 'account'; else store.settings = 'account' } }
   for (const d of b.spaces) if (!store.spaces.has(d.id)) load(d)
   for (const [id, l] of Object.entries(b.live)) store.live[id] ??= { ...l, at: Date.now() }
   store.ready = true
@@ -223,7 +238,16 @@ export const spaceName = (s: SpaceState): string => (s.kind === 'dm' ? s.members
 export const isRequest = (s: SpaceState): boolean => s.kind === 'dm' && !s.members[store.me!.id]?.active
 export const spacesOf = (): SpaceState[] => [...store.spaces.values()].filter((s) => s.kind === 'team')
 export const agentsOf = (s: SpaceState): SpaceState['harnesses'][string][] => Object.values(s.harnesses).filter((h) => h.active)
-export const channelsOf = (s: SpaceState): SpaceState['channels'][string][] => Object.values(s.channels).filter((c) => !c.archived)
+/** Where somebody put them, or in the order in which they were made. */
+export const channelsOf = (s: SpaceState): SpaceState['channels'][string][] => inOrder(s).filter((c) => !c.archived)
+/** Puts a channel before or after another one of its kind. Only what moved is written, unless there is no room left between two. */
+export async function moveChannel(s: SpaceState, id: string, to: number): Promise<void> {
+  const list = channelsOf(s).filter((c) => c.agents === s.channels[id].agents && c.id !== id), before = list[to - 1], after = list[to]
+  const place = !before ? placeOf(s, after) - 1 : !after ? placeOf(s, before) + 1 : (placeOf(s, before) + placeOf(s, after)) / 2
+  if ((!before || place > placeOf(s, before)) && (!after || place < placeOf(s, after))) { await publish(s.id, { type: 'channel.update', channel: id, place }); return }
+  const all = [...list.slice(0, to), s.channels[id], ...list.slice(to)]
+  for (const [i, c] of all.entries()) await publish(s.id, { type: 'channel.update', channel: c.id, place: i })
+}
 /** Channels where people write. */
 export const openRooms = (s: SpaceState): SpaceState['channels'][string][] => channelsOf(s).filter((c) => !c.agents)
 /** Channels of people that you can open. */

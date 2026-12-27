@@ -1,15 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bell, Blocks, BookOpen, Bot, Boxes, Cable, Camera, Clapperboard, ExternalLink, FolderGit2, Hash, Image, KanbanSquare, KeyRound, Lock, Palette, Play, ScrollText, Settings2, ShieldCheck, SlidersHorizontal, UserRound, Users, Vote, WandSparkles } from 'lucide-react'
 import { LANGUAGES, plural, t, type Language } from '../../../shared/i18n.ts'
 import { CAPABILITIES, type DecisionRule, type Feature, type Policy, type Settings } from '../../../shared/events.ts'
 import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, votesNeeded, type SpaceState } from '../../../shared/reducer.ts'
-import { act, call, channelsOf, isMine, show, store, toast, useStore, prefText, setPrefText, WEB } from '../store.ts'
+import { act, call, channelsOf, isMine, moveChannel, show, store, toast, useStore, prefText, setPrefText, WEB } from '../store.ts'
 import { Account, WebPings } from './account.tsx'
 import { PolicyEditor } from './connect.tsx'
 import { below, PERM_TEXT, ROLES } from './people.tsx'
 import { Scene } from './art.tsx'
 import { Endpoints } from './endpoints.tsx'
-import { Avatar, Button, Choice, CopyLine, Dialog, Empty, Face, Field, GitHubMark, PicturePick, ROLE, Select, Stepper, Switch, Tabs, TeamMark } from './ui.tsx'
+import { Avatar, Button, Choice, CopyLine, Dialog, Empty, Face, Field, GitHubMark, Grip, moved, PicturePick, ROLE, Select, Stepper, Switch, Tabs, TeamMark } from './ui.tsx'
 
 export function Rule({ title, value, onChange, people, approval, disabled }: { title: string; value: DecisionRule; onChange: (r: DecisionRule) => void; people: number; approval?: boolean; disabled: boolean }): ReactNode {
   const n = votesNeeded(value, people)
@@ -68,17 +68,26 @@ export function SpaceSettings({ s, first = 'look', onClose }: { s: SpaceState; f
   )
 }
 function Channels({ s }: { s: SpaceState }): ReactNode {
-  const rooms = channelsOf(s).filter((c) => !c.agents || has(s, 'backstage'))
-  return <div className="people">{rooms.map((c) => <div key={c.id}><span className="logo-spot">{c.agents ? <Bot size={17} /> : c.access ? <Lock size={16} /> : <Hash size={17} />}</span><span>{c.name}<small>{c.agents ? t('Agents only') : c.access ? { write: t('Closed for some'), read: t('Most people only read'), none: t('Only for some') }[c.access.everyone] : c.topic || t('Open to everybody')}</small></span><button className="button" onClick={() => show({ room: { space: s.id, id: c.id } })}><SlidersHorizontal size={14} />{t('Open')}</button></div>)}</div>
+  const all = channelsOf(s), order = can(s, store.me!.id, 'createChannels'), [mid, setMid] = useState<string[] | null>(null), save = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // While a row is being dragged the list changes only here. The new place is sent once the hand stops.
+  const list = (agents: boolean): typeof all => { const l = all.filter((c) => c.agents === agents); return mid ? l.sort((a, b) => mid.indexOf(a.id) - mid.indexOf(b.id)) : l }
+  const move = (l: typeof all, from: number, to: number): void => {
+    const next = moved(l, from, to).map((c) => c.id)
+    setMid([...next, ...all.filter((c) => !next.includes(c.id)).map((c) => c.id)]); clearTimeout(save.current)
+    save.current = setTimeout(() => void moveChannel(s, l[from].id, to).then(() => setMid(null)), 500)
+  }
+  const rows = (agents: boolean): ReactNode => { const l = list(agents); return l.length > 0 && <div className="people sorts">{l.map((c, i) => <div key={c.id} data-row>{order && <Grip at={i} size={l.length} label={t('Move #{name}', { name: c.name })} onMove={(from, to) => move(l, from, to)} />}<span className="logo-spot">{c.agents ? <Bot size={17} /> : c.access ? <Lock size={16} /> : <Hash size={17} />}</span><span>{c.name}<small>{c.agents ? t('Agents only') : c.access ? { write: t('Closed for some'), read: t('Most people only read'), none: t('Only for some') }[c.access.everyone] : c.topic || t('Open to everybody')}</small></span><button className="button" onClick={() => show({ room: { space: s.id, id: c.id } })}><SlidersHorizontal size={14} />{t('Open')}</button></div>)}</div> }
+  return <>{order && <p className="muted">{t('Drag a channel to put it where you like. Everybody sees the same order.')}</p>}{rows(false)}{has(s, 'backstage') && rows(true)}</>
 }
 export function Invite({ s, onClose }: { s: SpaceState; onClose: () => void }): ReactNode {
   const wide = !!s.settings.open && atLeast(s, store.me!.id, 'admin')
-  const [hours, setHours] = useState('24'), [uses, setUses] = useState(wide ? 'all' : '1'), [link, setLink] = useState('')
+  const [who, setWho] = useState<'few' | 'all'>(wide ? 'all' : 'few'), all = who === 'all', [hours, setHours] = useState('24'), [uses, setUses] = useState('5'), [link, setLink] = useState('')
   return (
-    <Dialog title={t('Bring people to {name}', { name: s.name })} onClose={onClose} foot={<><span className="grow" />{link ? <button className="button primary" onClick={onClose}>{t('Done')}</button> : <Button kind="primary" run={async () => setLink(await call<string>('invite', s.id, uses === 'all' ? 168 : Number(hours), uses === 'all' ? 1 : Number(uses), uses === 'all'))}>{t('Make a link')}</Button>}</>}>
-      <Empty small art={<Scene name={link ? 'party' : 'sky'} width={200} />} title={link ? t('Here\'s your link!') : t('One link and they\'re in')}><p>{link ? uses === 'all' ? t('It never ends and works for everybody. Put it wherever people can find it.') : t('Send it in private: whoever has it can join and read everything from the start.') : t('It opens in the app or in the browser. The link does the rest.')}</p></Empty>
+    <Dialog title={t('Bring people to {name}', { name: s.name })} onClose={onClose} foot={<><span className="grow" />{link ? <button className="button primary" onClick={onClose}>{t('Done')}</button> : <Button kind="primary" run={async () => setLink(await call<string>('invite', s.id, all ? 168 : Number(hours), all ? 1 : Number(uses), all))}>{t('Make a link')}</Button>}</>}>
+      <Empty small art={<Scene name={link ? 'party' : 'sky'} width={200} />} title={link ? t('Here\'s your link!') : t('One link and they\'re in')}><p>{link ? all ? t('It never ends and works for everybody. Put it wherever people can find it.') : t('Send it in private: whoever has it can join and read everything from the start.') : t('It opens in the app or in the browser. The link does the rest.')}</p></Empty>
       {link ? <CopyLine text={link} />
-        : <div className="two">{uses !== 'all' && <Field label={t('Works for')}><Select label={t('Works for')} value={hours} options={[{ value: '1', label: t('1 hour') }, { value: '24', label: t('1 day') }, { value: '168', label: t('7 days') }]} onChange={setHours} /></Field>}<Field label={t('How many people?')}><Select label={t('How many people?')} value={uses} options={[{ value: '1', label: t('Just one') }, { value: '5', label: t('Up to 5') }, { value: '25', label: t('Up to 25') }, ...(wide ? [{ value: 'all', label: t('Everybody, forever') }] : [])]} onChange={setUses} /></Field></div>}
+        : <>{wide && <div className="cases" role="radiogroup" aria-label={t('Who is it for?')}>{([['all', t('Everybody, forever'), t('One link for the whole world. It never ends.')], ['few', t('A few people'), t('You say how many, and for how long.')]] as const).map(([k, a, b]) => <button key={k} role="radio" aria-checked={who === k} onClick={() => setWho(k)}><b>{a}</b><small>{b}</small></button>)}</div>}
+          {!all && <div className="two"><Field label={t('How many people?')}><Select label={t('How many people?')} value={uses} options={[{ value: '1', label: t('Just one') }, { value: '5', label: t('Up to 5') }, { value: '25', label: t('Up to 25') }]} onChange={setUses} /></Field><Field label={t('Works for')}><Select label={t('Works for')} value={hours} options={[{ value: '1', label: t('1 hour') }, { value: '24', label: t('1 day') }, { value: '168', label: t('7 days') }]} onChange={setHours} /></Field></div>}</>}
     </Dialog>
   )
 }

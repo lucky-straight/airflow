@@ -6,7 +6,7 @@ import type { Access, Body, Capability, Column, DecisionRule, Feature, FileRef, 
 export interface Member { id: string; name: string; avatar: string | null; boxKey: string; role: Role; active: boolean; /** Exceptions to what the role may do, for this person only. */ perms: Partial<Record<Perm, boolean>> }
 export interface Channel { id: string; name: string; topic: string; archived: boolean; /** A room where only agents write, so that they do not fill the chats of people. */ agents: boolean
   /** Null: everybody reads and writes. Otherwise what is written there is locked with keys of its own: `n` counts them, `holders` have the newest. */
-  access: Access | null; n: number; hash: string; holders: string[] }
+  access: Access | null; n: number; hash: string; holders: string[]; /** Null: where it was made. */ place: number | null }
 export interface Harness { id: string; owner: string; config: HarnessConfig; active: boolean; /** The repository it works on, as it says itself. */ repo: string | null; /** What the admins decided for it. */ limits: Limits | null }
 export interface Poll {
   id: string; channel: string; question: string; options: string[]; detail: string; capability: Capability | null; approval: boolean
@@ -60,6 +60,9 @@ export const atLeast = (s: SpaceState, user: string, role: Role): boolean => {
 export const can = (s: SpaceState, user: string, perm: Perm): boolean => s.members[user]?.active === true && (s.members[user].perms[perm] ?? atLeast(s, user, s.settings.perms[perm] ?? DEFAULT_SETTINGS.perms[perm]!))
 /** Whether a part of the Space is switched on. */
 export const has = (s: SpaceState, f: Feature): boolean => s.settings.features?.[f] !== false
+/** Where a channel stands. One that nobody moved stands where it was made. */
+export const placeOf = (s: SpaceState, c: Channel): number => c.place ?? Object.keys(s.channels).indexOf(c.id)
+export const inOrder = (s: SpaceState): Channel[] => Object.values(s.channels).map((c, i): [number, Channel] => [c.place ?? i, c]).sort((a, b) => a[0] - b[0]).map((x) => x[1])
 /** What a person can do in a channel. Admins are never locked out: they hold the keys. */
 export function levelIn(s: SpaceState, user: string, channel: string): Level {
   const c = s.channels[channel], m = s.members[user]
@@ -186,7 +189,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
   },
   'channel.create': (s, e, b) => {
     if (!can(s, e.author, 'createChannels')) return DENIED
-    s.channels[e.id] = { id: e.id, name: b.name, topic: b.topic, archived: false, agents: s.kind === 'team' && !!b.agents, access: null, n: 0, hash: '', holders: [] }
+    s.channels[e.id] = { id: e.id, name: b.name, topic: b.topic, archived: false, agents: s.kind === 'team' && !!b.agents, access: null, n: 0, hash: '', holders: [], place: null }
   },
   'channel.update': (s, e, b) => {
     const c = s.channels[b.channel]
@@ -195,6 +198,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     if (b.archived && !c.archived && !Object.values(s.channels).some((x) => x !== c && !x.archived && x.agents === c.agents)) return 'the last one of its kind has to stay'
     if (b.name !== undefined) c.name = b.name
     if (b.topic !== undefined) c.topic = b.topic
+    if (b.place !== undefined) c.place = b.place
     if (b.archived !== undefined) c.archived = b.archived
   },
   'message.send': (s, e, b) => {

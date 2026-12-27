@@ -5,7 +5,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Noti
 import { existsSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import { newKey } from './crypto.ts'
 import { shortCode } from './account.ts'
@@ -25,6 +25,7 @@ import { isLocal } from '../shared/commands.ts'
 import { fromFolder, fromGitHub, offers, search } from './skills.ts'
 import { download, look, type Release } from './update.ts'
 import { wakeUp } from './wake.ts'
+import { dropTimer, notesFile } from './agenda.ts'
 import { fileSchema, harnessConfigSchema, type SpaceEvent } from '../shared/events.ts'
 import { LANGUAGES, setLanguage, t, type Language } from '../shared/i18n.ts'
 import { guide, HELLO } from '../shared/harnesses.ts'
@@ -56,7 +57,7 @@ function me(): Me | null {
   const d = engine.data
   return {
     id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, port: d.port, hostError,
-    harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo }) => ({ id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
+    harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo, alwaysOn, timers }) => ({ alwaysOn: !!alwaysOn, timers: (timers ?? []).map(({ space: _, channel: __, ...x }) => x), id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
     language: d.language ?? 'system', languages: app.getPreferredSystemLanguages(), giphy: !!d.giphyKey,
     endpoints: (d.endpoints ?? []).map(({ key, ...x }) => ({ ...x, locked: !!key })),
     github: !!d.githubToken, githubApp: !!GITHUB_CLIENT_ID, read: Object.fromEntries(Object.entries(d.spaces).map(([k, v]) => [k, v.read])), version: app.getVersion(), platform: process.platform,
@@ -71,7 +72,7 @@ const dump = (id: string): SpaceDump => { const s = engine!.space(id); return { 
 const speak = (): void => setLanguage(engine?.data.language ?? 'system', app.getPreferredSystemLanguages())
 async function openDoor(): Promise<void> {
   host?.close()
-  host = new HarnessHost(engine!, monitor, github)
+  host = new HarnessHost(engine!, monitor, github, app.getPath('userData'), (id) => { try { rouse(id) } catch { /* it cannot be opened from here, or its port is taken: its things wait for it */ } })
   try { await host.listen(engine!.data.port); hostError = null } catch (e) { hostError = (e as Error).message; host = null }
 }
 async function startEngine(): Promise<void> {
@@ -155,7 +156,7 @@ async function wipe(): Promise<void> {
   const e = E()
   for (const h of [...e.data.harnesses]) if (h.auto) await disconnect(machine(), h, e.data.harnesses).catch(() => {})
   terminals.stop(); host?.close(); monitor.stop(); e.stop()
-  await rm(vault.dir, { recursive: true, force: true })
+  await Promise.all([vault.dir, dirname(notesFile(app.getPath('userData'), 'x'))].map((d) => rm(d, { recursive: true, force: true })))
   send({ t: 'erased' })
   if (!process.env.AIRFLOW_HIDDEN) app.relaunch()
   setTimeout(() => app.exit(), 300)
@@ -228,6 +229,8 @@ const api: Api = {
   openLocal: async (url) => { if (!isLocal(text.parse(url))) throw new Error('that page is not on this computer'); if (!process.env.AIRFLOW_HIDDEN) await shell.openExternal(url) },
   setModel: (id, model: string | null) => { E().harness(text.parse(id)).model = z.string().regex(MODEL_NAME, 'that does not look like the name of a model').nullable().parse(model); vault.save(); pushMe() },
   reopen: (id) => { rouse(text.parse(id), true) },
+  alwaysOn: (id, on) => { E().harness(text.parse(id)).alwaysOn = on === true || undefined; vault.save(); pushMe() },
+  dropTimer: (id, timer) => dropTimer(E(), E().harness(text.parse(id)), text.parse(timer)),
   halt: (id) => { monitor.halt(E().harness(text.parse(id)).id) },
   // Same agent, same name, same rules: only the place where it works changes.
   moveHarness: async (id, dir) => {
@@ -247,7 +250,7 @@ const api: Api = {
     // Its token stops working in any case, even when its settings file cannot be cleaned.
     const left = h.auto ? await disconnect(machine(), h, E().data.harnesses).then(() => null, (e: Error) => e.message) : null
     await E().deleteHarness(h.id)
-    waking.get(h.id)?.abort()
+    waking.get(h.id)?.abort(); await rm(notesFile(app.getPath('userData'), h.id), { force: true })
     if (left) throw new Error(t('unplugged, but its settings still mention Airflow: {files}', { files: left }))
   },
   guide: (id) => { const h = E().harness(text.parse(id)); return guide(h.kind, base(), h.token, !!h.strict) },

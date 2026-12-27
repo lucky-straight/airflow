@@ -6,35 +6,79 @@ import type { HarnessLive } from '../shared/events.ts'
 import { backstages, crewOf, has, inChannel, type Message, type SpaceState } from '../shared/reducer.ts'
 import { splitMentions } from '../shared/mentions.ts'
 
-/** How long the first agent waits for the others, and after how long they are free to speak for themselves. */
-const PATIENCE = 180_000, FREE = 600_000
+/** How long the first agent waits for one that says nothing, and for one that is still working on its part. */
+const PATIENCE = 180_000, WORK = 900_000
+/** After this long a question asked to many is an old story, and everybody speaks for themselves. */
+const OVER = 1_800_000
 
-export interface Crew { space: string; request: string; seq: number; channel: string; room: string; lead: string; all: string[]; at: number; seen: Set<string> }
-const crews = new Map<string, Crew>()
+export interface Crew { space: string; request: string; seq: number; channel: string; room: string; lead: string; all: string[]; at: number; seen: Set<string>; /** Since when the one that answers is not there. */ away: number; /** Another one has to answer now, and does not know it yet. */ untold?: boolean }
+const known = new WeakMap<Engine, Map<string, Crew>>()
+const crewsOf = (engine: Engine): Map<string, Crew> => { let m = known.get(engine); if (!m) known.set(engine, (m = new Map())); return m }
+/** The shared request that each agent is on. */
+const on = new Map<string, string>()
 
-/** One person asked several agents the same thing. Only those that are here now count: nobody waits for one that is asleep. */
-export function gather(engine: Engine, monitor: Monitor, h: LocalHarness, space: Space, m: Message): Crew | null {
-  crews.delete(h.id)
-  const all = crewOf(space.state, m).filter((x) => x === h.id || monitor.awake(x))
-  if (all.length < 2 || !all.includes(h.id)) return null
-  const room = backstages(space.state).find((c) => all.every((x) => inChannel(space.state, space.state.harnesses[x], c.id)))!
-  const crew: Crew = { space: space.id, request: m.id, seq: m.seq, channel: m.channel, room: room.id, lead: all[0], all, at: Date.now(), seen: new Set() }
-  crews.set(h.id, crew)
+/** One person asked several agents the same thing. Who takes part is settled when the question arrives, the same for all of them:
+ *  settling it when each one reads it gave two answers whenever one was late. */
+export function gather(engine: Engine, monitor: Monitor, space: Space, m: Message): Crew | null {
+  const crews = crewsOf(engine), had = crews.get(m.id)
+  if (had) return had
+  const asked = crewOf(space.state, m)
+  if (!asked.length) return null
+  const room = backstages(space.state).find((c) => asked.every((x) => inChannel(space.state, space.state.harnesses[x], c.id)))!, all = asked.filter((x) => monitor.awake(x))
+  const crew: Crew = { space: space.id, request: m.id, seq: m.seq, channel: m.channel, room: room.id, lead: all[0] ?? '', all, at: Date.now(), seen: new Set(), away: 0 }
+  crews.set(m.id, crew)
+  if (crews.size > 200) crews.delete(crews.keys().next().value!)
   return crew
 }
+/** An agent reads a request. Whoever was asleep when it arrived joins the others now. */
+export function join(engine: Engine, monitor: Monitor, h: LocalHarness, space: Space, m: Message): Crew | null {
+  const c = gather(engine, monitor, space, m)
+  if (!c) { on.delete(h.id); return null }
+  if (!c.all.includes(h.id)) c.all.push(h.id)
+  c.lead ||= h.id
+  on.set(h.id, m.id)
+  return c.all.length > 1 ? c : null
+}
+export const answerOf = (s: SpaceState, c: Crew): Message | undefined => s.messages.find((m) => m.seq > c.seq && m.author === c.lead && m.channel === c.channel && !m.poll && !m.deleted)
 /** The shared job of an agent, while it still matters for what it writes in that channel. */
 export function crewFor(engine: Engine, monitor: Monitor, h: LocalHarness, channel: string): Crew | null {
-  const c = crews.get(h.id), s = c && engine.spaces.get(c.space)?.state
-  if (!c || !s || c.channel !== channel) return null
-  // The answer is out, the first one left, or it takes too long: everybody speaks for themselves again.
-  if (c.lead !== h.id && (Date.now() - c.at > FREE || !monitor.awake(c.lead) || s.messages.some((m) => m.seq > c.seq && m.author === c.lead && m.channel === c.channel && !m.poll))) { crews.delete(h.id); return null }
+  const c = crewsOf(engine).get(on.get(h.id) ?? ''), s = c && engine.spaces.get(c.space)?.state
+  if (!c || !s || c.channel !== channel || c.all.length < 2) return null
+  const out = !!answerOf(s, c)
+  // The first answer is out: the one that wrote it goes on by itself, and the others tell it what they would add.
+  if (Date.now() - c.at > OVER || (out && c.lead === h.id)) { on.delete(h.id); return null }
+  if (!out) relay(monitor, c)
   return c
 }
+/** When the one that had to answer is gone, the next one does. */
+export function relay(monitor: Monitor, c: Crew): boolean {
+  if (monitor.awake(c.lead)) { c.away = 0; return false }
+  c.away ||= Date.now()
+  const next = c.all.find((x) => x !== c.lead && monitor.awake(x))
+  if (!next || Date.now() - c.away < 20_000) return false
+  c.lead = next; c.away = 0; c.untold = true
+  return true
+}
+/** The agents that now have to write an answer that was somebody else's. */
+export function handovers(engine: Engine, monitor: Monitor): { id: string; crew: Crew }[] {
+  const out: { id: string; crew: Crew }[] = []
+  for (const c of crewsOf(engine).values()) {
+    const s = engine.spaces.get(c.space)?.state
+    if (s && c.all.length > 1 && Date.now() - c.at < OVER && !answerOf(s, c)) { relay(monitor, c); if (c.untold && engine.data.harnesses.some((h) => h.id === c.lead)) { c.untold = false; out.push({ id: c.lead, crew: c }) } }
+  }
+  return out
+}
 export const parts = (s: SpaceState, c: Crew): Message[] => s.messages.filter((m) => m.seq > c.seq && m.channel === c.room && m.author !== c.lead && c.all.includes(m.author) && !m.deleted)
-/** Whether somebody still has to say something, and there is time to wait for it. */
-export const missing = (monitor: Monitor, s: SpaceState, c: Crew): boolean => { const said = new Set(parts(s, c).map((m) => m.author)); return Date.now() - c.at < PATIENCE && c.all.some((x) => x !== c.lead && !said.has(x) && monitor.awake(x)) }
-export const patience = (c: Crew): number => Math.max(0, (c.at + PATIENCE - Date.now()) / 1000)
-export const disband = (h: LocalHarness): void => { crews.delete(h.id) }
+/** Those that still have to say something and are worth waiting for. */
+export function missing(monitor: Monitor, s: SpaceState, c: Crew): string[] {
+  const said = new Set(parts(s, c).map((m) => m.author)), gone = Date.now() - c.at
+  return c.all.filter((x) => {
+    if (x === c.lead || said.has(x) || !monitor.awake(x)) return false
+    const state = monitor.whereabouts(x)?.state
+    // Back to listening without a word: it had nothing to add.
+    return state === 'listening' ? gone < 20_000 : gone < (state === 'working' || state === 'waiting' ? WORK : PATIENCE)
+  })
+}
 
 interface Job { space: string; channel: string; title: string; at: number; card: string | null; done: boolean }
 const jobs = new Map<string, Job>()

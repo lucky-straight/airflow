@@ -52,15 +52,15 @@ async function begin(): Promise<Engine> {
   e.start()
   return e
 }
-async function wipe(): Promise<void> { engine?.stop(); engine = null; await drawer.wipe(); send({ t: 'erased' }) }
+async function wipe(): Promise<void> { engine?.stop(); engine = null; await drawer.wipe(); live.clear(); drawer = await Drawer.open(); send({ t: 'erased' }) }
 /** Asks the computer first, and does it here when there is none to ask. */
 const either = (name: string, here: (...a: any[]) => unknown, mine: () => boolean) => async (...a: unknown[]): Promise<unknown> => (mine() || !computers.size ? here(...a) : away(name, a).catch(() => here(...a)))
 
-const own = common({ engine: E, github: () => github, changed: pushMe, wipe })
+const own = common({ engine: E, github: () => github, changed: pushMe, wipe, web: true })
 const api: Api = {
   ...Object.fromEntries([...REACHABLE].map((name) => [name, (...a: unknown[]) => away(name, a)])),
   ...own,
-  ...doors({ taken: () => !!drawer.data, begin: async (d) => { drawer.create(d); const e = await begin(); pushMe(); return e } }),
+  ...doors({ web: true, taken: () => !!drawer.data, begin: async (d) => { drawer.create(d); await drawer.settled(); const e = await begin(); pushMe(); return e } }),
   boot: (l: string[]): Boot => { languages = l; return { me: me(), spaces: engine ? [...engine.spaces.keys()].map(dump) : [], status: engine?.relay.status ?? 'offline', link: null, live: Object.fromEntries(live) } },
   repo: either('repo', own.repo, () => !!E().data.githubToken), repoPage: either('repoPage', own.repoPage, () => !!E().data.githubToken), myRepos: either('myRepos', own.myRepos, () => !!E().data.githubToken),
   gifs: (q: string) => (E().data.giphyKey ? own.gifs(q) : away('gifs', [q])),
@@ -79,6 +79,7 @@ const api: Api = {
 }
 
 let ready: Promise<void>
+
 function start(): Promise<void> {
   // Two engines writing the same database would step on each other. The newest one wins, and the pages of the old one start again.
   void navigator.locks.request('airflow', { steal: true }, () => new Promise(() => {})).catch(() => { engine?.stop(); send({ t: 'moved' }) })

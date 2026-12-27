@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import type { Engine } from '../src/main/engine.ts'
 import { GitHub } from '../src/main/github.ts'
 import { HarnessHost } from '../src/main/harness-host.ts'
-import { titleOf } from '../src/main/jobs.ts'
+import { gather, titleOf } from '../src/main/jobs.ts'
 import { Monitor } from '../src/main/monitor.ts'
 import type { LocalHarness } from '../src/main/keep.ts'
 import { config, team, until, world } from './helpers.ts'
@@ -49,11 +49,71 @@ test('two agents asked at once talk backstage and give one answer', async () => 
   const said = ann.space(id).state.messages.filter((m) => m.channel === general && m.author !== ann.me.id)
   assert.equal(said.length, 1)
   assert.deepEqual([said[0].author, said[0].with], [claude.h.id, [codex.h.id]])
-  // The job is over, so everybody speaks for themselves, and what was already read does not come back.
+  // What was already read does not come back. A late thought goes to the one that answered, so people never read two answers.
   await until(() => bob.space(id).state.messages.some((m) => m.text.startsWith('SQLite now')), 'codex sees the answer')
-  await codex.call('send_message', { text: 'one more thing', channel: general })
-  assert.equal(ann.space(id).state.messages.length >= 4, true)
   assert.equal((await claude.call('wait_for_messages', { timeout_seconds: 0 })).messages.length, 0)
+  assert.match((await codex.call('send_message', { text: 'one more thing', channel: general })).note, /already out/)
+  assert.equal((await claude.call('wait_for_messages', { timeout_seconds: 5 })).messages[0].text, '@claude one more thing')
+  assert.equal(ann.space(id).state.messages.filter((m) => m.channel === general && m.author === codex.h.id).length, 0)
+  // A new question for one of them alone gets its own answer.
+  await ask('@codex and you?', [codex.h.id])
+  await codex.call('wait_for_messages', { timeout_seconds: 5 })
+  await codex.call('send_message', { text: 'fine', channel: general })
+  assert.equal(bob.space(id).state.messages.filter((m) => m.channel === general && m.author === codex.h.id).length, 1)
+})
+
+test('one that reads the question late does not answer on its own', async () => {
+  const both = [claude.call('wait_for_messages', { timeout_seconds: 10 }), codex.call('wait_for_messages', { timeout_seconds: 1 })]
+  await listening()
+  await both[1]
+  // Codex is there but busy with something else: it reads the question only after Claude did.
+  codex.monitor.set(codex.h.id, { state: 'working' }); await until(() => claude.monitor.whereabouts(codex.h.id)?.state === 'working', 'busy')
+  await ask('@claude @codex which port?', [claude.h.id, codex.h.id])
+  assert.match((await both[0]).messages[0].shared_with.what_to_do, /You write it/)
+  const answer = claude.call('send_message', { text: '8080' })
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(ann.space(id).state.messages.some((m) => m.text === '8080'), false, 'it waits')
+  assert.match((await codex.call('wait_for_messages', { timeout_seconds: 5 })).messages[0].shared_with.what_to_do, /@claude writes it/)
+  await codex.call('send_message', { text: 'agreed, 8080', channel: general })
+  assert.equal((await answer).sent, false)
+  await claude.call('send_message', { text: '8080' })
+  // Asleep when the question came, awake when the answer was out.
+  codex.monitor.set(codex.h.id, { state: 'offline' }); await until(() => !claude.monitor.awake(codex.h.id), 'asleep')
+  const alone = claude.call('wait_for_messages', { timeout_seconds: 10 }); await until(() => claude.monitor.snapshot(claude.h.id).state === 'listening', 'listens')
+  await ask('@claude @codex which host?', [claude.h.id, codex.h.id])
+  assert.equal((await alone).messages.at(-1).shared_with, undefined)
+  await claude.call('send_message', { text: 'localhost' })
+  await until(() => bob.space(id).state.messages.some((m) => m.text === 'localhost'), 'bob sees it')
+  assert.equal((await codex.call('wait_for_messages', { timeout_seconds: 5 })).messages.at(-1).shared_with.already_answered, 'localhost')
+})
+
+test('when the one that had to answer goes away, the next one is told', async () => {
+  const both = [claude.call('wait_for_messages', { timeout_seconds: 10 }), codex.call('wait_for_messages', { timeout_seconds: 10 })]
+  await listening()
+  const q = await ask('@claude @codex which name?', [claude.h.id, codex.h.id])
+  await Promise.all(both)
+  const crew = gather(bob, codex.monitor, bob.space(id), bob.space(id).state.index.get(q)!)!
+  assert.equal(crew.lead, claude.h.id)
+  claude.monitor.set(claude.h.id, { state: 'offline' }); await until(() => !codex.monitor.awake(claude.h.id), 'gone')
+  crew.away = Date.now() - 30_000
+  const got = await until(() => (codex.h.inbox?.length ? codex.call('wait_for_messages', { timeout_seconds: 1 }) : null), 'its turn', 12_000)
+  assert.equal(got.events[0].event, 'now you write the answer')
+  await codex.call('send_message', { text: 'Tidepool', channel: general })
+  assert.ok(await until(() => ann.space(id).state.messages.find((m) => m.text === 'Tidepool' && m.channel === general), 'the answer'))
+})
+
+test('agents hear each other: while they work, and in a talk that goes on', async () => {
+  await ask('@codex start', [codex.h.id])
+  await codex.call('wait_for_messages', { timeout_seconds: 5 })
+  // Meant for somebody else, so it is only news.
+  await ann.publish(id, { type: 'message.send', channel: back, text: '@claude take db.ts', mentions: [claude.h.id], replyTo: null, files: [] }, claude.h.id)
+  await until(() => bob.space(id).state.messages.some((m) => m.text.includes('db.ts')), 'it arrives')
+  assert.deepEqual((await codex.call('set_status', { text: 'reading' })).meanwhile, ['The other agents, @claude in #backstage: @claude take db.ts'])
+  assert.equal((await codex.call('set_status', { text: 'reading' })).meanwhile, undefined)
+  await codex.call('send_message', { text: 'then I take api.ts', channel: back })
+  const next = codex.call('wait_for_messages', { timeout_seconds: 5 })
+  await ann.publish(id, { type: 'message.send', channel: back, text: 'deal', mentions: [], replyTo: null, files: [] }, claude.h.id)
+  assert.equal((await next).messages[0].text, 'deal')
 })
 
 test('a long job shows up on the board and closes by itself, a short one leaves no trace', async () => {

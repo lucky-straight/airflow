@@ -9,14 +9,14 @@ import { fail, ident, RelayError, same, sha, str, type Client, type Msg } from '
 export interface GitHubApp { id: string; secret: string; /** Only tests change these. */ web?: string; api?: string }
 interface Row { user: string; name: string | null; salt: string | null; cost: string | null; proof: string | null; box: string | null; github: string | null; login: string | null }
 /** Somebody on their way through GitHub, and then perhaps waiting for one of their devices to let them in. */
-interface Ticket { id: string; secret: string; code: string; confirm: string; at: number; github: { id: string; login: string } | null; sure: boolean; ask: string | null; answer: string | null }
+interface Ticket { id: string; secret: string; code: string; confirm: string; at: number; github: { id: string; login: string } | null; sure: boolean; ask: string | null; answer: string | null; /** It started in the web app, and goes back there. */ web: boolean }
 
 const NAME = /^[a-z0-9][a-z0-9._-]{2,31}$/
 const TEN = 10 * 60_000
 export const nameOf = (v: unknown): string => { const n = str(v, 80, 'name').trim().toLowerCase(); return NAME.test(n) ? n : fail('names have 3 to 32 letters, numbers, dots or dashes') }
 
 export function accounts(o: {
-  db: DatabaseSync; meta: (key: string, make: () => string) => string; tx: <T>(fn: () => T) => T; origin: string; github?: GitHubApp; toUser: (user: string, m: unknown) => void
+  db: DatabaseSync; meta: (key: string, make: () => string) => string; tx: <T>(fn: () => T) => T; origin: string; /** Where the web app is. */ app?: string; github?: GitHubApp; toUser: (user: string, m: unknown) => void
 }): { ops: Record<string, (c: Client, m: Msg) => unknown>; http: (req: IncomingMessage, res: ServerResponse, url: URL, ip: string) => Promise<boolean>; of: (user: string) => { name: string | null; github: string | null }; /** Devices that are still waiting for a yes of this person. */ asks: (user: string) => unknown[]; stop: () => void } {
   const { db } = o
   db.exec(`CREATE TABLE IF NOT EXISTS accounts(user TEXT PRIMARY KEY, name TEXT UNIQUE, salt TEXT, cost TEXT, proof TEXT, box TEXT, github TEXT UNIQUE, login TEXT) STRICT`)
@@ -38,6 +38,7 @@ export function accounts(o: {
   const of = (user: string): { name: string | null; github: string | null } => { const r = byUser.get(user) as Row | undefined; return { name: r?.name ?? null, github: r?.login ?? null } }
   const ticket = (m: Msg): Ticket => { const t = tickets.get(str(m.id, 64, 'ticket')); return t && Date.now() - t.at < TEN && same(t.secret, str(m.secret, 64, 'ticket')) ? t : fail('this sign-in is over. Start again') }
 
+  const release = (r: Row): void => { db.prepare(r.name ? 'UPDATE accounts SET github = NULL, login = NULL WHERE user = ?' : 'DELETE FROM accounts WHERE user = ?').run(r.user) }
   const ops: Record<string, (c: Client, m: Msg) => unknown> = {
     'account.set': (c, m) => {
       const name = nameOf(m.name), other = byName.get(name) as Row | undefined
@@ -51,11 +52,16 @@ export function accounts(o: {
     'account.github': (c, m) => {
       if (m.off === true) {
         const mine = byUser.get(c.user) as Row | undefined
-        if (mine) db.prepare(mine.name ? 'UPDATE accounts SET github = NULL, login = NULL WHERE user = ?' : 'DELETE FROM accounts WHERE user = ?').run(c.user)
+        if (mine) release(mine)
       } else {
         const t = ticket(m), g = t.sure && t.github ? t.github : fail('GitHub has not said yes yet'), other = byGithub.get(g.id) as Row | undefined
-        if (other && other.user !== c.user) fail('this GitHub account already opens another Airflow')
-        db.prepare('INSERT INTO accounts(user, github, login) VALUES(?, ?, ?) ON CONFLICT(user) DO UPDATE SET github = excluded.github, login = excluded.login').run(c.user, g.id, g.login)
+        if (other && other.user !== c.user && m.move !== true) fail('this GitHub account already opens another Airflow')
+        o.tx(() => {
+          // Whoever comes back from GitHub has shown that the account is theirs, so they may also say which Airflow it opens.
+          if (other && other.user !== c.user) release(other)
+          db.prepare('INSERT INTO accounts(user, github, login) VALUES(?, ?, ?) ON CONFLICT(user) DO UPDATE SET github = excluded.github, login = excluded.login').run(c.user, g.id, g.login)
+        })
+        if (other && other.user !== c.user) o.toUser(other.user, { t: 'account', ...of(other.user) })
         tickets.delete(m.id as string)
       }
       o.toUser(c.user, { t: 'account', ...of(c.user) })
@@ -88,11 +94,16 @@ export function accounts(o: {
     const path = url.pathname
     if (path === '/github/back' && req.method === 'GET') {
       const t = tickets.get(url.searchParams.get('state') ?? ''), code = url.searchParams.get('code')
+      const home = (end: string): boolean => { res.writeHead(302, { location: `${o.app}/#github/${t!.id}/${end}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end(); return true }
+      if (t?.web && !t.github && !code) return home('no')
       if (!gh || !t || t.github || !code) return page(res, 'That did not work', '<p>Go back to Airflow and start again.</p>', 400)
       const got = (await (await fetch(`${gh.web}/login/oauth/access_token`, { method: 'POST', signal: AbortSignal.timeout(15_000), headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ client_id: gh.id, client_secret: gh.secret, code, redirect_uri: `${o.origin}/github/back` }) })).json()) as { access_token?: string }
       const who = got.access_token ? ((await (await fetch(`${gh.api}/user`, { signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${got.access_token}`, 'user-agent': 'airflow-relay' } })).json()) as { id?: number; login?: string }) : {}
-      if (!who.id || !/^[A-Za-z0-9-]{1,39}$/.test(who.login ?? '')) return page(res, 'That did not work', '<p>GitHub did not confirm who you are. Go back to Airflow and start again.</p>', 400)
+      if (!who.id || !/^[A-Za-z0-9-]{1,39}$/.test(who.login ?? '')) return t.web ? home('no') : page(res, 'That did not work', '<p>GitHub did not confirm who you are. Go back to Airflow and start again.</p>', 400)
       t.github = { id: String(who.id), login: who.login! }
+      // Back to the web app, with a word that only this browser gets. It counts together with the secret that the app kept,
+      // so a sign-in that somebody else started, and that you were tricked into approving, stays closed for them.
+      if (t.web) return home(t.confirm)
       // Somebody could send you their own sign-in link. The code shows whether it was you who started.
       return page(res, `Hello, ${who.login}`, `<p>Is this the code you see in Airflow?</p><b>${t.code}</b><form method="post" action="/github/yes"><input type="hidden" name="state" value="${t.id}"><input type="hidden" name="confirm" value="${t.confirm}"><button>Yes, that is me</button></form><p style="margin-top:18px">If you did not start this from Airflow, close this page.</p>`)
     }
@@ -126,12 +137,14 @@ export function accounts(o: {
       if (m.look === true) return json(res, { on: !!gh })
       if (!gh) return fail('signing in with GitHub is not set up on this relay')
       slow('github|' + ip, 20)
-      const id = randomBytes(24).toString('base64url'), t: Ticket = { id, secret: randomBytes(32).toString('base64url'), code: String(randomInt(1000, 10_000)) + '-' + String(randomInt(1000, 10_000)), confirm: randomBytes(24).toString('base64url'), at: Date.now(), github: null, sure: false, ask: null, answer: null }
+      const id = randomBytes(24).toString('base64url'), t: Ticket = { id, secret: randomBytes(32).toString('base64url'), code: String(randomInt(1000, 10_000)) + '-' + String(randomInt(1000, 10_000)), confirm: randomBytes(24).toString('base64url'), at: Date.now(), github: null, sure: false, ask: null, answer: null, web: m.web === true && !!o.app }
       tickets.set(id, t)
-      return json(res, { id, secret: t.secret, code: t.code, url: `${gh.web}/login/oauth/authorize?${new URLSearchParams({ client_id: gh.id, redirect_uri: `${o.origin}/github/back`, state: id, scope: '' })}` })
+      return json(res, { id, secret: t.secret, code: t.code, direct: t.web, url: `${gh.web}/login/oauth/authorize?${new URLSearchParams({ client_id: gh.id, redirect_uri: `${o.origin}/github/back`, state: id, scope: '' })}` })
     }
     if (what === 'github/look') {
-      const t = ticket(m), r = t.sure && t.github ? (byGithub.get(t.github.id) as Row | undefined) : undefined
+      const t = ticket(m)
+      if (t.web && t.github && !t.sure && typeof m.confirm === 'string' && same(t.confirm, m.confirm)) t.sure = true
+      const r = t.sure && t.github ? (byGithub.get(t.github.id) as Row | undefined) : undefined
       return json(res, { sure: t.sure, login: t.sure ? t.github!.login : null, user: r?.user ?? null, answer: t.answer })
     }
     if (what === 'github/ask') {

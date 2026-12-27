@@ -22,7 +22,9 @@ export interface GhFile { path: string; status: string; add: number; del: number
 export interface GhEntry { name: string; path: string; dir: boolean; size: number }
 /** What a page inside a repository shows. It is fetched when somebody opens it. */
 export interface GhPages {
-  tree: { entries: GhEntry[]; readme: { name: string; text: string } | null; last: GhCommit | null }
+  tree: { entries: GhEntry[]; readme: { name: string; text: string; /** Pictures from other sites, and the copy that GitHub serves of each. */ pictures?: Record<string, string> } | null; last: GhCommit | null }
+  /** A picture that is in the repository. */
+  image: { type: string; data: string }
   file: { path: string; size: number; text: string | null; url: string }
   branches: string[]
   commits: GhCommit[]
@@ -48,6 +50,8 @@ const item = (i: Json): GhItem => ({
 const commit = (x: Json): GhCommit => ({ sha: x.sha, title: String(x.commit?.message ?? '').split('\n')[0], author: x.author?.login ?? x.commit?.author?.name ?? 'ghost', avatar: x.author?.avatar_url ?? '', at: x.commit?.committer?.date ?? '', url: x.html_url })
 const file = (x: Json): GhFile => ({ path: x.filename, status: x.status, add: x.additions ?? 0, del: x.deletions ?? 0, patch: (x.patch ?? '').slice(0, 60_000) })
 const decode = (x: Json): string | null => { if (x.encoding !== 'base64') return null; const b = Uint8Array.from(atob(x.content.replace(/\s/g, '')), (c) => c.charCodeAt(0)); return b.subarray(0, 8000).includes(0) ? null : new TextDecoder().decode(b) }
+/** A picture made of text (svg) is safe here: inside an image nothing in it can run or load. */
+export const PICTURES: Record<string, string> = { png: 'image/png', apng: 'image/apng', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml', ico: 'image/x-icon', bmp: 'image/bmp' }
 const segments = (path: string): string => path.split('/').filter((x) => x && x !== '..' && x !== '.').map(encodeURIComponent).join('/')
 export class GitHub {
   private etags = new Map<string, { etag: string; body: unknown }>()
@@ -57,6 +61,16 @@ export class GitHub {
   private web: string
   constructor(vault: Keep, api = 'https://api.github.com', web = 'https://github.com') { this.vault = vault; this.api = api; this.web = web }
 
+  /** GitHub keeps a copy of the pictures of other sites. Reading that one, no other site learns who opens the page. */
+  private async pictures(path: string): Promise<Record<string, string>> {
+    const token = this.vault.data!.githubToken, r = await fetch(this.api + path, { signal: AbortSignal.timeout(15_000), headers: { accept: 'application/vnd.github.html+json', 'user-agent': 'airflow-desktop', ...(token ? { authorization: `Bearer ${token}` } : {}) } })
+    const html = r.ok ? (await r.text()).slice(0, 2_000_000) : '', plain = (x: string): string => x.replace(/&amp;/g, '&'), out: Record<string, string> = {}
+    for (const [tag] of html.matchAll(/<img\b[^>]{1,4000}>/g)) {
+      const from = tag.match(/data-canonical-src="([^"]+)"/)?.[1], copy = tag.match(/\ssrc="(https:\/\/camo\.githubusercontent\.com\/[\w/%-]+)"/)?.[1]
+      if (from && copy) out[plain(from)] = copy
+    }
+    return out
+  }
   private async get(path: string): Promise<Json> {
     const token = this.vault.data!.githubToken
     const known = this.etags.get(path)
@@ -155,9 +169,19 @@ export class GitHub {
         const entries = found.map((x) => ({ name: x.name as string, path: x.path as string, dir: x.type === 'dir', size: x.size ?? 0 })).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
         const about = entries.find((x) => !x.dir && /^readme(\.(md|markdown|txt))?$/i.test(x.name))
         const text = about ? await this.get(`${base}/contents/${segments(about.path)}${ref}`).then(decode, () => null) : null
-        return { entries, readme: about && text ? { name: about.name, text } : null, last: last[0] ? commit(last[0]) : null }
+        const pictures = about && text && /https?:\/\/(?!github\.com|[\w.-]+\.githubusercontent\.com)[^\s)"']+/.test(text) && /!\[|<img/i.test(text) ? await this.pictures(`${base}/contents/${segments(about.path)}${ref}`).catch(() => ({})) : {}
+        return { entries, readme: about && text ? { name: about.name, text, pictures } : null, last: last[0] ? commit(last[0]) : null }
       },
       file: async () => { const x = await this.get(`${base}/contents/${segments(ask.path ?? '')}${at ? `?ref=${at}` : ''}`); return { path: x.path, size: x.size, text: decode(x), url: x.html_url } },
+      image: async () => {
+        const type = PICTURES[/\.(\w+)$/.exec(ask.path ?? '')?.[1].toLowerCase() ?? '']
+        if (!type) throw new Error('that is not a picture')
+        const x = await this.get(`${base}/contents/${segments(ask.path ?? '')}${at ? `?ref=${at}` : ''}`)
+        if (!(x.size <= 8_000_000)) throw new Error('that picture is too big to show here')
+        // Above one megabyte the file comes from another address.
+        const data = x.content || (await this.get(`${base}/git/blobs/${encodeURIComponent(x.sha)}`)).content
+        return { type, data: String(data ?? '').replace(/\s/g, '') }
+      },
       branches: async () => (await list('/branches?per_page=100')).map((x) => x.name as string),
       commits: async () => (await list(`/commits?per_page=40${at ? `&sha=${at}` : ''}`)).map(commit),
       commit: async () => { const x = await this.get(`${base}/commits/${id}`); return { commit: commit(x), text: String(x.commit?.message ?? '').split('\n').slice(1).join('\n').trim(), files: (x.files ?? []).map(file) } },

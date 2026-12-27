@@ -1,9 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, Copy, Maximize2, Minimize2, Minus, Play, Plus, Search, X } from 'lucide-react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Check, ChevronDown, Copy, ExternalLink, GripVertical, Maximize2, Minimize2, Minus, Play, Plus, Search, X } from 'lucide-react'
 import type { SpaceState } from '../../../shared/reducer.ts'
 import type { HarnessLive } from '../../../shared/events.ts'
 import { t } from '../../../shared/i18n.ts'
-import { act, call, isMine, store, toast } from '../store.ts'
+import { act, call, isMine, store, toast, WEB } from '../store.ts'
 
 const logos = import.meta.glob<string>('../assets/harness/*.webp', { eager: true, query: '?url', import: 'default' })
 export const Logo = ({ kind, size = 28 }: { kind: string; size?: number }): ReactNode => {
@@ -66,12 +66,22 @@ export const Dot = ({ state }: { state: HarnessLive['state'] | 'pending' | 'done
   </svg>
 )
 
-/** `size` fixes the height too, so that a window with tabs or steps stays still while its content changes. */
-export function Dialog({ title, onClose, children, size = '', nav, foot }: { title: ReactNode; onClose: () => void; children: ReactNode; size?: '' | 'wide' | 'steps' | 'tabs' | 'view' | 'space'; nav?: ReactNode; foot?: ReactNode }): ReactNode {
+/** `size` fixes the height too, so that a window with tabs or steps stays still while its content changes. `firm`: a click outside does not close it, because there is work in it. */
+export function Dialog({ title, onClose, children, size = '', nav, foot, firm }: { firm?: boolean; title: ReactNode; onClose: () => void; children: ReactNode; size?: '' | 'wide' | 'steps' | 'tabs' | 'view' | 'space'; nav?: ReactNode; foot?: ReactNode }): ReactNode {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { ref.current?.showModal() }, [])
+  useEffect(() => {
+    const d = ref.current!
+    d.showModal()
+    // The browser puts the focus on the first button it finds, and draws it as if somebody had chosen it. Only a box to write in deserves that.
+    if (!document.activeElement?.matches('input, textarea')) d.focus()
+  }, [])
+  const outside = (): void => {
+    // The click that closes an open list is only for the list.
+    if (ref.current!.querySelector(':popover-open')) return
+    if (firm) ref.current!.animate([{ scale: 1 }, { scale: 1.012 }, { scale: 1 }], 180); else onClose()
+  }
   return (
-    <dialog ref={ref} className={size} aria-label={typeof title === 'string' ? title : undefined} onCancel={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }} onMouseDown={(e) => { if (e.target === ref.current) onClose() }}>
+    <dialog ref={ref} tabIndex={-1} className={size} aria-label={typeof title === 'string' ? title : undefined} onCancel={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }} onMouseDown={(e) => { if (e.target === ref.current) outside() }}>
       {nav && <nav className="tabnav">{nav}</nav>}
       <div className="sheet">
         <header><h2>{title}</h2><button className="icon" aria-label={t('Close')} title={t('Close')} onClick={onClose}><X size={17} /></button></header>
@@ -90,13 +100,13 @@ export const Field = ({ label, hint, children }: { label: string; hint?: ReactNo
 export function Choice<T extends string>({ value, options, onChange, disabled, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; disabled?: boolean; label: string }): ReactNode {
   return <div className="choice" role="radiogroup" aria-label={label}>{options.map(([v, l]) => <button type="button" role="radio" aria-checked={v === value} disabled={disabled} key={v} className={v === value ? 'on ' + v : ''} onClick={() => onChange(v)}>{l}</button>)}</div>
 }
-export interface Option<T extends string = string> { value: T; label: string; icon?: ReactNode; hint?: string }
+export interface Option<T extends string = string> { value: T; label: string; icon?: ReactNode; hint?: string; /** Options in a row with the same group share a title. */ group?: string }
 /** A list to pick from, drawn by us: the one of the system looks different on every computer. With `custom`, what is typed can be picked too. */
 export function Select<T extends string>({ value, options, onChange, label, disabled, icon, custom, empty, className = '' }: { value: T; options: Option<T>[]; onChange: (v: T) => void; label: string; disabled?: boolean; icon?: ReactNode; custom?: (typed: string) => string; empty?: string; className?: string }): ReactNode {
   const id = useId().replace(/\W/g, ''), list = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false), [q, setQ] = useState(''), [at, setAt] = useState(0)
   const now = options.find((o) => o.value === value), long = options.length > 9 || !!custom, words = q.trim().toLowerCase()
-  const shown = open ? options.filter((o) => !words || `${o.label} ${o.value}`.toLowerCase().includes(words)) : []
+  const shown = open ? options.filter((o) => !words || `${o.label} ${o.value} ${o.group ?? ''}`.toLowerCase().includes(words)) : []
   const extra = !!custom && !!words && !options.some((o) => o.value.toLowerCase() === words), size = shown.length + (extra ? 1 : 0)
   const pick = (i: number): void => { const v = i < shown.length ? shown[i]?.value : q.trim() as T; list.current?.hidePopover(); if (v !== undefined && v !== value) onChange(v) }
   useEffect(() => { if (open) box.current?.querySelector(`[data-n='${at}']`)?.scrollIntoView({ block: 'nearest' }) }, [open, at])
@@ -110,7 +120,7 @@ export function Select<T extends string>({ value, options, onChange, label, disa
       <button type="button" disabled={disabled} popoverTarget={id} aria-label={label} aria-haspopup="listbox" aria-expanded={open} title={now?.label ?? value} onKeyDown={(e) => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); list.current?.showPopover() } }}>{now?.icon ?? icon}<span>{now?.label ?? (value || empty)}</span><ChevronDown size={14} /></button>
       <div id={id} ref={list} popover="auto" className="list-box" tabIndex={-1} onKeyDown={key} onToggle={(e) => { const on = e.newState === 'open'; setOpen(on); if (on) { setQ(''); setAt(Math.max(0, options.findIndex((o) => o.value === value))); if (!long) list.current?.focus() } }}>
         {long && open && <label className="searchbox"><Search size={14} /><input autoFocus aria-label={t('Search')} placeholder={custom ? t('Search, or type your own') : t('Search')} value={q} onChange={(e) => { setQ(e.target.value); setAt(0) }} /></label>}
-        <div ref={box} role="listbox" aria-label={label}>{shown.map((o, i) => <button type="button" key={o.value} role="option" tabIndex={-1} data-n={i} aria-selected={o.value === value} className={i === at ? 'at' : ''} onMouseMove={() => { if (i !== at) setAt(i) }} onClick={() => pick(i)}>{o.icon}<span>{o.label}{o.hint && <small>{o.hint}</small>}</span>{o.value === value && <Check size={14} strokeWidth={3} />}</button>)}
+        <div ref={box} role="listbox" aria-label={label}>{shown.map((o, i) => <Fragment key={o.value}>{o.group && o.group !== shown[i - 1]?.group && <b className="group" role="presentation">{o.group}</b>}<button type="button" role="option" tabIndex={-1} data-n={i} aria-selected={o.value === value} className={i === at ? 'at' : ''} onMouseMove={() => { if (i !== at) setAt(i) }} onClick={() => pick(i)}>{o.icon}<span>{o.label}{o.hint && <small>{o.hint}</small>}</span>{o.value === value && <Check size={14} strokeWidth={3} />}</button></Fragment>)}
           {extra && <button type="button" role="option" tabIndex={-1} data-n={shown.length} aria-selected={false} className={at === shown.length ? 'at' : ''} onMouseMove={() => setAt(shown.length)} onClick={() => pick(shown.length)}><Plus size={14} /><span>{custom!(q.trim())}</span></button>}
           {open && !size && <p>{t('Nope, nothing')}</p>}</div></div></span>
   )
@@ -154,6 +164,23 @@ export function CodeBox({ text, copy = true, children, limit = 12, open: whole, 
       {(cut || open || copy) && <div className="codebar">{run && <button type="button" className="ghost run" title={t('Run it in the terminal at the side')} onClick={() => void act(run(open || !cut))}><Play size={13} />{t('Run')}</button>}{!whole && (cut || open) && <button type="button" className="ghost" onClick={() => setOpen(!open)}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}{open ? t('Fold it') : t('Show it all')}</button>}{copy && <CopyButton text={text} />}</div>}</div>
   )
 }
+/** Puts a list in another order: by dragging with a mouse or a finger, or with the arrows of the keyboard. The rows carry `data-row`. */
+export function Grip({ at, size, onMove, label }: { at: number; size: number; onMove: (from: number, to: number) => void; label: string }): ReactNode {
+  const [held, setHeld] = useState(false)
+  const drag = (e: ReactPointerEvent<HTMLButtonElement>): void => {
+    if (!held) return
+    const rows = [...e.currentTarget.closest('[data-row]')!.parentElement!.children].filter((x) => x.hasAttribute('data-row'))
+    const to = rows.findIndex((r) => { const b = r.getBoundingClientRect(); return e.clientY >= b.top && e.clientY <= b.bottom })
+    // It swaps once the pointer is past the middle, otherwise rows of different heights would jump back and forth.
+    if (to < 0 || to === at) return
+    const b = rows[to].getBoundingClientRect(), half = b.top + b.height / 2
+    if (to > at ? e.clientY > half : e.clientY < half) onMove(at, to)
+  }
+  return <button type="button" className={`grab ${held ? 'held' : ''}`} aria-label={label} title={label} disabled={size < 2}
+    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setHeld(true) }} onPointerMove={drag} onPointerUp={() => setHeld(false)} onPointerCancel={() => setHeld(false)}
+    onKeyDown={(e) => { const to = e.key === 'ArrowUp' ? at - 1 : e.key === 'ArrowDown' ? at + 1 : -1; if (to >= 0 && to < size) { e.preventDefault(); onMove(at, to) } }}><GripVertical size={15} /></button>
+}
+export const moved = <T,>(list: T[], from: number, to: number): T[] => { const next = [...list]; next.splice(to, 0, ...next.splice(from, 1)); return next }
 export const CopyLine = ({ text }: { text: string }): ReactNode => <div className="copyline"><code title={text}>{text}</code><CopyButton text={text} /></div>
 export const Empty = ({ title, art, children, small }: { title: string; art?: ReactNode; children?: ReactNode; small?: boolean }): ReactNode => <div className={`empty ${small ? 'small' : ''}`}>{art}<h3>{title}</h3>{children}</div>
 export const PicturePick = ({ children, onPick, className = 'button' }: { children: ReactNode; onPick: (a: string) => void; className?: string }): ReactNode => (
@@ -171,3 +198,8 @@ export async function pickAvatar(file: File): Promise<string | null> {
   } catch { toast('Hmm, I can\'t open that picture. Try another one', true); return null }
 }
 export { call }
+/** Invites open in the browser first. Whoever has the app can go on there: a page cannot see whether it is installed, so it asks. */
+export function InApp({ link }: { link: string }): ReactNode {
+  if (!WEB || /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform))) return null
+  return <div className="in-app"><span>{link.startsWith('airflow://join') ? t('You\'re invited! Do you have the app on this computer?') : t('Do you have the app on this computer?')}</span><a className="button" href={link}>{t('Open it in the app')}<ExternalLink size={14} /></a></div>
+}

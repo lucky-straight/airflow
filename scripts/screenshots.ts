@@ -239,7 +239,8 @@ try {
   await a.getByRole('button', { name: /^Board/ }).click(); await shot(a, 'board')
   await a.locator('.item', { hasText: 'Agents' }).first().click(); await shot(a, 'agents')
   if (full) {
-    await a.locator('.side .item', { hasText: 'claude' }).first().click(); await a.locator('dialog .profile-card').waitFor(); await shot(a, 'agent-now')
+    await cl.tool('set_timer', { name: 'Morning report', note: 'Say what changed since yesterday', daily_at: '09:00', days: [1, 2, 3, 4, 5] }); await cl.tool('set_timer', { name: 'Look at the build', note: 'Is it green?', every_minutes: 30 })
+    await a.locator('.side .item', { hasText: 'claude' }).first().click(); await a.locator('dialog .profile-card').waitFor(); await shot(a, 'agent-now'); await a.locator('.timers').scrollIntoViewIfNeeded(); await shot(a, 'agent-timers')
     await a.getByRole('tab', { name: 'Rules' }).click(); await shot(a, 'agent-rules'); await a.locator('dialog .select > button').first().click(); await shot(a, 'agent-spaces'); await a.keyboard.press('Escape')
     await a.getByRole('tab', { name: 'Folder and setup' }).click(); await a.getByRole('button', { name: 'Unplug for good' }).click(); await shot(a, 'agent-setup'); await a.keyboard.press('Escape')
   }
@@ -250,7 +251,7 @@ try {
     await post({ type: 'page.write', page: null, base: null, title: 'Sessions', summary: 'How people stay signed in', text: 'A session lasts **30 minutes** and is refreshed five minutes before the end.\n\nSee [[Home]].' })
     await post({ type: 'page.write', page: null, base: null, title: 'Home', summary: 'Where to start', text: '## Tidepool\n\nA small shop. Start from [[Sessions]] and [[How we release]].\n\n- The app is in `src`\n- Orders live in Postgres\n' })
     await side('Wiki'); await a.locator('.wiki-body .md').waitFor(); await shot(a, 'wiki'); await a.getByRole('button', { name: 'Edit' }).click(); await shot(a, 'wiki-edit'); await a.getByRole('button', { name: 'Back', exact: true }).click()
-    await side('Skills and roles'); await shot(a, 'skills-empty')
+    await side('Skills and roles'); await shot(a, 'skills-empty'); await a.getByRole('button', { name: 'Add a skill' }).click(); await shot(a, 'skill-add'); await a.keyboard.press('Escape')
     await post({ type: 'skill.put', skill: null, name: 'release-notes', kind: 'skill', description: 'Writes the notes of a release from the merged pull requests', text: '# Release notes\n\n1. Read the merged pull requests\n2. Group them', files: [], agents: null, source: null })
     await post({ type: 'skill.put', skill: null, name: 'House style', kind: 'context', description: 'How we write to customers', text: 'Short, warm, no jargon.', files: [], agents: [cl.id], source: null })
     await shot(a, 'skills'); await a.locator('.skill').first().click(); await shot(a, 'skill'); await a.keyboard.press('Escape')
@@ -306,7 +307,7 @@ try {
     })
     const sleepy = await make(a, 'sleepy', 'codex', project)
     await a.getByRole('button', { name: 'My agents' }).first().click(); await a.locator('.profile-card', { hasText: 'sleepy' }).getByRole('button', { name: 'Open it for me' }).click()
-    await a.getByText('Opening its window behind this one').waitFor(); await sleep(5000); await shot(a, 'wake-window')
+    await a.getByText('Opening its window behind this one').waitFor(); await sleep(5000); if (await a.locator('dialog[open]').count() !== 1) throw new Error('there should be one window, and no more'); await shot(a, 'wake-window')
     await sleepy.tool('get_context'); await a.getByText('Knock knock').waitFor(); void sleepy.tool('wait_for_messages', { timeout_seconds: 20 }).catch(() => {})
     await a.getByText('Good morning, sleepy!').waitFor(); await sleep(1500); await shot(a, 'wake-in'); await a.getByRole('button', { name: /Take me|Let's go/ }).click()
     await a.getByRole('button', { name: 'My agents' }).first().click(); await a.locator('.profile-card', { hasText: 'sleepy' }).locator('.mood').click(); await shot(a, 'card-opens'); await a.keyboard.press('Escape')

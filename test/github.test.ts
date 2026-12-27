@@ -81,6 +81,31 @@ test('each part of a repository says if the token may read it', async () => {
   assert.deepEqual([open.access.security, open.access.projects, open.access.settings], ['none', 'none', 'none'])
   s.close()
 })
+test('pictures of a repository: its own files, and the copies that GitHub keeps of the others', async () => {
+  const text = '![a](docs/a.png) ![b](https://img.example/b.png?x=1&y=2)', camo = 'https://camo.githubusercontent.com/abc/def'
+  const s = await serve((u) => {
+    if (u.pathname.endsWith('/contents/')) return [200, [{ name: 'README.md', path: 'README.md', type: 'file', size: 9 }]]
+    if (u.pathname.endsWith('/commits')) return [200, []]
+    if (u.pathname.endsWith('/README.md')) return [200, { path: 'README.md', size: 9, encoding: 'base64', content: Buffer.from(text).toString('base64') }]
+    if (u.pathname.endsWith('/a.png')) return [200, { path: 'docs/a.png', size: 3, encoding: 'base64', content: 'AAEC\n' }]
+    if (u.pathname.endsWith('/big.png')) return [200, { path: 'big.png', size: 2_000_000, encoding: 'none', content: '', sha: 'f00' }]
+    if (u.pathname.endsWith('/git/blobs/f00')) return [200, { content: 'BBBB' }]
+    if (u.pathname.endsWith('/huge.png')) return [200, { path: 'huge.png', size: 9_000_000, content: '' }]
+    return [404, { message: 'Not Found' }]
+  })
+  const gh = new GitHub({ data: { githubToken: null }, save: () => {} } as unknown as Vault, s.base, s.base)
+  assert.deepEqual(await gh.page('a/b', 'image', { path: 'docs/a.png' }), { type: 'image/png', data: 'AAEC' })
+  assert.deepEqual(await gh.page('a/b', 'image', { path: 'big.png' }), { type: 'image/png', data: 'BBBB' })
+  await assert.rejects(gh.page('a/b', 'image', { path: 'huge.png' }), /too big/); await assert.rejects(gh.page('a/b', 'image', { path: 'run.sh' }), /not a picture/)
+  s.close()
+  // The same page asked as HTML has the copies in it. Addresses that are not GitHub's are left out.
+  const real = globalThis.fetch
+  globalThis.fetch = (async (url: string, o?: RequestInit) => {
+    if (String((o?.headers as Record<string, string>)?.accept).includes('html')) return new Response(`<img src="${camo}" data-canonical-src="https://img.example/b.png?x=1&amp;y=2"><img src="https://evil.example/c" data-canonical-src="https://img.example/c.png">`)
+    return Response.json(String(url).includes('/commits') ? [] : String(url).includes('README.md') ? { encoding: 'base64', content: Buffer.from(text).toString('base64') } : [{ name: 'README.md', path: 'README.md', type: 'file', size: 9 }])
+  }) as typeof fetch
+  try { assert.deepEqual((await new GitHub({ data: { githubToken: null }, save: () => {} } as unknown as Vault, 'http://x', 'http://x').page('a/b', 'tree', {})).readme!.pictures, { 'https://img.example/b.png?x=1&y=2': camo }) } finally { globalThis.fetch = real }
+})
 test('the repository of a folder is read from its remote address', () => {
   for (const x of ['https://github.com/ann/app.git', 'git@github.com:ann/app.git', 'ssh://git@github.com/ann/app', 'https://ann:secret@github.com/ann/app/']) assert.equal(repoOf(x), 'ann/app', x)
   for (const x of ['https://gitlab.com/ann/app', 'https://github.com.evil.net/ann/app', '/home/ann/app', '']) assert.equal(repoOf(x), null, x)

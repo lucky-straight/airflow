@@ -6,7 +6,7 @@ import { t } from '../../../shared/i18n.ts'
 import { call, scan, show, store, useStore, WEB } from '../store.ts'
 import { Crew, Puff } from './art.tsx'
 import { GitHubTrip, Login, Terms } from './account.tsx'
-import { Button, Dot, Face, Field, GitHubMark, Logo, PicturePick } from './ui.tsx'
+import { Button, Dot, Face, Field, GitHubMark, InApp, Logo, PicturePick } from './ui.tsx'
 
 const Say = ({ who, me, children, n }: { who?: ReactNode; me?: boolean; children: ReactNode; n: number }): ReactNode => <div className={`say ${me ? 'me' : ''}`} style={{ animationDelay: `${n * 0.55}s` }}>{who}<span>{children}</span></div>
 /** Letter by letter: a letter is either there or not, never cut in half. */
@@ -58,8 +58,8 @@ export function Tour({ onDone, last }: { onDone: () => void; last: string }): Re
 type Way = 'new' | 'in' | 'github' | 'key'
 export function Welcome(): ReactNode {
   // In a browser most people already have an account. On a computer it is usually the first time.
-  const [toured, setToured] = useState(WEB), [way, setWay] = useState<Way>(WEB ? 'in' : 'new'), [there, setThere] = useState(false), [kept, setKept] = useState('')
-  const [name, setName] = useState(''), [avatar, setAvatar] = useState<string | null>(null), [key, setKey] = useState(''), [relay, setRelay] = useState(''), [own, setOwn] = useState(false)
+  const [toured, setToured] = useState(WEB), [way, setWay] = useState<Way>(store.back ? 'github' : WEB && !store.link ? 'in' : 'new'), [there, setThere] = useState(false), [kept, setKept] = useState('')
+  const [name, setName] = useState(''), [avatar, setAvatar] = useState<string | null>(null), [key, setKey] = useState(''), [relay, setRelay] = useState(store.back?.relay ?? ''), [own, setOwn] = useState(false)
   useEffect(() => { const i = setTimeout(() => void call<boolean>('githubThere', relay || null).then(setThere, () => setThere(false)), relay ? 600 : 0); return () => clearTimeout(i) }, [relay])
   if (!toured) return <Tour onDone={() => setToured(true)} last={t('Let\'s go')} />
   const host = own ? <Field label={t('Relay')} hint={t('Only if you host your own. Otherwise leave it empty')}><input value={relay} placeholder={t('wss://airflow-net.it')} onChange={(e) => setRelay(e.target.value)} /></Field> : !WEB && <button type="button" className="link faint" onClick={() => setOwn(true)}>{t('I host my own relay')}</button>
@@ -72,6 +72,7 @@ export function Welcome(): ReactNode {
   if (way === 'new') return (
     <div className="full signup drag"><form onSubmit={(e) => e.preventDefault()}>
       <PicturePick className="bigface" onPick={setAvatar}>{avatar ? <img className="face" src={avatar} alt="" width={104} height={104} /> : <Face id={name.trim() || 'airflow'} size={104} />}<span><Camera size={16} /></span></PicturePick>
+      {store.link && <InApp link={store.link} />}
       <h1>{t('Hey! Who\'s this?')}</h1><p>{kept ? t('GitHub says hi. Pick the name and the face that the others will see.') : t('The name and the face that the others will see. No email needed.')}</p>
       <input className="big" autoFocus value={name} maxLength={80} placeholder={t('Your name')} aria-label={t('Your name')} onChange={(e) => setName(e.target.value)} />
       <Button kind="primary big" disabled={!name.trim()} run={() => begin(true)}>{t('That\'s me')}<ArrowRight size={16} /></Button>
@@ -84,6 +85,7 @@ export function Welcome(): ReactNode {
   return (
     <div className="full signup drag"><div>
       <svg viewBox="0 0 112 80" width="120" aria-hidden><Puff mood="happy" /></svg>
+      {store.link && <InApp link={store.link} />}
       <h1>{t('Welcome back!')}</h1>
       {way === 'in' ? <><p>{t('Same username and password as on your other device.')}</p>
         <Login>{(user, password) => <Button kind="primary big" disabled={!user || !password} run={() => call('logIn', user, password, relay || null)}>{t('Let me in')}<ArrowRight size={16} /></Button>}</Login>

@@ -15,5 +15,6 @@ test('the site shows every harness that the app knows, with its logo', () => {
 
 test('the community has one link, the same everywhere', () => {
   const links = ['site/index.html', 'README.md', 'SUPPORT.md'].map((f) => [...readFileSync(join(root, f), 'utf8').matchAll(/https:\/\/airflow-net\.it\/join#[\w-]+\.[\w-]+/g)].map((m) => m[0]))
-  for (const found of links) assert.deepEqual(found, [links[0]![0]])
+  // The README has it twice: in the button at the top and in the text.
+  for (const found of links) assert.deepEqual([...new Set(found)], [links[0]![0]])
 })

@@ -24,8 +24,9 @@
   const link = document.getElementById('open'), web = document.getElementById('web')
   link.href = 'airflow://' + what + '/' + location.host + '/' + secret
   if (secret && web.getAttribute('href')) web.href = web.getAttribute('href') + '/#' + what + '/' + location.host + '/' + secret
-  // There is no app for phones: there the browser is the way in, and an address that nothing opens would only show an error.
-  if (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) { link.style.display = 'none'; web.className = 'main' }
-  else if (secret) location.href = link.href
+  // The browser is the first way in, because it works for everybody. There it is one press to go on in the app.
+  if (secret && web.getAttribute('href')) location.replace(web.href)
+  // There is no app for phones, and an address that nothing opens would only show an error.
+  else if (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) { link.style.display = 'none'; web.className = 'main' }
 </script>
 </html>

@@ -29,8 +29,13 @@ const seedOf = (typed: string): string => {
 }
 type Begin = (d: Pick<VaultData, 'seed' | 'name' | 'avatar' | 'relay'> & Partial<VaultData>) => Promise<Engine>
 
+/** In the browser the page itself goes to GitHub and comes back. Meanwhile the page keeps the sign-in, because the worker may be gone by then. */
+const tripSchema = z.object({ id: z.string().max(64), secret: z.string().max(64), code: z.string().max(20), url: z.string().max(1000), confirm: z.string().max(64), relay: z.string().max(200).optional(), seed: z.string().max(64).optional() })
+const away = (t: Trip): object => ({ url: t.url, code: t.code, ...(t.direct ? { direct: true, keep: JSON.stringify(t) } : {}) })
+const back = (keep: unknown, confirm: unknown): z.infer<typeof tripSchema> => tripSchema.parse({ ...(JSON.parse(text.parse(keep)) as object), confirm })
+
 /** Before there is an identity: making one, or fetching yours from another device. */
-export function doors(o: { taken: () => boolean; begin: Begin }): Api {
+export function doors(o: { taken: () => boolean; begin: Begin; web?: boolean }): Api {
   /** The way through GitHub, and the throwaway identity that takes the answer of your other device. */
   let trip: (Trip & { relay: string; seed: string }) | null = null, made: Engine | null = null
   const enter = async (seed: string, relay: string, name = '', avatar: string | null = null): Promise<void> => {
@@ -49,7 +54,8 @@ export function doors(o: { taken: () => boolean; begin: Begin }): Api {
     },
     logIn: async (name: string, password: string, relay: string | null) => enter(await logIn(httpOf(relay), text.parse(name), text.parse(password)), relayOf(relay)),
     githubThere: async (relay: string | null) => (await (await fetch(`${httpOf(relay)}/account/github`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"look":true}', signal: AbortSignal.timeout(10_000) })).json() as { on?: boolean }).on === true,
-    tripStart: async (relay: string | null) => { const http = httpOf(relay); trip = { ...(await startGitHub(http)), relay: relayOf(relay), seed: newKey() }; return { url: trip.url, code: trip.code } },
+    tripStart: async (relay: string | null) => { const http = httpOf(relay); trip = { ...(await startGitHub(http, o.web)), relay: relayOf(relay), seed: newKey() }; return away(trip) },
+    tripBack: (keep, confirm) => { const x = back(keep, confirm); trip = { ...x, relay: relayOf(x.relay), seed: seedOf(x.seed ?? '') } },
     // One look at how it is going. The window asks again every couple of seconds.
     tripLook: async () => {
       if (!trip) throw new Error('this sign-in is over. Start again')
@@ -68,9 +74,19 @@ export function doors(o: { taken: () => boolean; begin: Begin }): Api {
   }
 }
 
-export function common(o: { engine: () => Engine; github: () => GitHub; changed: () => void; /** Deletes what is on this device and starts over. */ wipe: () => Promise<void> | void }): Api {
+export function common(o: { engine: () => Engine; github: () => GitHub; changed: () => void; /** Deletes what is on this device and starts over. */ wipe: () => Promise<void> | void; web?: boolean }): Api {
   const E = o.engine
   let trip: Trip | null = null
+  /** `move` takes the GitHub account away from the other Airflow that it opened until now. */
+  const link = async (move: boolean): Promise<object> => {
+    if (!trip) throw new Error('this sign-in is over. Start again')
+    await E().relay.online()
+    const x = trip, l = await lookGitHub(E().relay.httpUrl, x)
+    if (!l.sure) return { in: false }
+    if (l.user && l.user !== E().me.id && !move) return { in: false, taken: true, login: l.login }
+    trip = null; await E().relay.request('account.github', { id: x.id, secret: x.secret, ...(move ? { move } : {}) })
+    return { in: true, login: l.login }
+  }
   return {
     publish: (space, body) => E().publish(text.parse(space), bodySchema.parse(body)),
     createSpace: (input) => { const plan = spacePlanSchema.parse(input); return E().createSpace(plan.name, plan) },
@@ -95,8 +111,10 @@ export function common(o: { engine: () => Engine; github: () => GitHub; changed:
     recoveryKey: () => E().data.seed.match(/.{1,6}/g)!.join(' '),
     safetyNumber: (id) => safetyNumber(E().me.id, text.parse(id)),
     setPassword: async (name, password) => { await setPassword(E(), text.parse(name), text.parse(password)) },
-    linkStart: async () => { trip = await startGitHub(E().relay.httpUrl); return { url: trip.url, code: trip.code } },
-    linkLook: async () => { if (!trip) return { in: false }; const l = await lookGitHub(E().relay.httpUrl, trip); if (!l.sure) return { in: false }; const x = trip; trip = null; await E().relay.request('account.github', { id: x.id, secret: x.secret }); return { in: true, login: l.login } },
+    linkStart: async () => { trip = await startGitHub(E().relay.httpUrl, o.web); return away(trip) },
+    linkBack: (keep, confirm) => { trip = back(keep, confirm) },
+    linkLook: () => link(false),
+    linkMove: () => link(true),
     unlink: () => E().relay.request('account.github', { off: true }),
     letIn: (ask, boxKey, yes) => answerDevice(E(), text.parse(ask), text.parse(boxKey), yes === true),
     askCode: (boxKey) => shortCode(text.parse(boxKey)),

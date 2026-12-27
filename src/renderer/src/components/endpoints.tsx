@@ -1,12 +1,15 @@
 // Your own models: anything that speaks like OpenAI, given to the agents that can use it.
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Boxes, Check, Pencil, Plus, Search } from 'lucide-react'
 import { kindLabel } from '../../../shared/harnesses.ts'
 import { plural, t } from '../../../shared/i18n.ts'
 import { call, changed, findModels, store, toast, useStore } from '../store.ts'
 import { Scene } from './art.tsx'
+import { byMaker, nice } from './harness.tsx'
 import { Button, Empty, Field, Logo, Sure } from './ui.tsx'
 
+/** A provider can have hundreds of them. */
+const PAGE = 40
 const TAKES = ['opencode', 'hermes-agent', 'goose', 'qwen-code']
 const PLACES: [string, string][] = [['Ollama', 'http://localhost:11434/v1'], ['LM Studio', 'http://localhost:1234/v1'], ['OpenRouter', 'https://openrouter.ai/api/v1']]
 /** The lists of models are asked again, because they just changed. */
@@ -23,14 +26,14 @@ export function Endpoints(): ReactNode {
 function Form({ id, onClose }: { id: string | null; onClose: () => void }): ReactNode {
   const { me, found } = useStore(), old = me!.endpoints.find((e) => e.id === id)
   const here = TAKES.filter((k) => old?.kinds.includes(k) || me!.harnesses.some((h) => h.kind === k) || found?.some((f) => f.kind === k))
-  const [name, setName] = useState(old?.name ?? ''), [url, setUrl] = useState(old?.url ?? ''), [key, setKey] = useState(''), [all, setAll] = useState<string[] | null>(old?.models ?? null), [on, setOn] = useState<string[]>(old?.models ?? []), [kinds, setKinds] = useState<string[]>(old?.kinds ?? here), [q, setQ] = useState(''), [byHand, setByHand] = useState('')
+  const [name, setName] = useState(old?.name ?? ''), [url, setUrl] = useState(old?.url ?? ''), [key, setKey] = useState(''), [all, setAll] = useState<string[] | null>(old?.models ?? null), [on, setOn] = useState<string[]>(old?.models ?? []), [kinds, setKinds] = useState<string[]>(old?.kinds ?? here), [q, setQ] = useState(''), [room, setRoom] = useState(PAGE), typed = q.trim()
   const flip = (list: string[], x: string): string[] => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x])
   const look = async (): Promise<void> => {
     const got = await call<{ url: string; models: string[] }>('askModels', url, key || null, id)
     setUrl(got.url); setAll([...new Set([...on, ...got.models])]); if (!on.length && got.models.length <= 12) setOn(got.models)
     if (!name) try { setName(new URL(got.url).hostname.replace(/^(api|www)\./, '')) } catch { /* the person writes it */ }
   }
-  const shown = (all ?? []).filter((m) => m.toLowerCase().includes(q.trim().toLowerCase()))
+  const shown = byMaker((all ?? []).filter((m) => m.toLowerCase().includes(typed.toLowerCase())))
   return (
     <>
       {!old && <div className="chips flat">{PLACES.map(([n, u]) => <button key={n} aria-pressed={url === u} onClick={() => { setName(n); setUrl(u); setAll(null); setOn([]) }}>{n}</button>)}</div>}
@@ -38,10 +41,12 @@ function Form({ id, onClose }: { id: string | null; onClose: () => void }): Reac
       <Field label={t('Key')} hint={old?.locked ? t('There is one already. Leave this empty to keep it.') : t('Leave it empty if it wants none. Agents that use it get it in their own settings, on this computer.')}><input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></Field>
       <div className="row"><Button kind={all ? '' : 'primary'} disabled={!url.trim()} run={look}>{all ? t('Ask for the list again') : t('See which models are there')}</Button></div>
       {all && <><Field label={t('Name')}><input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>
-        <h3>{t('Which models?')}</h3>
-        {all.length > 8 && <label className="searchbox"><Search size={14} /><input placeholder={t('Find a model')} aria-label={t('Find a model')} value={q} onChange={(e) => setQ(e.target.value)} /></label>}
-        <div className="ticks">{shown.slice(0, 200).map((m) => <button key={m} role="checkbox" aria-checked={on.includes(m)} title={m} onClick={() => setOn(flip(on, m))}><i>{on.includes(m) && <Check size={13} />}</i><span>{m}</span></button>)}</div>
-        <form className="inline" onSubmit={(e) => e.preventDefault()}><input value={byHand} placeholder={t('Another one, by name')} aria-label={t('Another one, by name')} spellCheck={false} onChange={(e) => setByHand(e.target.value)} /><Button disabled={!byHand.trim()} run={async () => { const m = byHand.trim(); setAll([...new Set([m, ...all])]); setOn([...new Set([...on, m])]); setByHand('') }}>{t('Add')}</Button></form>
+        <div className="ask"><h3>{t('Which models?')}<small>{on.length ? plural(on.length, '{n} picked, out of {all}', '{n} picked, out of {all}', { all: all.length }) : t('Pick the ones you really use. A short list is easier to choose from.')}</small></h3>{on.length > 0 && <button className="link" onClick={() => setOn([])}>{t('Start over')}</button>}</div>
+        <div className="models">
+          <label className="searchbox"><Search size={14} /><input placeholder={t('Find a model, or type its name')} aria-label={t('Find a model, or type its name')} spellCheck={false} value={q} onChange={(e) => { setQ(e.target.value); setRoom(PAGE) }} /></label>
+          <div className="ticks">{shown.slice(0, room).map((m, i) => { const { label, group } = nice(m), had = on.includes(m); return <Fragment key={m}>{group && group !== nice(shown[i - 1] ?? '').group && <b className="group">{group}</b>}<button role="checkbox" aria-checked={had} title={m} onClick={() => setOn(flip(on, m))}><i>{had && <Check size={13} />}</i><span>{label}</span></button></Fragment> })}
+            {typed && !all.includes(typed) && <button role="checkbox" aria-checked={false} onClick={() => { setAll([typed, ...all]); setOn([...on, typed]); setQ('') }}><Plus size={17} /><span>{t('Use {name}', { name: typed })}</span></button>}
+            {shown.length > room && <button className="rest" onClick={() => setRoom(room + 100)}>{t('{n} more', { n: shown.length - room })}</button>}</div></div>
         <h3>{t('Who gets them?')}</h3>
         {here.length ? <div className="pupils">{here.map((k) => <button key={k} aria-pressed={kinds.includes(k)} onClick={() => setKinds(flip(kinds, k))}><Logo kind={k} size={20} />{kindLabel(k)}</button>)}</div> : <p className="muted">{t('OpenCode, Hermes, goose and Qwen Code can use them. None of them is on this computer yet.')}</p>}
         <p className="muted">{t('Claude Code, Codex and the others only take models from their own settings.')}</p></>}

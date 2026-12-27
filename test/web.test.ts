@@ -78,6 +78,29 @@ test('through GitHub: one of your devices lets the new one in', async () => {
     await assert.rejects(lookGitHub(http, { ...t, secret: 'x'.repeat(43) }), /over/)
   } finally { e.stop(); await again.close(); gh.close() }
 })
+test('GitHub in the web app: back without a code, and one account moves from an Airflow to another', async () => {
+  const gh = createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(q.url!.startsWith('/login') ? '{"access_token":"t"}' : '{"id":42,"login":"octo"}') }).listen(0, '127.0.0.1'); await new Promise((r) => gh.once('listening', r))
+  const base = `http://127.0.0.1:${(gh.address() as AddressInfo).port}`, port = await freePort(), origin = `ws://127.0.0.1:${port}`, http = `http://127.0.0.1:${port}`
+  const relay = await startRelay({ port, dataDir: tmp(), origin, app: 'https://app.test', github: { id: 'i', secret: 's', web: base, api: base } })
+  const person = async (name: string): Promise<Engine> => { const v = new Vault(tmp(), plain); v.create({ seed: node.newKey(), name, avatar: null, relay: origin }); const e = new Engine(v, new Files(tmp())); e.start(); await until(() => e.relay.status === 'online', name); return e }
+  const ann = await person('Ann'), bob = await person('Bob')
+  try {
+    const through = async (): Promise<Awaited<ReturnType<typeof startGitHub>>> => {
+      const t = await startGitHub(http, true), r = await fetch(`${http}/github/back?state=${t.id}&code=c`, { redirect: 'manual' }), [, id, confirm] = r.headers.get('location')!.match(/^https:\/\/app\.test\/#github\/([\w-]+)\/([\w-]+)$/)!
+      assert.deepEqual([r.status, t.direct, id], [302, true, t.id])
+      // The secret alone is not enough: whoever started the sign-in must also be the one that GitHub sent back.
+      assert.equal((await lookGitHub(http, t)).sure, false); assert.equal((await lookGitHub(http, { ...t, confirm: 'x'.repeat(32) })).sure, false)
+      assert.equal((await lookGitHub(http, { ...t, confirm })).sure, true); return t
+    }
+    const no = await startGitHub(http, true); assert.equal((await fetch(`${http}/github/back?state=${no.id}&error=access_denied`, { redirect: 'manual' })).headers.get('location'), `https://app.test/#github/${no.id}/no`)
+    const a = await through(); await ann.relay.request('account.github', { id: a.id, secret: a.secret }); await until(() => ann.data.account?.github === 'octo', 'linked')
+    const b = await through(), link = { id: b.id, secret: b.secret }
+    await assert.rejects(bob.relay.request('account.github', link), /already opens another/); assert.equal(ann.data.account?.github, 'octo', 'nothing moves without a yes')
+    await bob.relay.request('account.github', { ...link, move: true })
+    await until(() => bob.data.account?.github === 'octo' && !ann.data.account?.github, 'moved, and both know it')
+    assert.equal((await lookGitHub(http, await through())).user, bob.me.id, 'from now on it opens Bob\'s')
+  } finally { ann.stop(); bob.stop(); await relay.close(); gh.close() }
+})
 test('the relay starts as a program of its own', async () => {
   const port = await freePort(), dir = tmp(), p = spawn(process.execPath, [join(import.meta.dirname, '../relay/server.ts')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dir }, stdio: 'ignore' })
   try {

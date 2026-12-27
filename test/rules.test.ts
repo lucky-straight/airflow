@@ -5,7 +5,8 @@ import { after, before, test } from 'node:test'
 import { Engine } from '../src/main/engine.ts'
 import { Files } from '../src/main/log.ts'
 import { Vault } from '../src/main/vault.ts'
-import { DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, levelIn, mayInstruct } from '../src/shared/reducer.ts'
+import { DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, inOrder, levelIn, mayInstruct, placeOf } from '../src/shared/reducer.ts'
+import { skillSource } from '../src/shared/source.ts'
 import { findMentions } from '../src/shared/mentions.ts'
 import { readSkill, repoName, untar } from '../src/main/skills.ts'
 import { config, plain, say, team, until, world } from './helpers.ts'
@@ -113,6 +114,23 @@ test('wiki: versions, no lost changes, one page per title', async () => {
   assert.deepEqual([ann.space(id).state.pages[first].text, ann.space(id).state.pages[first].past[0].text], ['two', 'one'])
 })
 
+test('channels stand where somebody put them, for everybody', async () => {
+  const [ann, bob] = [await w.user('Ann'), await w.user('Bob')], id = await team(ann, bob), names = (e: Engine): string[] => inOrder(e.space(id).state).filter((c) => !c.agents).map((c) => c.name)
+  for (const name of ['one', 'two']) await ann.publish(id, { type: 'channel.create', name, topic: '' })
+  const s = ann.space(id).state, by = (n: string) => Object.values(s.channels).find((c) => c.name === n)!, before = names(ann)
+  assert.deepEqual(before.slice(-2), ['one', 'two'])
+  await assert.rejects(bob.publish(id, { type: 'channel.update', channel: by('two').id, place: -1 }), /not allowed/)
+  await ann.publish(id, { type: 'channel.update', channel: by('two').id, place: (placeOf(s, by('one')) + placeOf(s, by(before[0]!))) / 2 - 100 })
+  await until(() => names(bob)[0] === 'two', 'the new order'); assert.deepEqual(names(bob), ['two', ...before.filter((n) => n !== 'two')])
+  assert.equal(by('two').topic, '', 'moving changes nothing else')
+})
+test('a skill from whatever people paste', () => {
+  const of = (x: string): string[] => { const { repo, want } = skillSource(x); return [repo, want] }
+  assert.deepEqual(of('a/b'), ['a/b', '']); assert.deepEqual(of(' https://github.com/a/b.git '), ['a/b', ''])
+  assert.deepEqual(of('https://github.com/a/b/tree/main/skills/pdf%20forms'), ['a/b', 'pdf forms']); assert.deepEqual(of('github.com/a/b/blob/main/skills/pdf/SKILL.md?plain=1'), ['a/b', 'pdf'])
+  assert.deepEqual(of('npx skillfish add a/b find-skills'), ['a/b', 'find-skills']); assert.deepEqual(of('npx -y skills add https://github.com/a/b --skill pdf'), ['a/b', 'pdf'])
+  assert.throws(() => of('https://mcpmarket.com/tools/skills/pdf'), /only in a browser/); for (const x of ['', 'npx skills add', 'https://evil.example/a/b']) assert.throws(() => of(x), /owner\/name/)
+})
 test('skills: the head of a SKILL.md, addresses, and archives that try to get out', () => {
   assert.deepEqual(readSkill('---\nname: my skill!\ndescription: >\n  Two\n  lines\n---\n\n# Do it\n', 'x'), { name: 'my skill-', description: 'Two lines', text: '# Do it' })
   assert.equal(readSkill('no head', 'folder').name, 'folder')

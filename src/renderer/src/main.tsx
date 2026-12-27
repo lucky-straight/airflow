@@ -12,5 +12,11 @@ class Guard extends Component<{ children: ReactNode }, { failed: string | null }
     return this.state.failed === null ? this.props.children : <div className="empty"><h3>Oops, something broke in here</h3><p>{this.state.failed}</p><button className="button primary" onClick={() => location.reload()}>Try again</button></div>
   }
 }
+/** What the person points with, for the looks that only make sense with it. A tablet can have both. */
+const kind = document.documentElement.classList
+kind.toggle('mouse', matchMedia('(hover: hover)').matches)
+for (const e of ['pointerdown', 'pointermove'] as const) window.addEventListener(e, (x) => { kind.toggle('mouse', x.pointerType === 'mouse'); if (e === 'pointerdown') kind.remove('keys') }, { passive: true, capture: true })
+window.addEventListener('keydown', (x) => { if (x.key === 'Tab') kind.add('keys') }, true)
+
 createRoot(document.getElementById('root')!).render(<Guard><App /></Guard>)
 void start()

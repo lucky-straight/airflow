@@ -15,7 +15,12 @@ import { Button, Dialog, Dot, Empty, Logo, Select, TeamMark } from './ui.tsx'
 /** Opens an agent and shows how it goes, in a window of its own or where the button was. */
 async function follow(id: string, how: 'startHarness' | 'reopen', inline = false): Promise<void> {
   if (WEB) { await call(how, id); store.stale.delete(id); toast('Your computer is opening it'); return }
-  store.waking[id] = { steps: [], pasted: false }; store.stale.delete(id); show(inline ? {} : { waker: id })
+  // One window at a time: this one takes the place of the agent's own.
+  const at = inline ? {} : { waker: id, agent: null }
+  // It is already on its way: a second press shows how it goes, it does not open it twice.
+  const on = store.waking[id], last = on?.steps.at(-1)
+  if (on && !['in', 'closed', 'quiet'].includes(last?.step ?? '') && Date.now() - (last?.at ?? on.at) < 90_000) { show(at); return }
+  store.waking[id] = { steps: [], pasted: false, at: Date.now() }; store.stale.delete(id); show(at)
   try { if (await call<boolean>(how, id)) { store.waking[id].pasted = true; changed() } } catch (e) { delete store.waking[id]; show({ waker: null }); throw e }
 }
 /** Opens the agent in its own terminal. Those that Airflow cannot open get their first message copied instead. */
@@ -65,8 +70,13 @@ export function Diff({ agent, path, onClose }: { agent: string; path: string; on
   if (text === null) return null
   return <Dialog title={path.split('/').at(-1)!} size="wide" onClose={onClose}><div className="pathline"><p className="muted cut-line" title={path}>{path}</p>{['page', 'doc', 'table'].includes(sortOf(path)) && <button className="button small" onClick={() => { onClose(); viewLocal(agent, path) }}><Eye size={14} />{t('Preview')}</button>}{!WEB && <Button kind="small" run={() => call('reveal', agent, path)}><FolderOpen size={14} />{t('Show in folder')}</Button>}</div><Patch text={text} path={path} limit={26} /></Dialog>
 }
-/** `provider::model` reads better with the provider on a line of its own. */
-const nice = (m: string): { label: string; hint?: string } => { const [p, n] = m.includes('::') ? m.split('::') : [undefined, m]; return { label: /^[a-z]+$/.test(n) ? n[0].toUpperCase() + n.slice(1) : n, ...(p ? { hint: p.replace(/^custom:/, '') } : {}) } }
+/** `provider::maker/model` reads better with the model alone, under a title that says the rest. */
+export const nice = (m: string): { label: string; group?: string } => {
+  const [p, n] = m.includes('::') ? m.split('::') : ['', m], cut = n.lastIndexOf('/'), name = n.slice(cut + 1), group = [p.replace(/^custom:/, ''), cut > 0 ? n.slice(0, cut) : ''].filter(Boolean).join(', ')
+  return { label: /^[a-z]+$/.test(name) ? name[0].toUpperCase() + name.slice(1) : name, ...(group ? { group } : {}) }
+}
+/** Models of the same maker next to each other, in the order in which the makers first show up. */
+export const byMaker = (list: string[]): string[] => { const all = new Map<string, string[]>(); for (const m of list) { const g = nice(m).group ?? ''; all.set(g, [...(all.get(g) ?? []), m]) } return [...all.values()].flat() }
 export const reopen = (id: string): Promise<void> => follow(id, 'reopen')
 /** The model of an agent. It is chosen when the agent opens, so an open one has to be opened again to change it. */
 export function Models({ id, mine, kind }: { id: string; mine: boolean; kind: string }): ReactNode {
@@ -77,7 +87,7 @@ export function Models({ id, mine, kind }: { id: string; mine: boolean; kind: st
   const choose = (m: string | null): void => void act(call('setModel', id, m)).then(() => { if (open) store.stale.add(id); changed() })
   return (
     <div className="model-pick">
-      <div className="model"><Select label={t('Model of {name}', { name: h.name })} icon={<Brain size={15} />} value={h.model ?? ''} custom={(x) => t('Use {name}', { name: x })} options={[{ value: '', label: now && !h.model ? now : t('Its own model') }, ...[...new Set([...(h.model ? [h.model] : []), ...list])].map((m) => ({ value: m, ...nice(m) }))]} onChange={(v) => choose(v || null)} /></div>
+      <div className="model"><Select label={t('Model of {name}', { name: h.name })} icon={<Brain size={15} />} value={h.model ?? ''} custom={(x) => t('Use {name}', { name: x })} options={[{ value: '', label: now && !h.model ? now : t('Its own model') }, ...byMaker([...new Set([...list, ...(h.model ? [h.model] : [])])]).map((m) => ({ value: m, ...nice(m) }))]} onChange={(v) => choose(v || null)} /></div>
       {stale.has(id) && open && <div className="restart"><p>{l.state === 'working' ? t('It switches when it opens again. Let it finish first.') : t('{kind} picks its model when it opens. Open it again to switch now.', { kind: kindLabel(kind) })}</p>{l.state !== 'working' && <Button kind="small" run={() => reopen(id)}><RotateCw size={13} />{t('Open again')}</Button>}</div>}
     </div>
   )

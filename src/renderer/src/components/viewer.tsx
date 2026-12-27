@@ -1,5 +1,5 @@
 // Looking at files without leaving the app: pictures, pages, documents, tables and code.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Download, FolderOpen } from 'lucide-react'
@@ -62,14 +62,20 @@ function Page({ html }: { html: string }): ReactNode {
   useEffect(() => { void act(call<string>('page', html)).then((u) => { if (u) setSrc(u) }) }, [html])
   return src ? <iframe ref={frame} className="page-frame" onLoad={WEB ? () => frame.current?.contentWindow?.postMessage(html, '*') : undefined} src={src} sandbox="allow-scripts" title={t('Preview')} referrerPolicy="no-referrer" /> : <span className="loading center" />
 }
-/** HTML inside a document is read for its words only. A page that nobody sees takes the tags off, and runs nothing. */
+/** The size that the page asks for, and the link around the picture, are kept. */
+const imageOf = (x: Element): Node => {
+  const size = (n: string): string | undefined => x.getAttribute(n)?.match(/^(\d{1,4})(px)?$/)?.[1], to = x.closest('a[href]')?.getAttribute('href')
+  const image: Node = { type: 'image', url: x.getAttribute('src')!, alt: x.getAttribute('alt') ?? '', data: { hProperties: { width: size('width'), height: size('height') } } }
+  return to ? { type: 'link', url: to, children: [image] } : image
+}
+/** HTML inside a document is read for its words and its pictures. A page that nobody sees takes the tags off, and runs nothing. */
 const wordsOnly = () => (tree: Node): void => {
-  const walk = (n: Node): void => { n.children = n.children?.flatMap((c) => { if (c.type !== 'html') { walk(c); return [c] } const value = new DOMParser().parseFromString(c.value ?? '', 'text/html').body.textContent; if (!value.trim()) return []; const words = { type: 'text', value }; return [n.type === 'root' ? { type: 'paragraph', children: [words] } : words] }) }
+  const walk = (n: Node): void => { n.children = n.children?.flatMap((c) => { if (c.type !== 'html') { walk(c); return [c] } const body = new DOMParser().parseFromString(c.value ?? '', 'text/html').body, value = body.textContent, pics = [...body.querySelectorAll('img[src]')].slice(0, 60).map(imageOf); if (!value.trim() && !pics.length) return []; const inside = [...pics, ...(value.trim() ? [{ type: 'text', value }] : [])]; return n.type === 'root' ? [{ type: 'paragraph', children: inside }] : inside }) }
   walk(tree)
 }
-interface Node { type: string; value?: string; children?: Node[] }
+interface Node { type: string; value?: string; children?: Node[]; url?: string; alt?: string; data?: object }
 /** A document, on paper. */
-export const Doc = ({ text, small, onLink }: { text: string; small?: boolean; /** Takes over the links it knows. */ onLink?: (href: string) => boolean }): ReactNode => <article className={`md ${small ? 'note-doc' : 'paper-doc'}`}><Markdown remarkPlugins={[remarkGfm, wordsOnly]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && onLink?.(href)) e.preventDefault() }}>{children}</a>, img: ({ alt }) => <em>{alt}</em>, pre: ({ children }) => <pre className="plain-pre">{children}</pre> }}>{text.replace(/^---\n[\s\S]*?\n---\n/, '')}</Markdown></article>
+export const Doc = ({ text, small, onLink, picture }: { text: string; small?: boolean; /** Takes over the links it knows. */ onLink?: (href: string) => boolean; /** Draws the pictures. Without it there are only their names. */ picture?: (src: string, alt: string, size: CSSProperties) => ReactNode }): ReactNode => <article className={`md ${small ? 'note-doc' : 'paper-doc'}`}><Markdown remarkPlugins={[remarkGfm, wordsOnly]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && onLink?.(href)) e.preventDefault() }}>{children}</a>, img: ({ src, alt, width, height }) => (picture && typeof src === 'string' ? picture(src, alt ?? '', { width: Number(width) || undefined, maxHeight: Number(height) || undefined }) : <em>{alt}</em>), pre: ({ children }) => <pre className="plain-pre">{children}</pre> }}>{text.replace(/^---\n[\s\S]*?\n---\n/, '')}</Markdown></article>
 const reading = (v: Viewing): Promise<string> => ('ref' in v ? bytesOf(v.ref).then((d) => new TextDecoder().decode(d)) : call<string>('peek', v.agent, v.path))
 /** What is in a file, shown the way it wants to be shown. */
 export function Look({ v, side }: { v: Viewing; side?: boolean }): ReactNode {
