@@ -29,9 +29,12 @@ header nav { display: flex; gap: 30px } header nav a { font-size: 15px; text-dec
 .shot { margin-top: 64px; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 30px 80px -30px #1d1d1c40 }
 
 .logos { padding: 140px 0 }
-.logos ul { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 40px }
-.logos li { display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 20px 0 16px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; font-weight: 500 } .logos li img { width: 30px; height: 30px; border-radius: 8px; box-shadow: 0 0 0 1px #00000012 }
-.logos .more { background: none; border-style: dashed; color: var(--mid); font-weight: 400; padding-left: 20px }
+.seats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-top: 44px }
+.seats li { display: grid; overflow: hidden; height: 156px; background: var(--card); border: 1px solid var(--line); border-radius: 18px }
+.seats span { grid-area: 1 / 1; min-width: 0; padding: 0 10px; display: grid; justify-items: center; align-content: center; gap: 14px; font-size: 16px; font-weight: 500; line-height: 1.2; text-align: center } .seats img { width: 52px; height: 52px; border-radius: 13px; box-shadow: 0 0 0 1px #00000012 }
+.logos > p { margin-top: 22px; color: var(--mid) }
+.logos details { margin-top: 22px } .logos summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 500; cursor: pointer; list-style: none } .logos summary::-webkit-details-marker { display: none } .logos summary::after { content: ''; width: 7px; height: 7px; margin-top: -4px; border: solid var(--mid); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s } .logos [open] summary::after { transform: translateY(4px) rotate(225deg) }
+.logos details ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px 20px; margin-top: 16px } .logos details span { display: flex; align-items: center; gap: 11px; font-size: 15px } .logos details img { width: 26px; height: 26px; border-radius: 7px; box-shadow: 0 0 0 1px #00000012 }
 
 .card { display: grid; grid-template-columns: 5fr 7fr; background: var(--card); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; margin-bottom: 20px }
 .card > div { padding: clamp(28px, 4vw, 56px); align-self: center }
@@ -74,6 +77,6 @@ footer small { color: var(--mid); font-size: 14px }
   header nav { display: none } header { grid-template-columns: 1fr auto }
   .card, .card.flip { grid-template-columns: 1fr } .card.flip > div { order: 0 } .card figure { min-height: 0; aspect-ratio: 7 / 5 }
   .first ol { grid-template-columns: 1fr } .grid, .download > div { grid-template-columns: 1fr 1fr } .security dl { grid-template-columns: 1fr } .security dl div { padding-left: 0 } .security dl div + div { border-left: 0; border-top: 1px solid var(--line) }
-  .logos, .security { padding: 90px 0 } .foot { grid-template-columns: 1fr 1fr; gap: 40px } .foot p { grid-column: 1 / -1 }
+  .seats { grid-template-columns: repeat(4, minmax(0, 1fr)) } .logos, .security { padding: 90px 0 } .foot { grid-template-columns: 1fr 1fr; gap: 40px } .foot p { grid-column: 1 / -1 }
 }
-@media (max-width: 560px) { .hero { padding-top: 64px } .hero br { display: none } .btn:not(.small) { width: 100%; justify-content: center } .grid, .download > div { grid-template-columns: 1fr } header .btn.accent { display: none } .actions .web { order: -1 } .logos li { height: 50px; font-size: 15px } .shot { border-radius: 10px; margin-top: 44px } }
+@media (max-width: 560px) { .hero { padding-top: 64px } .hero br { display: none } .btn:not(.small) { width: 100%; justify-content: center } .grid, .download > div { grid-template-columns: 1fr } header .btn.accent { display: none } .actions .web { order: -1 } .seats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 32px } .seats li { height: 124px; border-radius: 15px } .seats li:nth-child(n + 10) { display: none } .seats span { padding: 0 6px; gap: 11px; font-size: 13.5px } .seats img { width: 46px; height: 46px } .logos details ul { grid-template-columns: 1fr 1fr } .shot { border-radius: 10px; margin-top: 44px } }
