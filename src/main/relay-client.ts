@@ -91,5 +91,9 @@ export class RelayClient extends EventEmitter<{ status: [RelayStatus]; ready: [R
     if (!r.ok) throw new Error('file is not available')
     return new Uint8Array(await r.arrayBuffer())
   }
+  /** In the first second after opening, somebody can press a button before the connection is there. */
+  async online(ms = 10_000): Promise<void> {
+    for (const end = Date.now() + ms; this.status !== 'online'; await new Promise((r) => setTimeout(r, 40))) if (Date.now() > end) throw new Error('you are offline')
+  }
   private set(s: RelayStatus): void { if (s !== this.status) { this.status = s; this.emit('status', s) } }
 }

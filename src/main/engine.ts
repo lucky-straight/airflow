@@ -514,6 +514,7 @@ export class Engine extends EventEmitter<Events> {
     if (!m) { if (idSchema.safeParse(text).success) return this.startDirect(text); throw new Error('this does not look like an Airflow link') }
     const kind = m[1] ?? m[4], host = m[2] ?? m[3], payload = m[5]
     if (host !== new URL(this.relay.httpUrl).host) throw new Error(t('this link belongs to another relay ({host})', { host }))
+    if (this.data.cloud !== false) await this.relay.online()
     if (kind === 'add') return this.startDirect(payload)
     const [invite, secret] = payload.split('.')
     const { proof, key } = c.inviteKeys(secret ?? '')

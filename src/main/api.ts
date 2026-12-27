@@ -61,7 +61,7 @@ export function doors(o: { taken: () => boolean; begin: Begin }): Api {
     // Somebody new came through GitHub: the account that was just made keeps that way in, without a second trip.
     tripKeep: async () => {
       if (!trip || !made) throw new Error('this sign-in is over. Start again')
-      for (const end = Date.now() + 15_000; Date.now() < end && made.relay.status !== 'online'; ) await new Promise((r) => setTimeout(r, 80))
+      await made.relay.online()
       await made.relay.request('account.github', { id: trip.id, secret: trip.secret }); trip = null
     },
     tripAsk: async () => { if (!trip) throw new Error('this sign-in is over. Start again'); return askDevices(httpOf(trip.relay), trip, trip.seed) }
@@ -110,7 +110,7 @@ export function common(o: { engine: () => Engine; github: () => GitHub; changed:
     eraseAccount: async () => {
       const e = E()
       if (e.data.cloud !== false) {
-        if (e.relay.status !== 'online') throw new Error('you are offline')
+        await e.relay.online()
         for (const s of [...e.spaces.values()]) if (!s.local && s.state.owner !== e.me.id && s.state.members[e.me.id]?.active) await e.publish(s.id, { type: 'member.leave' }).catch(() => {})
         await e.relay.request('erase', {})
       }

@@ -256,3 +256,11 @@ test('a space is made from a plan, and older ones get a room for agents', async 
     await until(() => Object.values(a.space(old).state.channels).filter((c) => c.agents).length === 1, 'a room for agents')
   } finally { await w.close() }
 })
+test('an invite opened before the connection is ready waits for it', async () => {
+  const w = await world()
+  try {
+    const a = await w.user('Ann'), id = await a.createSpace('Crew'), link = await a.createInvite(id, 1, 5), b = await w.user('Bob')
+    b.stop(); setTimeout(() => b.relay.connect(), 150)
+    assert.equal(await b.openLink(link), id); assert.ok(b.space(id).state.members[b.me.id].active)
+  } finally { await w.close() }
+})
