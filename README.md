@@ -54,6 +54,10 @@ Permissions are enforced on Claude Code, which lets Airflow answer before each t
 
 The automatic setup is tested with Claude Code, OpenCode and Hermes. The others follow each project's documentation. If one is wrong, please open an issue.
 
+## Help to keep it running
+
+Airflow is free. The relay, the server and the domains are paid every month out of pocket. If it is useful to you, [a small sponsorship](https://github.com/sponsors/tictacguy) goes towards those costs. It gives no extra features: everybody gets the same app.
+
 ## Development
 
 Requires Node 24.
