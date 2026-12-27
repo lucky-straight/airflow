@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileName, projectOf, write, type Machine } from './connect.ts'
-import type { LocalHarness } from './vault.ts'
+import type { LocalHarness } from './keep.ts'
 import type { MemoryFile } from '../shared/ipc.ts'
 
 const LIMIT = 512 * 1024

@@ -47,7 +47,7 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
     window.addEventListener('draft', take)
     return () => window.removeEventListener('draft', take)
   }, [channel])
-  useLayoutEffect(() => { const b = box.current!; b.style.height = '0'; b.style.height = Math.min(b.scrollHeight, 220) + 'px' }, [text])
+  useLayoutEffect(() => { const b = box.current!; if (!b.offsetParent) return; b.style.height = '0'; b.style.height = Math.min(b.scrollHeight, 220) + 'px' }, [text])
   const crew = agentsOf(s).filter((h) => inChannel(s, h, channel))
 
   const people = menu?.kind === '@' ? mentionables(s).filter((p) => !isMine(p.id) && p.name.toLowerCase().includes(menu.query.toLowerCase()) && (!p.harness || inChannel(s, s.harnesses[p.id], channel))).slice(0, 8) : []
@@ -122,7 +122,8 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
           }
           if (e.key === 'Escape') setReply(null)
           if (e.key === 'ArrowUp' && !text && !picks.length) { e.preventDefault(); onEditLast() }
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() }
+          // On the keyboard of a phone Enter goes to a new line, the arrow sends.
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); void send() }
         }} />
       <div className="bar">
         <input ref={chooser} type="file" multiple hidden onChange={(e) => { add([...e.target.files!]); e.target.value = '' }} />

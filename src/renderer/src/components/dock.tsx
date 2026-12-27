@@ -4,7 +4,7 @@ import { ExternalLink, Eye, Maximize2, PanelRightClose, Plug, RotateCw, SquareTe
 import { tidyLocal } from '../../../shared/commands.ts'
 import type { SpaceState } from '../../../shared/reducer.ts'
 import { t } from '../../../shared/i18n.ts'
-import { act, call, openSite, pref, prefText, setDock, setPref, setPrefText, show, toast, useStore } from '../store.ts'
+import { act, call, openSite, pref, prefText, setDock, setPref, setPrefText, show, toast, useStore, WEB } from '../store.ts'
 import { Scene } from './art.tsx'
 import { LivePanel } from './harness.tsx'
 import { Empty } from './ui.tsx'
@@ -25,7 +25,7 @@ export function Dock({ s, channel }: { s: SpaceState | null; channel: string | n
   const wide = tab !== 'agents', size = wide ? Math.min(Math.max(width, 340), Math.max(340, window.innerWidth - 560)) : 324
   const drag = (e: React.PointerEvent): void => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setPull(true) }
   const to = (w: number): void => { const next = Math.min(Math.max(w, 340), window.innerWidth - 560); setWidth(next); setPrefText('dock-width', String(Math.round(next))) }
-  const tabs = [...(chat ? [['agents', t('Agents'), <Plug key="a" size={15} />] as const] : []), ['preview', t('Preview'), <Eye key="p" size={15} />] as const, ['terminal', t('Terminal'), <SquareTerminal key="t" size={15} />] as const]
+  const tabs = [...(chat ? [['agents', t('Agents'), <Plug key="a" size={15} />] as const] : []), ['preview', t('Preview'), <Eye key="p" size={15} />] as const, ...(WEB ? [] : [['terminal', t('Terminal'), <SquareTerminal key="t" size={15} />] as const])]
   // What was open stays alive for as long as the panel slides away.
   return (
     <aside className={`panel ${open ? 'open' : ''} ${pull ? 'pull' : ''}`} inert={!open} aria-label={t('Side panel')} style={{ '--w': `${size}px` } as React.CSSProperties}>
@@ -41,6 +41,7 @@ export function Dock({ s, channel }: { s: SpaceState | null; channel: string | n
 function Preview({ pulling }: { pulling: boolean }): ReactNode {
   const { look } = useStore()
   if (look && 'v' in look) return <div className="look" key={look.v.name + ('path' in look.v ? look.v.path : look.v.ref.blob)}><p className="look-name cut-line" title={'path' in look.v ? look.v.path : look.v.name}>{look.v.name}</p><Look v={look.v} side /><footer><LookTools v={look.v} /></footer></div>
+  if (WEB) return <Empty small art={<Scene name="preview" width={190} />} title={t('Nothing to look at yet')}><p>{t('Files that agents send open here.')}</p></Empty>
   return <Site key={look?.url} url={look?.url ?? null} pulling={pulling} />
 }
 /** Something that runs on this computer, like the page that an agent just built. */

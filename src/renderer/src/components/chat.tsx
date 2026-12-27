@@ -1,14 +1,14 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { AtSign, Bot, CornerUpLeft, Eye, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2 } from 'lucide-react'
+import { AtSign, Bot, Clock, CornerUpLeft, Eye, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2 } from 'lucide-react'
 import { EMOJI } from '../../../shared/events.ts'
 import { atLeast, eligibleVoters, inChannel, mayInstruct, votesNeeded, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
 import { isCommand, isLocal } from '../../../shared/commands.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, clock, go, isMine, isRequest, levelOf, liveOf, nameIn, needsMe, openSite, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, unread, useStore } from '../store.ts'
+import { act, agentsOf, call, changed, clock, go, isMine, isRequest, levelOf, liveOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
 import { Avatar, Button, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
 import { AtWork, Trace, Typing } from './activity.tsx'
@@ -39,7 +39,7 @@ const Text = memo(function Text({ s, text, author }: { s: SpaceState; text: stri
   return (
     <div className="md">
       <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[...(code && highlight ? [[highlight, { detect: false }] as [any, object]] : []), rehypeMentions(s)]}
-        components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && isLocal(href)) { e.preventDefault(); openSite(href) } }}>{children}</a>, img: ({ src, alt }) => <a href={String(src)} target="_blank" rel="noreferrer">{alt || t('image')}</a>, pre: ({ children, node }) => <CodeBox text={plain(node).replace(/\n$/, '')} run={isCommand(langIn(node), plain(node)) ? (seen) => import('./terminal.tsx').then((m) => m.runCommand(s, author, plain(node), seen)) : undefined}>{children}</CodeBox> }}>{text}</Markdown>
+        components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && isLocal(href)) { e.preventDefault(); if (WEB) toast('That page runs on a computer. Open it there', true); else openSite(href) } }}>{children}</a>, img: ({ src, alt }) => <a href={String(src)} target="_blank" rel="noreferrer">{alt || t('image')}</a>, pre: ({ children, node }) => <CodeBox text={plain(node).replace(/\n$/, '')} run={!WEB && isCommand(langIn(node), plain(node)) ? (seen) => import('./terminal.tsx').then((m) => m.runCommand(s, author, plain(node), seen)) : undefined}>{children}</CodeBox> }}>{text}</Markdown>
     </div>
   )
 }, (a, b) => a.text === b.text && a.lang === b.lang)
@@ -94,11 +94,11 @@ function EditForm({ s, m, onDone }: { s: SpaceState; m: Message; onDone: () => v
 }
 function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s: SpaceState; m: Message; first: boolean; replies: Message[] | undefined; editing: boolean; onEdit: (on: boolean) => void; onReply: () => void; onJump: (id: string) => void }): ReactNode {
   const mine = isMine(m.author), h = s.harnesses[m.author], me = store.me!.id, role = s.members[m.author]?.role
-  const [picker, setPicker] = useState<'' | 'above' | 'below'>('')
+  const [picker, setPicker] = useState<'' | 'above' | 'below'>(''), [tapped, setTapped] = useState(false)
   const quoted = m.replyTo ? s.index.get(m.replyTo) : null, gif = gifIn(m.text), pinned = s.pins.includes(m.id)
   const deletable = mine || isMine(h?.owner ?? '') || atLeast(s, me, 'moderator')
   return (
-    <article id={'m-' + m.id} onMouseLeave={() => setPicker('')} className={`msg ${mine ? 'mine' : ''} ${h ? 'bot' : ''} ${first ? 'first' : ''}`}>
+    <article id={'m-' + m.id} onMouseLeave={() => { setPicker(''); setTapped(false) }} onClick={(e) => { if (narrow.matches && !(e.target as Element).closest('button, a, input, textarea, .codebox')) setTapped(!tapped) }} className={`msg ${store.waiting.has(m.id) ? 'waits' : ''} ${tapped ? 'tapped' : ''} ${mine ? 'mine' : ''} ${h ? 'bot' : ''} ${first ? 'first' : ''}`}>
       {!mine && <div className={`who ${m.with.length ? 'crowd' : ''}`}>{first && <Avatar s={s} id={m.author} size={34} />}{first && m.with.slice(0, 3).map((x) => <Avatar key={x} s={s} id={x} size={22} />)}</div>}
       <div className="col">
         {first && !mine && <div className="by"><b title={[m.author, ...m.with].map((x) => nameIn(s, x)).join(', ')}>{m.with.length ? t('{a} and {b}', { a: [m.author, ...m.with].slice(0, -1).map((x) => nameIn(s, x)).join(', '), b: nameIn(s, m.with.at(-1)!) }) : nameIn(s, m.author)}</b>{h ? <span className="tag">{m.with.length ? t('worked it out together') : h.owner === me ? t('your agent') : t('{name}\'s agent', { name: nameIn(s, h.owner) })}</span> : s.kind === 'team' && role && role !== 'member' && <span className={`role ${role}`}>{t(ROLE[role])}</span>}</div>}
@@ -107,7 +107,7 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
         <div className="line">
           {m.poll ? <PollCard s={s} m={m} /> : editing ? <EditForm s={s} m={m} onDone={() => onEdit(false)} />
             : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} author={m.author} /></div>}{[true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className="files">{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
-          <div className={`meta ${picker ? 'held' : ''}`}><time title={new Date(m.ts).toLocaleString(locale())}>{clock(m.ts)}{m.edited && `, ${t('edited')}`}</time>
+          <div className={`meta ${picker ? 'held' : ''}`}><time title={new Date(m.ts).toLocaleString(locale())}>{store.waiting.has(m.id) ? <Clock className="unsent" size={13} aria-label={t('Waiting for the connection')} /> : null}{clock(m.ts)}{m.edited && `, ${t('edited')}`}</time>
             {!editing && <div className="tools">
               <button className="icon" title={t('React')} aria-label={t('React')} aria-expanded={!!picker} onClick={(e) => setPicker(picker ? '' : e.currentTarget.getBoundingClientRect().top < 160 ? 'below' : 'above')}><SmilePlus size={16} /></button>
               {!s.channels[m.channel].agents && <button className="icon" title={t('Reply')} aria-label={t('Reply')} onClick={onReply}><CornerUpLeft size={16} /></button>}

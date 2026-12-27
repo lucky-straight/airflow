@@ -2,7 +2,7 @@
 // Mozilla and Microsoft learn that something arrived for a browser, not what or from whom.
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { Client } from './server.ts'
+import type { Client } from './common.ts'
 
 /** The only places we ever call. An address comes from a browser, so it could be anything. */
 const SERVICES = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)\//

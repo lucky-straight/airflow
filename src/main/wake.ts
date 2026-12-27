@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import type { WakeStep } from '../shared/ipc.ts'
 import { newLine, serviceOf, type Machine } from './connect.ts'
-import type { LocalHarness } from './vault.ts'
+import type { LocalHarness } from './keep.ts'
 
 export interface Watch { seen: (id: string) => number; state: (id: string) => string }
 export interface Wake { machine: Machine; base: string; watch: Watch; script: { file: string; mark: string; asks?: boolean }; open: (file: string) => Promise<void>; tell: (step: WakeStep) => void; signal: AbortSignal; /** Milliseconds, shorter in tests. */ pace?: { look: number; line: number; quiet: number; end: number } }

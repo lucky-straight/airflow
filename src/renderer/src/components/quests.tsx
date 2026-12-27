@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { AtSign, Camera, Check, Plug, UserPlus, X } from 'lucide-react'
 import { activeMembers, type SpaceState } from '../../../shared/reducer.ts'
 import { t } from '../../../shared/i18n.ts'
-import { agentsOf, isMine, openChannel, pref, setPref, show, store, spacesOf, useStore } from '../store.ts'
+import { agentsOf, isMine, openChannel, pref, setPref, show, spacesOf, useStore } from '../store.ts'
 
 /** First things to do. Each one is ticked by what really happened, not by a click here. */
 export function Quests({ onInvite, onPicture }: { onInvite: (s: SpaceState) => void; onPicture: (s: SpaceState) => void }): ReactNode {
@@ -20,6 +20,6 @@ export function Quests({ onInvite, onPicture }: { onInvite: (s: SpaceState) => v
   if (done === list.length) return null
   return (
     <section className="quests" aria-label={t('First steps')}><header><b>{done ? t('{done} down, {left} to go', { done, left: list.length - done }) : t('Four quick wins to get going')}</b><i className="bar"><b style={{ width: `${(done / list.length) * 100}%` }} /></i><button className="icon" title={t('Hide these')} aria-label={t('Hide these')} onClick={() => setPref('quests-hidden', true)}><X size={15} /></button></header>
-      <div>{list.map((q) => <button key={q.title} className={q.done ? 'done' : ''} disabled={q.done || store.status === 'offline'} onClick={q.go}><i>{q.done ? <Check size={17} strokeWidth={3} /> : q.icon}</i><span><b>{q.title}</b><small>{q.text}</small></span></button>)}</div></section>
+      <div>{list.map((q) => <button key={q.title} className={q.done ? 'done' : ''} disabled={q.done} onClick={q.go}><i>{q.done ? <Check size={17} strokeWidth={3} /> : q.icon}</i><span><b>{q.title}</b><small>{q.text}</small></span></button>)}</div></section>
   )
 }

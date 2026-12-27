@@ -6,22 +6,26 @@ import { apply, emptySpace, eligibleVoters, levelIn, reads, type Message, type S
 import type { Found } from '../../main/connect.ts'
 import type { Viewing } from './components/viewer.tsx'
 
-declare global { interface Window { airflow: { call: (n: string, ...a: unknown[]) => Promise<{ ok?: any; error?: string }>; on: (f: (p: Push) => void) => void } } }
+declare global { interface Window { airflow: { /** True in the web app, where there is no computer around. */ web?: boolean; call: (n: string, ...a: unknown[]) => Promise<{ ok?: any; error?: string }>; on: (f: (p: Push) => void) => void } } }
 
 export type View =
   | { at: 'inbox'; filter: 'all' | 'mentions' | 'decisions'; open: { space: string; channel: string | null } | null }
   | { at: 'harnesses' }
   | { at: 'space'; space: string; tab: 'chat' | 'board' | 'repos' | 'harnesses' | 'polls' | 'files' | 'wiki' | 'skills' | 'log'; channel: string | null }
 
+export const WEB = !!window.airflow.web
+
 export const store = {
   ready: false, me: null as Me | null, status: 'offline', spaces: new Map<string, SpaceState>(), errors: {} as Record<string, string | null>,
+  /** Messages that have not left this device yet. */
+  waiting: new Set<string>(),
   /** Everything that happened in a Space, in order. */
   logs: new Map<string, SpaceEvent[]>(),
   live: {} as Record<string, HarnessLive & { at: number }>, typing: {} as Record<string, { user: string; at: number }[]>,
   view: { at: 'inbox', filter: 'all', open: null } as View, link: null as string | null, toast: null as { text: string; bad: boolean } | null,
   device: null as { userCode: string; url: string } | null,
   /** Windows that can be opened from many places. */
-  connect: null as { space: string | null; kind?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'github' | 'gifs' | 'models', tour: false, jump: false,
+  connect: null as { space: string | null; kind?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models', tour: false, jump: false,
   /** Messages from somewhere else, shown for a moment. */
   cards: [] as { space: string; message: string }[],
   agent: null as { id: string; space: string | null; tab?: 'now' | 'rules' | 'memory' | 'home' | 'limits' } | null,
@@ -39,8 +43,12 @@ export const store = {
   found: null as Found[] | null,
   /** A newer Airflow, and how much of it is here. Null percent means that nobody asked for it yet. */
   update: null as { version: string; percent: number | null; ready: boolean } | null,
-  /** True right after an account is created: the app then helps with the first agent. */
-  fresh: false
+  /** Right after an account is created: first a way to get back in, then the first agent. */
+  fresh: false as false | 'account' | 'agent',
+  /** Another device that wants in. */
+  ask: null as { ask: string; boxKey: string; code: string } | null,
+  /** On a phone there is room for one thing at a time: the lists, or what was picked in them. */
+  nav: true
 }
 let version = 0
 const listeners = new Set<() => void>()
@@ -89,7 +97,20 @@ export function celebrate(): void {
   // A dialog sits above everything else, so the paper has to fly inside it.
   (document.querySelector('dialog[open]') ?? document.body).append(box); setTimeout(() => box.remove(), 2400)
 }
-export function go(view: View): void { store.view = view; changed() }
+export const narrow = matchMedia('(max-width: 760px)')
+narrow.addEventListener('change', () => changed())
+/** How many steps the screen of a phone is away from the lists. */
+const depth = (): number => (store.nav ? 0 : store.view.at === 'inbox' && store.view.open ? 2 : 1)
+/** `stay` keeps the lists on screen on a phone, for what only changes the list. */
+export function go(view: View, stay = false): void {
+  const was = depth()
+  store.view = view; store.nav = stay; changed()
+  // The back button of the phone takes the same steps.
+  if (narrow.matches) for (let i = was; i < depth(); i++) history.pushState({ step: true }, '')
+}
+function back(): void { if (store.dock) store.dock = null; else if (store.view.at === 'inbox' && store.view.open && !store.nav) store.view = { ...store.view, open: null }; else store.nav = true; changed() }
+window.addEventListener('popstate', () => { if (narrow.matches) back() })
+export const goBack = (): void => { if (history.state?.step) history.back(); else back() }
 /** Opens the channel of a message and scrolls to it. */
 export function jumpTo(space: string, m: Message): void { store.jumpTo = m.id; openChannel(space, m.channel) }
 const drafts = new Map<string, string>()
@@ -118,18 +139,22 @@ function sift(s: SpaceState): void {
 }
 /** These change who can see what, so everything is put in order again. */
 const DOORS = new Set(['channel.access', 'member.role', 'member.join', 'member.leave', 'member.remove'])
+const waitingIn = new Map<string, string[]>()
+function waits(space: string, ids: string[]): void { waitingIn.set(space, ids); store.waiting = new Set([...waitingIn.values()].flat()) }
 function load(d: SpaceDump): void {
   const s = emptySpace(d.id)
   for (const e of d.events) apply(s, e)
   sift(s); store.spaces.set(d.id, s); store.logs.set(d.id, [...d.events]); store.errors[d.id] = d.error
+  waits(d.id, d.waiting)
 }
 export async function start(): Promise<void> {
   window.airflow.on((p) => {
     if (p.t === 'me') learn(p.me)
     else if (p.t === 'status') store.status = p.status
     else if (p.t === 'space') load(p.space)
+    else if (p.t === 'waiting') waits(p.space, p.ids)
     else if (p.t === 'gone') {
-      store.spaces.delete(p.space); store.logs.delete(p.space)
+      store.spaces.delete(p.space); store.logs.delete(p.space); waits(p.space, [])
       if (store.view.at === 'space' && store.view.space === p.space) store.view = { at: 'inbox', filter: 'all', open: null }
       if (store.view.at === 'inbox' && store.view.open?.space === p.space) store.view = { ...store.view, open: null }
     } else if (p.t === 'event') {
@@ -137,7 +162,7 @@ export async function start(): Promise<void> {
       // Applying twice is harmless: the reducer ignores ids it has already seen.
       const b = p.event.body
       if (s && b.type === 'task.update' && b.patch.column === 'done' && s.tasks[b.task]?.column !== 'done' && Date.now() - p.event.ts < 15_000) celebrate()
-      if (s) { if (!s.seen.has(p.event.id)) store.logs.get(p.space)?.push(p.event); if (!apply(s, p.event)) { if (DOORS.has(b.type)) load({ id: s.id, events: store.logs.get(p.space) ?? [], error: store.errors[s.id] ?? null }); else card(s, p.event) } if (p.event.body.type === 'message.send') store.typing[p.event.body.channel] = (store.typing[p.event.body.channel] ?? []).filter((x) => x.user !== p.event.author) }
+      if (s) { if (!s.seen.has(p.event.id)) store.logs.get(p.space)?.push(p.event); if (!apply(s, p.event)) { if (DOORS.has(b.type)) load({ id: s.id, events: store.logs.get(p.space) ?? [], error: store.errors[s.id] ?? null, waiting: waitingIn.get(s.id) ?? [] }); else card(s, p.event) } if (p.event.body.type === 'message.send') store.typing[p.event.body.channel] = (store.typing[p.event.body.channel] ?? []).filter((x) => x.user !== p.event.author) }
     } else if (p.t === 'live') {
       if (p.live.type === 'harness') store.live[p.live.harness] = { ...p.live, at: Date.now() }
       else store.typing[p.live.channel] = [...(store.typing[p.live.channel] ?? []).filter((x) => x.user !== p.author), { user: p.author, at: Date.now() }]
@@ -147,6 +172,8 @@ export async function start(): Promise<void> {
     // Its window is loaded with the first terminal, so there is somebody to listen by the time one speaks.
     else if (p.t === 'term') { void import('./components/terminal.tsx').then((m) => m.terminalSaid(p.id, p.data)); return }
     else if (p.t === 'device') store.device = p
+    else if (p.t === 'ask') store.ask = p
+    else if (p.t === 'asked') { if (store.ask?.ask === p.ask) store.ask = null }
     else if (p.t === 'show') openChannel(p.space, p.channel)
     else if (p.t === 'update') { if (store.update) store.update = { ...store.update, percent: p.percent } }
     changed()

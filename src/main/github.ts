@@ -1,7 +1,7 @@
 // Read-only view of a repository. Public ones work without an account, private ones need your token.
 // The token is yours alone: it stays in the vault and is only ever sent to api.github.com.
 import { t } from '../shared/i18n.ts'
-import type { Keep } from './vault.ts'
+import type { Keep } from './keep.ts'
 
 export interface GhItem { number: number; title: string; url: string; author: string; avatar: string; at: string; state: string; draft: boolean; labels: { name: string; color: string }[]; comments: number }
 export interface GhRun { id: number; name: string; title: string; url: string; branch: string; status: string; conclusion: string | null; at: string; author: string }
@@ -47,7 +47,7 @@ const item = (i: Json): GhItem => ({
 })
 const commit = (x: Json): GhCommit => ({ sha: x.sha, title: String(x.commit?.message ?? '').split('\n')[0], author: x.author?.login ?? x.commit?.author?.name ?? 'ghost', avatar: x.author?.avatar_url ?? '', at: x.commit?.committer?.date ?? '', url: x.html_url })
 const file = (x: Json): GhFile => ({ path: x.filename, status: x.status, add: x.additions ?? 0, del: x.deletions ?? 0, patch: (x.patch ?? '').slice(0, 60_000) })
-const decode = (x: Json): string | null => { if (x.encoding !== 'base64') return null; const b = Buffer.from(x.content, 'base64'); return b.subarray(0, 8000).includes(0) ? null : b.toString() }
+const decode = (x: Json): string | null => { if (x.encoding !== 'base64') return null; const b = Uint8Array.from(atob(x.content.replace(/\s/g, '')), (c) => c.charCodeAt(0)); return b.subarray(0, 8000).includes(0) ? null : new TextDecoder().decode(b) }
 const segments = (path: string): string => path.split('/').filter((x) => x && x !== '..' && x !== '.').map(encodeURIComponent).join('/')
 export class GitHub {
   private etags = new Map<string, { etag: string; body: unknown }>()

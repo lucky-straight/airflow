@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { AtSign, BookOpen, Bot, ChevronDown, Files as FilesIcon, FolderGit2, Hash, Inbox, KanbanSquare, Link2, Lock, MessageCircle, Pencil, ScrollText, Plug, Plus, Search, Settings, UserPlus, Users, Vote, WandSparkles } from 'lucide-react'
+import { AtSign, BookOpen, Bot, ChevronDown, ChevronLeft, Files as FilesIcon, FolderGit2, Hash, Inbox, KanbanSquare, Link2, Lock, MessageCircle, Pencil, ScrollText, Plug, Plus, Search, Settings, UserPlus, Users, Vote, WandSparkles } from 'lucide-react'
 import { activeMembers, atLeast, can, has, type SpaceState } from '../../shared/reducer.ts'
 import { t } from '../../shared/i18n.ts'
-import { act, agentsOf, ago, call, changed, channelsOf, conversations, go, isMine, isRequest, levelOf, liveOf, moodOf, nameIn, needsMe, openChannel, openRooms, peerOf, pref, roomOf, scan, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
+import { act, agentsOf, ago, call, changed, channelsOf, conversations, go, goBack, isMine, isRequest, levelOf, liveOf, moodOf, nameIn, narrow, needsMe, openChannel, openRooms, peerOf, pref, roomOf, scan, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
 import { AppMark, Avatar, Button, CopyLine, Dialog, Dot, Empty, Face, Field, Logo, ROLE, Switch, TeamMark } from './components/ui.tsx'
 import { Crew, Scene } from './components/art.tsx'
 import { Jump } from './components/jump.tsx'
@@ -46,15 +46,17 @@ const Connect = later(() => import('./components/connect.tsx').then((m) => m.Con
 const NewSpace = later(() => import('./components/newspace.tsx').then((m) => m.NewSpace))
 const Welcome = lazy(() => import('./components/welcome.tsx').then((m) => ({ default: m.Welcome })))
 const FirstAgent = lazy(() => import('./components/welcome.tsx').then((m) => ({ default: m.FirstAgent })))
+const SignUp = lazy(() => import('./components/account.tsx').then((m) => ({ default: m.SignUp })))
+const AskWindow = later(() => import('./components/account.tsx').then((m) => m.AskWindow))
 const Tour = lazy(() => import('./components/welcome.tsx').then((m) => ({ default: m.Tour })))
 
 const Splash = (): ReactNode => <div className="full splash drag"><AppMark size={52} /></div>
 type SpaceTab = 'look' | 'people'
 export function App(): ReactNode {
-  const { ready, me, toast, link, view, connect, add, building, waker, settings, tour, fresh, jump, spaces, viewer, diff, agent, person, room } = useStore()
+  const { ready, me, toast, link, view, connect, add, building, waker, settings, tour, fresh, jump, spaces, viewer, diff, agent, person, room, nav } = useStore()
   const [invite, setInvite] = useState<string | null>(null), [team, setTeam] = useState<{ id: string; tab: SpaceTab } | null>(null)
   useEffect(() => { const d = document.documentElement.dataset; d.theme = me?.theme ?? 'system'; d.platform = me?.platform ?? (navigator.platform.startsWith('Mac') ? 'darwin' : '') }, [me?.theme, me?.platform])
-  useEffect(() => { if (me) requestIdleCallback(() => { for (const l of loads) void l(); void scan() }, { timeout: 4000 }) }, [!!me])
+  useEffect(() => { if (me) (window.requestIdleCallback ?? setTimeout)(() => { for (const l of loads) void l(); void scan() }, { timeout: 4000 }) }, [!!me])
   useEffect(() => {
     const key = (e: KeyboardEvent): void => { if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && store.me && !store.fresh && (store.jump || !document.querySelector('dialog[open], .tour'))) { e.preventDefault(); show({ jump: !store.jump }) } }
     window.addEventListener('keydown', key)
@@ -66,16 +68,16 @@ export function App(): ReactNode {
   // A new account starts in its own place, not in an empty inbox.
   const home = me && spacesOf().find((s) => s.owner === me.id)
   const [arrived, setArrived] = useState(false)
-  useEffect(() => { if (home && !arrived) { setArrived(true); if (view.at === 'inbox' && !view.open && !home.messages.length) openChannel(home.id, null) } }, [!!home])
+  useEffect(() => { if (home && !arrived) { setArrived(true); if (!narrow.matches && view.at === 'inbox' && !view.open && !home.messages.length) openChannel(home.id, null) } }, [!!home])
   if (!ready) return <Splash />
-  if (!me || fresh) return <Suspense fallback={<Splash />}>{me ? <FirstAgent /> : <Welcome />}<Toast t={toast} /></Suspense>
+  if (!me || fresh) return <Suspense fallback={<Splash />}>{!me ? <Welcome /> : fresh === 'account' ? <SignUp /> : <FirstAgent />}<Toast t={toast} /></Suspense>
   const space = view.at === 'space' ? spaces.get(view.space) : undefined
   const talk = view.at === 'inbox' ? spaces.get(view.open?.space ?? '') : view.at === 'space' && view.tab === 'chat' ? space : undefined, at = talk?.kind === 'team' ? roomOf(talk, view.at === 'inbox' ? view.open!.channel : view.at === 'space' ? view.channel : null) : undefined
   const room0 = talk && at ? { s: talk, channel: at } : null
   const openInvite = (s: SpaceState): void => setInvite(s.id), openTeam = (s: SpaceState, tab: SpaceTab = 'look'): void => setTeam({ id: s.id, tab })
   const quests = <Quests onInvite={openInvite} onPicture={(s) => openTeam(s)} />
   return (
-    <div className="app">
+    <div className={`app ${narrow.matches ? `phone ${nav ? 'at-lists' : 'at-page'}` : ''}`}>
       <Titlebar s={space} />
       <Rail waiting={waiting} />
       <aside className="side">
@@ -83,7 +85,7 @@ export function App(): ReactNode {
         <UpdateCard />
         <UserBar />
       </aside>
-      <main>
+      <main>{narrow.matches && !nav && <button className="icon backto" aria-label={t('Back')} title={t('Back')} onClick={goBack}><ChevronLeft size={22} /></button>}
         <Suspense fallback={<div className="page"><span className="loading center" /></div>}>
           {space ? <SpaceView s={space} quests={quests} /> : view.at === 'harnesses' ? <MyHarnesses /> : <InboxView list={waiting} quests={quests} />}
         </Suspense>
@@ -106,6 +108,7 @@ export function App(): ReactNode {
       {jump && <Jump onClose={() => show({ jump: false })} />}
       {add && <Add onClose={() => show({ add: false })} />}
       <Cards />
+      <AskWindow />
       {link && <OpenLink link={link} />}
       <Toast t={toast} />
     </div>
@@ -114,8 +117,8 @@ export function App(): ReactNode {
 const Toast = ({ t: x }: { t: typeof store.toast }): ReactNode => <div className={`toast ${x ? 'on' : ''} ${x?.bad ? 'bad' : ''}`} role="status">{x?.text}</div>
 
 function Titlebar({ s }: { s?: SpaceState }): ReactNode {
-  const { status, view } = useStore()
-  return <header className="titlebar drag"><span>{s ? <><TeamMark name={s.name} id={s.id} avatar={s.avatar} size={18} />{s.name}</> : view.at === 'harnesses' ? <><Plug size={14} />{t('My agents')}</> : <><Inbox size={14} />{t('Inbox')}</>}</span>{status !== 'online' && <em title={t('You can read everything. Sending works again as soon as we\'re back.')}>{status === 'connecting' ? t('Connecting…') : t('You\'re offline')}</em>}</header>
+  const { status, view, me } = useStore(), away = me!.cloud && status !== 'online'
+  return <header className="titlebar drag"><span>{s ? <><TeamMark name={s.name} id={s.id} avatar={s.avatar} size={18} />{s.name}</> : view.at === 'harnesses' ? <><Plug size={14} />{t('My agents')}</> : <><Inbox size={14} />{t('Inbox')}</>}</span>{away && <em title={t('You can read and write as usual. It all goes out as soon as we\'re back.')}>{status === 'connecting' ? t('Connecting…') : t('You\'re offline')}</em>}</header>
 }
 
 function Rail({ waiting }: { waiting: Conversation[] }): ReactNode {
@@ -128,10 +131,10 @@ function Rail({ waiting }: { waiting: Conversation[] }): ReactNode {
   return (
     <nav className="rail" aria-label={t('Spaces')}>
       {spot(t('Go anywhere ({key})', { key: me!.platform === 'darwin' ? '⌘K' : 'Ctrl+K' }), false, () => show({ jump: true }), <Search size={20} />)}
-      {spot(t('Inbox'), view.at === 'inbox', () => go({ at: 'inbox', filter: 'all', open: null }), <MessageCircle size={21} />, { badge: mine })}
+      {spot(t('Inbox'), view.at === 'inbox', () => go({ at: 'inbox', filter: 'all', open: null }, true), <MessageCircle size={21} />, { badge: mine })}
       {spot(t('My agents'), view.at === 'harnesses', () => go({ at: 'harnesses' }), <Plug size={21} />)}
       <hr />
-      {spacesOf().map((s) => <div key={s.id} className="spot"><i className={view.at === 'space' && view.space === s.id ? 'on' : count(s.id) ? 'dot' : ''} /><button className="pic" title={s.name} aria-label={s.name} aria-current={view.at === 'space' && view.space === s.id} onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: null })}><TeamMark name={s.name} id={s.id} avatar={s.avatar} size={44} /></button></div>)}
+      {spacesOf().map((s) => <div key={s.id} className="spot"><i className={view.at === 'space' && view.space === s.id ? 'on' : count(s.id) ? 'dot' : ''} /><button className="pic" title={s.name} aria-label={s.name} aria-current={view.at === 'space' && view.space === s.id} onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: null }, true)}><TeamMark name={s.name} id={s.id} avatar={s.avatar} size={44} /></button></div>)}
       {spot(t('Create or join a Space'), false, () => show({ add: true }), <Plus size={21} />, { className: 'plus' })}
     </nav>
   )
@@ -145,7 +148,7 @@ function UserBar(): ReactNode {
     window.addEventListener('mousedown', away); window.addEventListener('keydown', away)
     return () => { window.removeEventListener('mousedown', away); window.removeEventListener('keydown', away) }
   }, [open])
-  const word = status === 'online' ? t('Online') : status === 'connecting' ? t('Connecting…') : t('Offline')
+  const word = !me!.cloud ? t('Only on this computer') : status === 'online' ? t('Online') : status === 'connecting' ? t('Connecting…') : t('Offline')
   return (
     <div className="userbar" ref={box}>
       {open && <div className="me-card" role="dialog" aria-label={t('Your profile')}><div className="sky" aria-hidden><i /><i /><i /></div>
@@ -269,5 +272,5 @@ function Add({ onClose }: { onClose: () => void }): ReactNode {
 function OpenLink({ link }: { link: string }): ReactNode {
   const close = (): void => { store.link = null; void call('linkSeen'); changed() }
   const join = link.startsWith('airflow://join')
-  return <Dialog title={join ? t('You\'re invited!') : t('New friend?')} onClose={close} foot={<><span className="grow" /><button className="button" onClick={close}>{t('Not now')}</button><Button kind="primary" disabled={store.status !== 'online'} run={async () => { const id = await call<string>('openLink', link); close(); enter(id) }}>{join ? t('Jump in') : t('Say hi')}</Button></>}><Empty small art={<Scene name={join ? 'party' : 'sky'} width={210} />} title={join ? t('Join this Space?') : t('Start a chat with them?')}><p>{join ? t('Everybody in there will see your name and picture.') : t('They get a request and decide if they want to talk.')}</p></Empty></Dialog>
+  return <Dialog title={join ? t('You\'re invited!') : t('New friend?')} onClose={close} foot={<><span className="grow" /><button className="button" onClick={close}>{t('Not now')}</button><Button kind="primary" run={async () => { const id = await call<string>('openLink', link); close(); enter(id) }}>{join ? t('Jump in') : t('Say hi')}</Button></>}><Empty small art={<Scene name={join ? 'party' : 'sky'} width={210} />} title={join ? t('Join this Space?') : t('Start a chat with them?')}><p>{join ? t('Everybody in there will see your name and picture.') : t('They get a request and decide if they want to talk.')}</p></Empty></Dialog>
 }

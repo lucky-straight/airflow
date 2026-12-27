@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events'
 import * as c from './crypto.ts'
 import { RelayClient, type Ready, type RelayStatus, type SpaceInfo } from './relay-client.ts'
 import type { Envelope, Shelf } from './log.ts'
-import type { Keep, LocalHarness, Pending, VaultData } from './vault.ts'
+import type { Keep, LocalHarness, Pending, VaultData } from './keep.ts'
 import { bodySchema, id as idSchema, liveSchema, type Access, type Body, type FileRef, type HarnessConfig, type Live, type SpaceEvent, type SpacePlan } from '../shared/events.ts'
 import { activeMembers, apply, atLeast, backstages, eligibleVoters, emptySpace, has, inChannel, levelIn, reads, type SpaceState } from '../shared/reducer.ts'
 
@@ -92,6 +92,7 @@ export class Engine extends EventEmitter<Events> {
     for (const p of s.pending) this.preview(s, p)
     this.reread(s)
   }
+  private noteWaiting(s: Space): void { this.data.spaces[s.id].pending = s.pending; this.vault.save(); this.emit('waiting', s.id, s.pending.map((p) => p.id)) }
   /** Shows something before it has a place in the log. */
   private preview(s: Space, p: Pending): string | null {
     const ev: SpaceEvent = { id: p.id, ts: p.ts, author: p.author, body: p.body, seq: s.state.seq + 1, epoch: s.ring.length }, why = apply(s.state, ev)
@@ -141,7 +142,7 @@ export class Engine extends EventEmitter<Events> {
     const waited = s.pending.findIndex((p) => p.id === ev.id)
     if (waited >= 0) {
       // It has its place now. If that is where it was shown, there is nothing to do.
-      s.pending.splice(waited, 1); this.data.spaces[s.id].pending = s.pending; this.vault.save()
+      s.pending.splice(waited, 1); this.noteWaiting(s)
       const at = s.events.find((x) => x.id === ev.id)
       if (waited === 0 && at?.seq === e.seq) { s.state.epoch = Math.max(s.state.epoch, e.epoch); return }
       if (at) { s.again = true; return }
@@ -207,6 +208,7 @@ export class Engine extends EventEmitter<Events> {
   private async onReady({ spaces: list, stored, account }: Ready): Promise<void> {
     this.setAccount(account)
     for (const [key, data] of Object.entries(stored ?? {})) this.takeStored(key, data)
+    if (stored && !stored.profile && this.data.name) this.keepProfile()
     const mine = new Set(list.map((i) => i.space))
     for (const id of [...this.spaces.keys()]) if (!mine.has(id) && !this.spaces.get(id)!.local) this.forget(id)
     await Promise.all(list.map(async (i) => { const s = this.takeKeys(i); if (s) { await this.sync(s); void this.flush(s) } }))
@@ -229,7 +231,7 @@ export class Engine extends EventEmitter<Events> {
     } catch { /* it goes on with the next connection */ } finally { this.flushing.delete(s.id) }
   }
   private unqueue(s: Space, p: Pending): void {
-    s.pending = s.pending.filter((x) => x !== p); this.data.spaces[s.id].pending = s.pending; this.vault.save()
+    s.pending = s.pending.filter((x) => x !== p); this.noteWaiting(s)
     s.again = true; this.reread(s); this.emit('space', s)
   }
   private async sendFiles(s: Space): Promise<void> {
@@ -308,6 +310,7 @@ export class Engine extends EventEmitter<Events> {
   private onPush(m: Record<string, unknown>): void {
     if (m.t === 'stored') return this.takeStored(m.key as string, m.data as string | null)
     if (m.t === 'account') return this.setAccount(m as unknown as Account)
+    if (m.t === 'asked') { this.emit('asked', String(m.ask)); return }
     if (m.t === 'ask') { this.emit('ask', { ask: String(m.ask), boxKey: String(m.boxKey) }); return }
     if (m.t === 'erased') { this.emit('erased'); return }
     if (m.t === 'self') {
@@ -389,7 +392,7 @@ export class Engine extends EventEmitter<Events> {
     if (s.pending.length >= 2000) throw new Error('too much is waiting to be sent already')
     const p: Pending = { id: c.newId(), ts: Date.now(), author, body }, why = this.preview(s, p)
     if (why) throw new Error(why)
-    s.pending.push(p); this.data.spaces[s.id].pending = s.pending; this.vault.save()
+    s.pending.push(p); this.noteWaiting(s)
     if (this.relay.status === 'online') void this.flush(s)
     return true
   }
@@ -494,7 +497,7 @@ export class Engine extends EventEmitter<Events> {
 
   async createInvite(id: string, hours: number, uses: number, open = false): Promise<string> {
     const s = this.space(id)
-    if (s.local) throw new Error(this.data.cloud === false ? 'this Space is only on your computer. Sign in to invite people' : 'you are offline')
+    if (s.local) throw new Error(this.data.cloud === false ? 'this Space is only on your computer. Switch the cloud on to invite people' : 'you are offline')
     const invite = c.newId(), secret = c.newKey()
     const { proof, key } = c.inviteKeys(secret)
     const epoch = s.ring.length

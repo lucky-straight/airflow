@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Brain, ChevronDown, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, Plug, Plus, RotateCw, Settings2, Sun } from 'lucide-react'
+import { Brain, ChevronDown, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, Monitor, Plug, Plus, RotateCw, Settings2, Sun } from 'lucide-react'
 import type { HarnessLive } from '../../../shared/events.ts'
 import { inChannel, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { HELLO, kindLabel } from '../../../shared/harnesses.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, findModels, compact, folderName, isMine, liveOf, moodOf, nameIn, show, store, spacesOf, toast, useStore } from '../store.ts'
+import { act, agentsOf, call, changed, findModels, compact, folderName, isMine, liveOf, moodOf, nameIn, show, store, spacesOf, toast, useStore, WEB } from '../store.ts'
 import { say, Stop } from './activity.tsx'
 import { openAgent } from './agent.tsx'
 import { sortOf, viewLocal } from './viewer.tsx'
@@ -14,6 +14,7 @@ import { Button, Dialog, Dot, Empty, Logo, Select, TeamMark } from './ui.tsx'
 
 /** Opens an agent and shows how it goes, in a window of its own or where the button was. */
 async function follow(id: string, how: 'startHarness' | 'reopen', inline = false): Promise<void> {
+  if (WEB) { await call(how, id); store.stale.delete(id); toast('Your computer is opening it'); return }
   store.waking[id] = { steps: [], pasted: false }; store.stale.delete(id); show(inline ? {} : { waker: id })
   try { if (await call<boolean>(how, id)) { store.waking[id].pasted = true; changed() } } catch (e) { delete store.waking[id]; show({ waker: null }); throw e }
 }
@@ -62,7 +63,7 @@ export function Diff({ agent, path, onClose }: { agent: string; path: string; on
   const [text, setText] = useState<string | null>(null)
   useEffect(() => { void act(call<string>('diff', agent, path)).then((x) => { if (x === undefined) onClose(); else setText(x) }) }, [agent, path])
   if (text === null) return null
-  return <Dialog title={path.split('/').at(-1)!} size="wide" onClose={onClose}><div className="pathline"><p className="muted cut-line" title={path}>{path}</p>{['page', 'doc', 'table'].includes(sortOf(path)) && <button className="button small" onClick={() => { onClose(); viewLocal(agent, path) }}><Eye size={14} />{t('Preview')}</button>}<Button kind="small" run={() => call('reveal', agent, path)}><FolderOpen size={14} />{t('Show in folder')}</Button></div><Patch text={text} path={path} limit={26} /></Dialog>
+  return <Dialog title={path.split('/').at(-1)!} size="wide" onClose={onClose}><div className="pathline"><p className="muted cut-line" title={path}>{path}</p>{['page', 'doc', 'table'].includes(sortOf(path)) && <button className="button small" onClick={() => { onClose(); viewLocal(agent, path) }}><Eye size={14} />{t('Preview')}</button>}{!WEB && <Button kind="small" run={() => call('reveal', agent, path)}><FolderOpen size={14} />{t('Show in folder')}</Button>}</div><Patch text={text} path={path} limit={26} /></Dialog>
 }
 /** `provider::model` reads better with the provider on a line of its own. */
 const nice = (m: string): { label: string; hint?: string } => { const [p, n] = m.includes('::') ? m.split('::') : [undefined, m]; return { label: /^[a-z]+$/.test(n) ? n[0].toUpperCase() + n.slice(1) : n, ...(p ? { hint: p.replace(/^custom:/, '') } : {}) } }
@@ -100,7 +101,7 @@ export function Profile({ s, h, onEdit }: { s: SpaceState | null; h: { id: strin
       <div className="badge"><Logo kind={h.kind} size={66} /></div>
       <header><h2>{onEdit ? <button title={t('Open its settings')} aria-label={t('Settings for {name}', { name: h.name })} onClick={onEdit}>{h.name}</button> : h.name}</h2><p>{kindLabel(h.kind)}{!mine && s && `, ${t('with {name}', { name: nameIn(s, h.owner) })}`}</p></header>
       <p className="mood">{state === 'working' && step ? say(step) : l?.text && state !== 'offline' ? l.text : hint}</p>
-      <ul className="where">{local?.dir && <li title={local.dir}><FolderOpen size={14} />{folderName(local.dir)}</li>}{repo && <li title={repo}><FolderGit2 size={14} />{repo}</li>}{l?.branch && <li title={l.branch}><GitBranch size={14} />{l.branch}</li>}</ul>
+      <ul className="where">{local?.on && <li title={t('The computer where it lives')}><Monitor size={14} />{local.on}</li>}{local?.dir && <li title={local.dir}><FolderOpen size={14} />{folderName(local.dir)}</li>}{repo && <li title={repo}><FolderGit2 size={14} />{repo}</li>}{l?.branch && <li title={l.branch}><GitBranch size={14} />{l.branch}</li>}</ul>
       <Models id={h.id} mine={mine} kind={h.kind} />
       {facts.length > 0 && <dl className="facts">{facts.map(([v, k]) => <div key={k}><dd>{v}</dd><dt>{k}</dt></div>)}</dl>}
       {l && l.files.length > 0 && <div className="changed"><button className="fold small" aria-expanded={files} onClick={() => setFiles(!files)}><ChevronDown size={13} /><FileDiff size={14} />{plural(l.files.length, '{n} file changed', '{n} files changed')}<em><b className="add">+{add}</b> <b className="del">-{del}</b></em></button>

@@ -7,7 +7,7 @@ import type { Engine } from './engine.ts'
 import { secret } from './policy.ts'
 import { codexSession, readCodex, readRecord, recorded, type Mark, type Reading } from './records.ts'
 import { git, Tree, type Hand } from './tree.ts'
-import type { LocalHarness } from './vault.ts'
+import type { LocalHarness } from './keep.ts'
 
 const OFFLINE_AFTER = 15 * 60_000
 /** `owner/name` of a GitHub address, in any of the ways git writes it. */

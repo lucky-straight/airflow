@@ -5,7 +5,7 @@ import type { HarnessConfig } from '../../../shared/events.ts'
 import { can, instructors, skillsFor, type Skill, type SpaceState } from '../../../shared/reducer.ts'
 import { plural, t } from '../../../shared/i18n.ts'
 import type { Hit, Offer } from '../../../main/skills.ts'
-import { act, agentsOf, bytes, call, compact, isMine, nameIn, store, toast, useStore } from '../store.ts'
+import { act, agentsOf, bytes, call, compact, isMine, nameIn, store, toast, useStore, WEB } from '../store.ts'
 import { openAgent } from './agent.tsx'
 import { Scene } from './art.tsx'
 import { Button, Dialog, Empty, Field, Logo, Sure, Tabs } from './ui.tsx'
@@ -73,7 +73,7 @@ function AddSkill({ s, onWrite, onClose }: { s: SpaceState; onWrite: () => void;
         <h3>{t('From any repository')}</h3><form className="inline" onSubmit={(e) => { e.preventDefault(); if (typed.trim()) { setWant(''); setRepo(typed.trim()) } }}><input value={typed} placeholder={t('owner/name, or paste a link')} aria-label={t('Repository')} onChange={(e) => setTyped(e.target.value)} /><button className="button" disabled={!typed.trim()}>{t('Look inside')}</button></form></>
         : tab === 'search' ? <><label className="searchbox big"><Search size={16} /><input autoFocus placeholder={t('What should they learn?')} aria-label={t('Search')} value={q} onChange={(e) => setQ(e.target.value)} /></label><p className="muted">{t('Searches skills.sh, a public directory. Anyone can publish there, so read a skill before you hand it out.')}</p>
           {problem && <p className="alert">{t(problem)}</p>}<div className="offers">{hits?.map((h) => <button key={h.repo + h.name} onClick={() => { setWant(h.name); setRepo(h.repo) }}><span><b>{h.name}</b><small>{h.repo}</small></span><em><Download size={12} />{compact(h.installs)}</em></button>)}</div>{hits && !hits.length && <p className="muted center">{t('Nope, nothing')}</p>}</>
-          : <><button className="nudge tall" onClick={onWrite}><PenLine size={18} />{t('Write one here')}</button><button className="nudge tall" onClick={() => void act(call<string | null>('addSkillFolder', s.id, null)).then((n) => { if (n) { toast(t('{name} is in', { name: n })); onClose() } })}><FolderOpen size={18} />{t('Pick a folder with a SKILL.md')}</button></>}
+          : <><button className="nudge tall" onClick={onWrite}><PenLine size={18} />{t('Write one here')}</button>{!WEB && <button className="nudge tall" onClick={() => void act(call<string | null>('addSkillFolder', s.id, null)).then((n) => { if (n) { toast(t('{name} is in', { name: n })); onClose() } })}><FolderOpen size={18} />{t('Pick a folder with a SKILL.md')}</button>}</>}
     </Dialog>
   )
 }

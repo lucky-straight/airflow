@@ -4,7 +4,7 @@ import { basename, join, relative } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { parse } from 'yaml'
 import type { Engine } from './engine.ts'
-import { mimeOf } from './tools.ts'
+import { mimeOf } from '../shared/mime.ts'
 import { secret } from './policy.ts'
 
 export interface Offer { path: string; name: string; description: string; files: number; size: number }

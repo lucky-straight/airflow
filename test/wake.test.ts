@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { parse as yaml } from 'yaml'
 import { connect, disconnect, newLine, serviceOf, starter, type Machine } from '../src/main/connect.ts'
-import type { LocalHarness } from '../src/main/vault.ts'
+import type { LocalHarness } from '../src/main/keep.ts'
 import { wakeUp, type Wake } from '../src/main/wake.ts'
 import { tmp } from './helpers.ts'
 

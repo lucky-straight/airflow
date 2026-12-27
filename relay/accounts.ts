@@ -4,7 +4,7 @@
 import { createHmac, randomBytes, randomInt } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { DatabaseSync } from 'node:sqlite'
-import { fail, ident, RelayError, same, sha, str, type Client, type Msg } from './server.ts'
+import { fail, ident, RelayError, same, sha, str, type Client, type Msg } from './common.ts'
 
 export interface GitHubApp { id: string; secret: string; /** Only tests change these. */ web?: string; api?: string }
 interface Row { user: string; name: string | null; salt: string | null; cost: string | null; proof: string | null; box: string | null; github: string | null; login: string | null }
@@ -17,7 +17,7 @@ export const nameOf = (v: unknown): string => { const n = str(v, 80, 'name').tri
 
 export function accounts(o: {
   db: DatabaseSync; meta: (key: string, make: () => string) => string; tx: <T>(fn: () => T) => T; origin: string; github?: GitHubApp; toUser: (user: string, m: unknown) => void
-}): { ops: Record<string, (c: Client, m: Msg) => unknown>; http: (req: IncomingMessage, res: ServerResponse, url: URL, ip: string) => Promise<boolean>; of: (user: string) => { name: string | null; github: string | null }; stop: () => void } {
+}): { ops: Record<string, (c: Client, m: Msg) => unknown>; http: (req: IncomingMessage, res: ServerResponse, url: URL, ip: string) => Promise<boolean>; of: (user: string) => { name: string | null; github: string | null }; /** Devices that are still waiting for a yes of this person. */ asks: (user: string) => unknown[]; stop: () => void } {
   const { db } = o
   db.exec(`CREATE TABLE IF NOT EXISTS accounts(user TEXT PRIMARY KEY, name TEXT UNIQUE, salt TEXT, cost TEXT, proof TEXT, box TEXT, github TEXT UNIQUE, login TEXT) STRICT`)
   const byUser = db.prepare('SELECT * FROM accounts WHERE user = ?'), byName = db.prepare('SELECT * FROM accounts WHERE name = ?'), byGithub = db.prepare('SELECT * FROM accounts WHERE github = ?')
@@ -66,6 +66,7 @@ export function accounts(o: {
       const t = tickets.get(str(m.ask, 64, 'request'))
       if (!t?.ask || !t.github || (byGithub.get(t.github.id) as Row | undefined)?.user !== c.user) return fail('that request is over')
       t.answer = m.sealed === null ? 'no' : str(m.sealed, 2000, 'box')
+      o.toUser(c.user, { t: 'asked', ask: m.ask })
       return {}
     }
   }
@@ -142,5 +143,6 @@ export function accounts(o: {
     }
     return false
   }
-  return { ops, http, of, stop: () => clearInterval(sweep) }
+  const asks = (user: string): unknown[] => { const g = (byUser.get(user) as Row | undefined)?.github; return g ? [...tickets].filter(([, t]) => t.ask && !t.answer && t.github?.id === g && Date.now() - t.at < TEN).map(([id, t]) => ({ t: 'ask', ask: id, boxKey: t.ask })) : [] }
+  return { ops, http, of, asks, stop: () => clearInterval(sweep) }
 }

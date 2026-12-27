@@ -1,28 +1,21 @@
 // Airflow relay. Orders and stores encrypted events, hands them to the members of a space.
 // It has no key: it knows who belongs to which space, sizes and times, never the content.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto'
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { createReadStream, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { WebSocketServer, type WebSocket } from 'ws'
+import { WebSocketServer } from 'ws'
 import { accounts, type GitHubApp } from './accounts.ts'
+import { fail, ident, int, RelayError, same, sha, str, type Client, type Msg } from './common.ts'
 import { pusher } from './push.ts'
 
 const MB = 1024 * 1024
 export interface RelayOptions { port: number; host?: string; dataDir: string; origin: string; trustProxy?: boolean; maxDiskMb?: number; /** Where the web app lives, for links that open in a browser. */ app?: string; github?: GitHubApp }
 
-const ID = /^[A-Za-z0-9_-]{16,64}$/
 const FOREVER = 8_640_000_000_000_000
 const LIMITS = { frame: 256 * 1024, blob: 26_214_400 + 1024, spacesPerUser: 200, members: 5000, open: 20_000, connectionsPerIp: 200, stored: 512 * 1024, storedKeys: 40, blobsPerUserPerDay: 500 * MB, burst: 120, perSecond: 30 }
 
-export class RelayError extends Error {}
-export const fail = (m: string): never => { throw new RelayError(m) }
-export const str = (v: unknown, max: number, name: string): string => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : fail(`bad ${name}`))
-export const ident = (v: unknown, name: string): string => (typeof v === 'string' && ID.test(v) ? v : fail(`bad ${name}`))
-const int = (v: unknown, name: string): number => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : fail(`bad ${name}`))
-export const sha = (s: string): string => createHash('sha256').update(s).digest('base64url')
-export const same = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 function checkSignature(user: string, text: string, sig: string): boolean {
   try {
@@ -31,8 +24,6 @@ function checkSignature(user: string, text: string, sig: string): boolean {
   } catch { return false }
 }
 
-export interface Client { ws: WebSocket; user: string; token: string; nonce: string; ip: string; budget: number; refilled: number; alive: boolean; /** The address where this browser gets woken up. */ push: string }
-export type Msg = Record<string, unknown>
 
 export function startRelay(opts: RelayOptions): Promise<{ port: number; close: () => Promise<void> }> {
   const blobDir = join(opts.dataDir, 'blobs')
@@ -269,6 +260,7 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
       return {}
     },
 
+    beat: () => ({}),
     // What the devices of one person share: read marks, name, list of agents. Closed with a key that only they have.
     store: (c, m) => {
       const key = str(m.key, 80, 'key')
@@ -411,7 +403,7 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
           if (!clients.has(user)) clients.set(user, new Set())
           clients.get(user)!.add(c)
           const spaces = q('SELECT space FROM members WHERE user = ?').all(user).map((r) => spaceInfo(r.space as string, user))
-          send(c, { t: 'ready', token: c.token, spaces, stored: Object.fromEntries(q('SELECT key, data FROM stored WHERE user = ?').all(user).map((r) => [r.key, r.data])), account: account.of(user), vapid: push.key }); return
+          send(c, { t: 'ready', token: c.token, spaces, stored: Object.fromEntries(q('SELECT key, data FROM stored WHERE user = ?').all(user).map((r) => [r.key, r.data])), account: account.of(user), vapid: push.key }); account.asks(user).forEach((a) => send(c, a)); return
         }
         const op = Object.hasOwn(ops, String(m.t)) ? ops[String(m.t)] : fail('unknown request')
         send(c, { rid: m.rid, ok: op(c, m) })
@@ -444,7 +436,8 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
   })
 }
 
-if (import.meta.main) {
+// Node 24.2 says import.meta.main is false for a TypeScript file, so compare the paths.
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   const port = Number(process.env.PORT ?? 47810)
   const origin = process.env.RELAY_ORIGIN ?? `ws://localhost:${port}`
   const relay = await startRelay({ port, host: process.env.HOST, dataDir: process.env.DATA_DIR ?? join(import.meta.dirname, 'data'), origin, trustProxy: process.env.TRUST_PROXY === '1', maxDiskMb: Number(process.env.MAX_DISK_MB ?? 20_000), app: process.env.APP_URL, github: process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET ? { id: process.env.GITHUB_CLIENT_ID, secret: process.env.GITHUB_CLIENT_SECRET } : undefined })

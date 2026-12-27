@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { parse } from 'jsonc-parser'
 import { parse as yaml } from 'yaml'
 import { connect, detect, disconnect, models, projectOf, seated, starter, trusted, type Machine } from '../src/main/connect.ts'
-import type { LocalHarness } from '../src/main/vault.ts'
+import type { LocalHarness } from '../src/main/keep.ts'
 import { HARNESS_KINDS, guide } from '../src/shared/harnesses.ts'
 import { tmp } from './helpers.ts'
 

@@ -62,6 +62,12 @@ export class RelayClient extends EventEmitter<{ status: [RelayStatus]; ready: [R
       } else if (m.t) this.emit('push', m)
     })
   }
+  /** The device woke up, or the network changed: find out now whether anybody is still there. */
+  nudge(): void {
+    if (this.stopped) return
+    if (this.status === 'online') { const ws = this.ws, late = setTimeout(() => ws?.terminate(), 5000); void this.request('beat', {}).catch(() => {}).finally(() => clearTimeout(late)) }
+    else if (this.status === 'offline') { this.delay = 500; this.connect() }
+  }
   close(): void {
     this.stopped = true
     if (this.retry) clearTimeout(this.retry)

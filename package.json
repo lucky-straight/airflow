@@ -20,6 +20,7 @@
     "build": "npm run typecheck && electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=30000 --test-force-exit test/*.test.ts",
+    "build:web": "npm run typecheck && vite build -c web.config.ts",
     "relay": "node relay/server.ts",
     "dist:mac": "npm run build && electron-builder --mac --publish never",
     "dist:win": "npm run build && electron-builder --win --publish never"

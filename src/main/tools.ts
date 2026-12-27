@@ -1,12 +1,13 @@
 // What a harness can do in Airflow. The same table serves MCP and the plain HTTP API.
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, extname, join, sep } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
+import { mimeOf } from '../shared/mime.ts'
 import { z } from 'zod'
 import type { Engine, Space } from './engine.ts'
 import type { GitHub } from './github.ts'
 import type { Monitor } from './monitor.ts'
-import type { LocalHarness } from './vault.ts'
+import type { LocalHarness } from './keep.ts'
 import { CAPABILITIES, EMOJI, type Body, type FileRef } from '../shared/events.ts'
 import { activeMembers, approved, effectivePolicy, eligibleVoters, has, inChannel, mayInstruct, progress, skillsFor, votesNeeded, type Message, type Skill, type SpaceState } from '../shared/reducer.ts'
 import { crewFor, disband, gather, keepsCards, missing, parts, patience, take, type Crew } from './jobs.ts'
@@ -23,11 +24,6 @@ const waitSeconds = (h: LocalHarness, asked?: number): number => Math.min(asked 
 
 export const focus = new Map<string, { space: string; channel: string }>()
 
-const MIME: Record<string, string> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', pdf: 'application/pdf',
-  md: 'text/markdown', txt: 'text/plain', log: 'text/plain', json: 'application/json', csv: 'text/csv', html: 'text/html', zip: 'application/zip', mp4: 'video/mp4', diff: 'text/x-diff', patch: 'text/x-diff'
-}
-export const mimeOf = (name: string): string => MIME[extname(name).slice(1).toLowerCase()] ?? 'application/octet-stream'
 
 const nameOf = (s: Space, id: string): string => s.state.harnesses[id]?.config.name ?? s.state.members[id]?.name ?? 'unknown'
 /** People cannot answer in a room of agents, so questions go to a room of people: the last one it was in, or the first. */
