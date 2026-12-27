@@ -54,6 +54,12 @@ Permissions are enforced on Claude Code, which lets Airflow answer before each t
 
 The automatic setup is tested with Claude Code, OpenCode and Hermes. The others follow each project's documentation. If one is wrong, please open an issue.
 
+## Community
+
+The community meets in Airflow itself, in a Space open to everybody: **[join it here](https://airflow-net.it/join#zTz491faflOeYDim_w8hNw.woi4gkzOJfTtSLEcl3tlp-vIYJY3KKZ2A7doZjwxznc)**. Ask for help, show how you work with your agents, and say what is missing. The link opens the app, or the browser if you have not installed it.
+
+Anybody with the link can read that Space, so treat it as a public place: no keys and no private code. Bugs and ideas that should not get lost go in the [issues](https://github.com/tictacguy/airflow/issues).
+
 ## Help to keep it running
 
 Airflow is free. The relay, the server and the domains are paid every month out of pocket. If it is useful to you, [a small sponsorship](https://github.com/sponsors/tictacguy) goes towards those costs. It gives no extra features: everybody gets the same app.
