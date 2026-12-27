@@ -22,6 +22,9 @@ export const store = {
   device: null as { userCode: string; url: string } | null,
   /** Windows that can be opened from many places. */
   connect: null as { space: string | null; kind?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'github' | 'gifs', tour: false, jump: false,
+  /** Messages from somewhere else, shown for a moment. */
+  cards: [] as { space: string; message: string }[],
+  agent: null as { id: string; space: string | null; tab?: 'now' | 'rules' | 'home' } | null,
   viewer: null as Viewing | null, diff: null as { agent: string; path: string } | null, jumpTo: null as string | null,
   /** Models that each of your agents can be opened with. Null when Airflow cannot choose. */
   models: {} as Record<string, string[] | null>,
@@ -63,9 +66,11 @@ export async function act<T>(work: Promise<T>): Promise<T | undefined> {
   try { return await work } catch (e) { toast((e as Error).message, true); return undefined }
 }
 export const publish = (space: string, body: Body): Promise<string | undefined> => act(call<string>('publish', space, body))
-export const show = (patch: Partial<Pick<typeof store, 'connect' | 'add' | 'settings' | 'tour' | 'fresh' | 'jump' | 'update' | 'viewer' | 'diff' | 'waker' | 'building'>>): void => { Object.assign(store, patch); changed() }
+export const show = (patch: Partial<Pick<typeof store, 'connect' | 'agent' | 'add' | 'settings' | 'tour' | 'fresh' | 'jump' | 'update' | 'viewer' | 'diff' | 'waker' | 'building'>>): void => { Object.assign(store, patch); changed() }
 /** Small choices about how the window looks. They stay on this computer. */
 export const pref = (key: string, fallback: boolean): boolean => { const v = localStorage.getItem(key); return v === null ? fallback : v === '1' }
+export const prefText = <T extends string>(key: string, fallback: T): T => (localStorage.getItem(key) as T | null) ?? fallback
+export function setPrefText(key: string, value: string): void { localStorage.setItem(key, value); changed() }
 export function setPref(key: string, on: boolean): void { localStorage.setItem(key, on ? '1' : '0'); changed() }
 /** Looks for agents on this computer. The last answer stays on screen in the meantime. */
 export const scan = (): Promise<void> => call<Found[]>('detect').then((f) => { store.found = f }, () => { store.found ??= [] }).then(changed)
@@ -89,6 +94,15 @@ export const prefill = (channel: string, text: string): void => { setDraft(chann
 export const findModels = (id: string): void => { if (id in store.models) return; store.models[id] = null; void call<string[] | null>('models', id).then((m) => { store.models[id] = m; changed() }, () => {}) }
 const learn = (me: Me): void => { store.me = me; setLanguage(me.language, me.languages) }
 
+/** The channel that is on screen right now. */
+const looking = (space: string, channel: string): boolean => { const v = store.view, open = v.at === 'space' ? (v.tab === 'chat' ? v : null) : v.at === 'inbox' ? v.open : null, s = store.spaces.get(space); return !!open && open.space === space && !!s && roomOf(s, open.channel) === channel }
+/** While the app is in front, what matters elsewhere shows up as a card. When it is not, the computer says it. */
+function card(s: SpaceState, e: SpaceEvent): void {
+  const how = prefText<'all' | 'me' | 'off'>('cards', 'me'), m = s.index.get(e.id), me = store.me?.id
+  if (how === 'off' || !m || !me || !document.hasFocus() || Date.now() - e.ts > 60_000 || isMine(m.author) || s.channels[m.channel]?.agents || looking(s.id, m.channel)) return
+  const about = m.poll ? needsMe(s, m) : s.kind === 'dm' || m.mentions.includes(me) || (m.replyTo !== null && s.index.get(m.replyTo)?.author === me) || s.harnesses[m.author]?.owner === me
+  if (how === 'all' || about) store.cards = [...store.cards, { space: s.id, message: m.id }].slice(-3)
+}
 function load(d: SpaceDump): void {
   const s = emptySpace(d.id)
   for (const e of d.events) apply(s, e)
@@ -108,7 +122,7 @@ export async function start(): Promise<void> {
       // Applying twice is harmless: the reducer ignores ids it has already seen.
       const b = p.event.body
       if (s && b.type === 'task.update' && b.patch.column === 'done' && s.tasks[b.task]?.column !== 'done' && Date.now() - p.event.ts < 15_000) celebrate()
-      if (s) { if (!s.seen.has(p.event.id)) store.logs.get(p.space)?.push(p.event); apply(s, p.event); if (p.event.body.type === 'message.send') store.typing[p.event.body.channel] = (store.typing[p.event.body.channel] ?? []).filter((x) => x.user !== p.event.author) }
+      if (s) { if (!s.seen.has(p.event.id)) store.logs.get(p.space)?.push(p.event); if (!apply(s, p.event)) card(s, p.event); if (p.event.body.type === 'message.send') store.typing[p.event.body.channel] = (store.typing[p.event.body.channel] ?? []).filter((x) => x.user !== p.event.author) }
     } else if (p.t === 'live') {
       if (p.live.type === 'harness') store.live[p.live.harness] = { ...p.live, at: Date.now() }
       else store.typing[p.live.channel] = [...(store.typing[p.live.channel] ?? []).filter((x) => x.user !== p.author), { user: p.author, at: Date.now() }]

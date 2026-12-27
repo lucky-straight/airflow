@@ -6,7 +6,8 @@ import { Download, FolderOpen } from 'lucide-react'
 import type { FileRef } from '../../../shared/events.ts'
 import { t } from '../../../shared/i18n.ts'
 import { act, bytes, call, show, store } from '../store.ts'
-import { Button, Choice, CodeBox, Dialog } from './ui.tsx'
+import { Code } from './code.tsx'
+import { Button, Choice, Dialog } from './ui.tsx'
 
 export type Sort = 'image' | 'page' | 'doc' | 'table' | 'code' | 'other'
 const extOf = (name: string): string => name.match(/\.([A-Za-z0-9]{1,8})$/)?.[1].toLowerCase() ?? ''
@@ -76,7 +77,7 @@ export function Viewer({ v, onClose }: { v: Viewing; onClose: () => void }): Rea
   return (
     <Dialog title={v.name} size="view" onClose={onClose} foot={foot}>
       {problem ? <p className="alert">{t(problem)}</p> : picture ? <Picture f={ref} /> : text === null ? <span className="loading center" />
-        : source || !both ? <CodeBox text={text} open>{text.slice(0, 400_000)}</CodeBox>
+        : source || !both ? <Code text={text} path={v.name} />
           : sort === 'page' ? <Page html={text} />
             : sort === 'doc' ? <Doc text={text} />
               : <div className="table-wrap"><table>{cells(text, extOf(v.name) === 'tsv' ? '\t' : text.split('\n')[0].includes(';') && !text.split('\n')[0].includes(',') ? ';' : ',').map((r, i) => <tr key={i}>{r.map((c, k) => (i ? <td key={k}>{c}</td> : <th key={k}>{c}</th>))}</tr>)}</table></div>}

@@ -24,7 +24,7 @@ export interface SpaceState {
   rotations: Record<number, string[]>
   members: Record<string, Member>; channels: Record<string, Channel>; harnesses: Record<string, Harness>
   messages: Message[]; index: Map<string, Message>; tasks: Record<string, Task>; milestones: Record<string, Milestone>
-  repos: string[]; /** Newest last. */ pins: string[]; seen: Set<string>
+  repos: string[]; /** Taken off the list on purpose, even if an agent works there. */ hidden: string[]; /** Newest last. */ pins: string[]; seen: Set<string>
 }
 
 const RANK: Record<Role, number> = { guest: 0, member: 1, moderator: 2, admin: 3, owner: 4 }
@@ -43,7 +43,7 @@ export const OWNER_APPROVES: DecisionRule = { mode: 'first', quorum: 1, voters: 
 export function emptySpace(id: string): SpaceState {
   return {
     id, kind: 'team', name: '', avatar: null, owner: '', peers: [], settings: DEFAULT_SETTINGS, seq: 0, epoch: 1, rotations: {},
-    members: {}, channels: {}, harnesses: {}, messages: [], index: new Map(), tasks: {}, milestones: {}, repos: [], pins: [], seen: new Set()
+    members: {}, channels: {}, harnesses: {}, messages: [], index: new Map(), tasks: {}, milestones: {}, repos: [], hidden: [], pins: [], seen: new Set()
   }
 }
 
@@ -277,10 +277,12 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
   'repo.add': (s, e, b) => {
     if (!can(s, e.author, 'linkRepos')) return DENIED
     if (!s.repos.includes(b.repo)) s.repos = [...s.repos, b.repo]
+    s.hidden = s.hidden.filter((r) => r !== b.repo)
   },
   'repo.remove': (s, e, b) => {
     if (!can(s, e.author, 'linkRepos')) return DENIED
     s.repos = s.repos.filter((r) => r !== b.repo)
+    if (!s.hidden.includes(b.repo)) s.hidden = [...s.hidden, b.repo]
   }
 }
 

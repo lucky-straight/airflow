@@ -9,7 +9,7 @@ import { Puff } from './art.tsx'
 import { wake } from './harness.tsx'
 import { Button, CopyLine, Dialog, Logo } from './ui.tsx'
 
-const FAR: Record<WakeStep, number> = { line: 8, window: 40, boot: 56, hello: 80, in: 100, closed: 56, quiet: 80 }
+const FAR: Record<WakeStep, number> = { line: 8, window: 40, trust: 44, boot: 56, hello: 80, in: 100, closed: 56, quiet: 80 }
 /** Said while nothing new happens. They are jokes, and they look like it. */
 const QUIPS = ['Five more minutes, it says', 'Looking for its slippers', 'Coffee is on', 'Stretching a bit', 'It hit snooze once. Classic', 'Combing its pixels']
 
@@ -24,7 +24,8 @@ export function Waking({ id }: { id: string }): ReactNode {
   const label = kindLabel(h.kind) === 'Harness' ? h.name : kindLabel(h.kind), name = h.name
   const say: Record<WakeStep, string> = {
     line: t('The line between us went dead while Airflow was closed. Pulling a new one'), window: t('Opening its window behind this one'), boot: t('{name} is getting out of bed', { name }),
-    hello: t('Knock knock. It found our door'), in: t('{name} is in, and it\'s all ears', { name }), closed: t('It opened and closed again'), quiet: t('Two minutes, and still not a word')
+    hello: t('Knock knock. It found our door'), in: t('{name} is in, and it\'s all ears', { name }), closed: t('It opened and closed again'), quiet: t('Still not a word. Its window may be waiting for you'),
+    trust: t('First time in this folder: its window asks if you trust it. Say yes and it comes in')
   }
   const began = w.steps[0]?.at ?? Date.now(), since = last ? Math.floor((Date.now() - last.at) / 1000) : 0
   const bad = step === 'closed' || step === 'quiet'

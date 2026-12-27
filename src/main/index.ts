@@ -15,7 +15,7 @@ import { Monitor } from './monitor.ts'
 import { mimeOf } from './tools.ts'
 import { DEFAULT_RELAY, Vault } from './vault.ts'
 import { gifs } from './giphy.ts'
-import { connect, detect, disconnect, models, refresh, seated, starter, which, type Machine } from './connect.ts'
+import { connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, which, type Machine } from './connect.ts'
 import { download, look, type Release } from './update.ts'
 import { wakeUp } from './wake.ts'
 import { bodySchema, fileSchema, harnessConfigSchema, spacePlanSchema } from '../shared/events.ts'
@@ -77,6 +77,9 @@ async function startEngine(): Promise<void> {
   speak()
   if (e.data.version !== app.getVersion()) {
     for (const h of e.data.harnesses) try { refresh(machine(), h, base()) } catch { /* its file has a typo: it keeps the checks it has */ }
+    // Two in one repository used to take the seat from each other.
+    const claudes = e.data.harnesses.filter((h) => h.kind === 'claude-code' && h.auto && h.dir)
+    for (const h of claudes) if (claudes.some((x) => x !== h && projectOf(x.dir!) === projectOf(h.dir!))) void wire(h.id).catch(() => {})
     e.data.version = app.getVersion(); vault.save()
   }
   e.start()
@@ -110,17 +113,17 @@ const text = z.string()
 /** Scripts that take pictures run hidden: they must not open terminals or installers on somebody's screen. */
 const openFile = (file: string): Promise<string> => (process.env.AIRFLOW_HIDDEN ? Promise.resolve('') : shell.openPath(file))
 /** Opens a terminal behind the window: whoever is writing here keeps writing here. */
-async function openBehind(file: string): Promise<void> {
+async function openBehind(file: string, front = false): Promise<void> {
   if (process.env.AIRFLOW_HIDDEN) return
-  if (process.platform === 'darwin') await promisify(execFile)('/usr/bin/open', ['-g', file])
-  else if (process.platform === 'win32') await promisify(execFile)('cmd.exe', ['/d', '/c', 'start', '/min', '', file], { windowsHide: true })
+  if (process.platform === 'darwin') await promisify(execFile)('/usr/bin/open', front ? [file] : ['-g', file])
+  else if (process.platform === 'win32') await promisify(execFile)('cmd.exe', ['/d', '/c', 'start', ...(front ? [] : ['/min']), '', file], { windowsHide: true })
   else throw new Error('open it yourself and send it the hello message')
 }
 const base = (): string => `http://127.0.0.1:${E().data.port}`
 const machine = (): Machine => ({ home: process.env.AIRFLOW_HOME ?? homedir(), platform: process.platform, env: process.env, data: app.getPath('userData') })
 async function wire(id: string): Promise<string[]> {
   const h = E().harness(id)
-  const done = await connect(machine(), h, base(), !!h.strict)
+  const done = await connect(machine(), h, base(), !!h.strict, E().data.harnesses)
   h.auto = true; vault.save(); pushMe()
   return done
 }
@@ -135,7 +138,7 @@ function rouse(id: string, again = false): boolean {
   waking.get(id)?.abort()
   const stop = new AbortController(); waking.set(id, stop)
   const tell = (step: WakeStep): void => { if (!stop.signal.aborted) send({ t: 'wake', id, step }) }
-  void wakeUp(h, { machine: machine(), base: base(), watch: { seen: (x) => monitor.seen(x), state: (x) => monitor.snapshot(x).state }, script: s, open: openBehind, tell, signal: stop.signal })
+  void wakeUp(h, { machine: machine(), base: base(), watch: { seen: (x) => monitor.seen(x), state: (x) => monitor.snapshot(x).state }, script: s, open: (file) => openBehind(file, s.asks), tell, signal: stop.signal })
     .catch(() => tell('closed')).finally(() => { if (waking.get(id) === stop) waking.delete(id) })
   return s.pasted
 }
@@ -194,14 +197,26 @@ const api: Record<string, (...a: any[]) => unknown> = {
   startLine: (id) => starter(machine(), E().harness(text.parse(id)))?.line ?? null,
   models: (id) => models(machine(), E().harness(text.parse(id))),
   // A model is chosen when an agent opens. One that is already open keeps its own until it is opened again.
-  setModel: (id, model: string | null) => { E().harness(text.parse(id)).model = z.string().regex(/^[\w.@:/-]{1,120}$/).nullable().parse(model); vault.save(); pushMe() },
+  setModel: (id, model: string | null) => { E().harness(text.parse(id)).model = z.string().regex(MODEL_NAME, 'that does not look like the name of a model').nullable().parse(model); vault.save(); pushMe() },
   reopen: (id) => { rouse(text.parse(id), true) },
   halt: (id) => { monitor.halt(E().harness(text.parse(id)).id) },
+  // Same agent, same name, same rules: only the place where it works changes.
+  moveHarness: async (id, dir) => {
+    const h = E().harness(text.parse(id)), to = text.parse(dir), from = h.dir, all = E().data.harnesses
+    if (!existsSync(to)) throw new Error('that folder is not there any more')
+    if (to === from) return
+    const there = seated(machine(), h.kind, to, all.filter((x) => x !== h))
+    if (there) throw new Error(t('{name} already works in that folder. Pick another one', { name: there.name }))
+    if (h.auto) await disconnect(machine(), h, all)
+    h.dir = to
+    try { if (h.auto) await wire(h.id) } catch (e) { h.dir = from; if (h.auto) await wire(h.id).catch(() => {}); throw e }
+    h.repo = null; monitor.moved(h.id); vault.save(); pushMe()
+  },
   attach: (space, id, config) => E().attach(text.parse(space), text.parse(id), harnessConfigSchema.parse(config)),
   deleteHarness: async (id) => {
     const h = E().harness(text.parse(id))
     // Its token stops working in any case, even when its settings file cannot be cleaned.
-    const left = h.auto ? await disconnect(machine(), h).then(() => null, (e: Error) => e.message) : null
+    const left = h.auto ? await disconnect(machine(), h, E().data.harnesses).then(() => null, (e: Error) => e.message) : null
     await E().deleteHarness(h.id)
     waking.get(h.id)?.abort()
     if (left) throw new Error(t('unplugged, but its settings still mention Airflow: {files}', { files: left }))
@@ -211,11 +226,11 @@ const api: Record<string, (...a: any[]) => unknown> = {
   page: (html) => { const id = newKey().replace(/[^A-Za-z0-9]/g, '').toLowerCase(); if (pages.size > 20) pages.delete(pages.keys().next().value!); pages.set(id, z.string().max(26_214_400).parse(html)); return `airflow-page://${id}/` },
   diff: (id, path) => monitor.diff(text.parse(id), text.parse(path)),
   // Shows a changed file, or the project folder, in Finder or Explorer. It never opens the file itself.
-  reveal: (id, path: string | null) => {
+  reveal: async (id, path: string | null) => {
     const h = E().harness(text.parse(id))
     if (!h.dir) throw new Error('it has no project folder')
     if (path !== null && !monitor.snapshot(h.id).files.some((f) => f.path === path)) throw new Error('this file has no changes')
-    shell.showItemInFolder(path === null ? h.dir : join(h.dir, path))
+    shell.showItemInFolder(path === null ? h.dir : await monitor.place(h.id, path))
   },
 
   repo: (repo, force) => github.load(text.parse(repo), force === true),

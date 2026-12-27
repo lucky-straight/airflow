@@ -17,6 +17,7 @@ interface Room { key: number; name: string; topic: string }
 interface Template { key: string; title: string; text: string; tint: string; icon: string; scene: SceneName; rooms: [string, string][]; rules: Rules }
 /** Starting points. Agents read the topics too, so a good one saves a lot of explaining. */
 const templates = (): Template[] => [
+  { key: 'blank', title: t('Blank page'), text: t('One room and a lot of freedom'), tint: '#c8e9ea', icon: '☁️', scene: 'sky', rules: { freedom: 'chill', polls: 'first', invite: 'admin' }, rooms: [[t('general'), '']] },
   { key: 'product', title: t('Ship a product'), text: t('An app or a site, from the first idea to the release'), tint: '#cfe3fb', icon: '🚀', scene: 'board', rules: { freedom: 'chill', polls: 'majority', invite: 'admin' },
     rooms: [[t('general'), t('Everything that has no better place')], [t('ideas'), t('What to build next, and why')], [t('frontend'), t('Screens, styles, everything people see')], [t('backend'), t('API, database, servers')], [t('releases'), t('What goes out, when, and what broke')]] },
   { key: 'solo', title: t('Me and my agents'), text: t('No meetings. Just you, your crew and a lot of tabs'), tint: '#fde3b4', icon: '🎧', scene: 'plug', rules: { freedom: 'chill', polls: 'first', invite: 'admin' },
@@ -26,8 +27,7 @@ const templates = (): Template[] => [
   { key: 'open-source', title: t('Open source'), text: t('Issues, reviews and releases, decided together'), tint: '#d5ecd3', icon: '🌱', scene: 'repo', rules: { freedom: 'careful', polls: 'majority', invite: 'member' },
     rooms: [[t('general'), t('Say hi, ask anything')], [t('issues'), t('Bugs and requests worth a look')], [t('reviews'), t('Pull requests that need eyes')], [t('releases'), t('Versions, notes, what is next')]] },
   { key: 'study', title: t('Study and research'), text: t('Agents read and explain, and they never touch a thing'), tint: '#e5d8f8', icon: '📚', scene: 'search', rules: { freedom: 'locked', polls: 'first', invite: 'member' },
-    rooms: [[t('general'), t('The common room')], [t('questions'), t('There are no silly ones')], [t('sources'), t('Links, papers and what they say')]] },
-  { key: 'blank', title: t('Blank page'), text: t('One room and a lot of freedom'), tint: '#c8e9ea', icon: '☁️', scene: 'sky', rules: { freedom: 'chill', polls: 'first', invite: 'admin' }, rooms: [[t('general'), '']] }
+    rooms: [[t('general'), t('The common room')], [t('questions'), t('There are no silly ones')], [t('sources'), t('Links, papers and what they say')]] }
 ]
 const ICONS = ['🚀', '🎧', '🎨', '🌱', '📚', '☁️', '🦆', '🍕', '🛠️', '🧪', '🎮', '🏠', '💎', '🔥']
 const TINTS = ['#cfe3fb', '#fde3b4', '#fbd3dd', '#d5ecd3', '#e5d8f8', '#c8e9ea']

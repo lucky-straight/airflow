@@ -1,6 +1,6 @@
 // The box where people write: files with a preview, mentions, shortcuts, polls and GIFs.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUp, AtSign, Bookmark, Clapperboard, CornerUpLeft, Paperclip, Plus, RotateCw, Vote, X } from 'lucide-react'
+import { ArrowUp, AtSign, Bookmark, ChartBarBig, Clapperboard, CornerUpLeft, Paperclip, Plus, RotateCw, X } from 'lucide-react'
 import type { FileRef } from '../../../shared/events.ts'
 import type { Gif } from '../../../main/giphy.ts'
 import { can, inChannel, mayInstruct, type Message, type SpaceState } from '../../../shared/reducer.ts'
@@ -128,7 +128,7 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
         {agentsOf(s).length > 0 && <button className="icon" title={t('Call an agent')} aria-label={t('Call an agent')} onClick={() => { const v = text && !/\s$/.test(text) ? `${text} @` : `${text}@`; write(v); setMenu({ kind: '@', query: '', at: v.length, pick: 0 }); caret(v.length) }}><AtSign size={17} /></button>}
         <button className="icon" title={t('Shortcuts')} aria-label={t('Shortcuts')} onClick={() => { if (text) { setOpen('shortcut'); return } write('/'); setMenu({ kind: '/', query: '', at: 1, pick: 0 }); caret(1) }}><Bookmark size={17} /></button>
         <button className="icon" title={t('Send a GIF')} aria-label={t('Send a GIF')} aria-expanded={open === 'gif'} onClick={() => setOpen(open === 'gif' ? '' : 'gif')}><Clapperboard size={17} /></button>
-        {can(s, me!.id, 'createPolls') && <button className="icon" title={t('Start a poll')} aria-label={t('Start a poll')} onClick={() => setOpen('poll')}><Vote size={17} /></button>}
+        {can(s, me!.id, 'createPolls') && <button className="icon" title={t('Start a poll')} aria-label={t('Start a poll')} onClick={() => setOpen('poll')}><ChartBarBig size={18} /></button>}
         <span className="grow" />{sending && <span className="loading" />}
         <button className="send" aria-label={t('Send')} disabled={!ready} onClick={() => void send()}><ArrowUp size={17} strokeWidth={2.500} /></button>
       </div>
@@ -170,7 +170,7 @@ function GifPicker({ onClose, onPick }: { onClose: () => void; onPick: (g: Gif) 
     <div className="gifs" ref={el} role="dialog" aria-label={t('Send a GIF')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       {!me!.giphy ? <Empty small art={<Scene name="party" width={170} />} title={t('GIFs need a key')}><p>{t('Giphy gives you one for free. Add it once and you\'re set.')}</p><button className="button primary" onClick={() => { onClose(); show({ settings: 'gifs' }) }}>{t('Add the key')}</button></Empty>
         : <><label className="searchbox"><input autoFocus placeholder={t('Search GIFs')} aria-label={t('Search GIFs')} value={q} onChange={(e) => setQ(e.target.value)} /></label>
-          {problem ? <p className="alert">{t(problem)}</p> : !list ? <span className="loading center" /> : list.length ? <div className="gif-wall">{list.map((g) => <button key={g.id} title={g.title} aria-label={g.title || t('GIF')} onClick={() => onPick(g)}><img src={g.preview} alt="" loading="lazy" style={{ aspectRatio: `${g.width} / ${g.height}` }} /></button>)}</div> : <p className="muted center">{t('Nothing. Try another word.')}</p>}
+          {problem ? <p className="alert">{t(problem)}</p> : !list ? <span className="loading center" /> : list.length ? <div className="gif-wall"><div>{list.map((g) => <button key={g.id} title={g.title} aria-label={g.title || t('GIF')} onClick={() => onPick(g)}><img src={g.preview} alt="" loading="lazy" style={{ aspectRatio: `${g.width} / ${g.height}` }} /></button>)}</div></div> : <p className="muted center">{t('Nothing. Try another word.')}</p>}
           <small>Powered by GIPHY</small></>}
     </div>
   )

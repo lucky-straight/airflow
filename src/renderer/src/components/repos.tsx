@@ -8,7 +8,7 @@ import { t } from '../../../shared/i18n.ts'
 import { act, agentsOf, ago, call, folderName, isMine, liveOf, moodOf, nameIn, show, store, toast, useStore } from '../store.ts'
 import { say } from './activity.tsx'
 import { countOf, Oops, PARTS, RepoView, whyNot } from './repo-view.tsx'
-import { Button, Dialog, Dot, Empty, GitHubMark, Logo } from './ui.tsx'
+import { Button, Dialog, Dot, Empty, GitHubMark, Logo, Sure } from './ui.tsx'
 import { Scene } from './art.tsx'
 
 /** The repo of an agent, or the name of its folder when the code is not on GitHub. Folders are only known for your own agents. */
@@ -27,7 +27,7 @@ export function Repos({ s }: { s: SpaceState }): ReactNode {
   const { me } = useStore()
   const crew = agentsOf(s).filter((h) => { const p = placeOf(h); return p.repo || p.folder })
   // Those that agents work on come first, then those that people linked.
-  const list = [...new Set([...crew.flatMap((h) => placeOf(h).repo ?? []), ...s.repos])]
+  const list = [...new Set([...crew.flatMap((h) => placeOf(h).repo ?? []), ...s.repos])].filter((x) => !s.hidden.includes(x))
   const [repo, setRepo] = useState(''), [part, setPart] = useState<Section>('code'), [adding, setAdding] = useState(false), [picking, setPicking] = useState(false)
   const [data, setData] = useState<Record<string, GhRepo>>({}), [errors, setErrors] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false)
   const allowed = can(s, me!.id, 'linkRepos'), current = list.includes(repo) ? repo : list[0] ?? ''
@@ -38,7 +38,7 @@ export function Repos({ s }: { s: SpaceState }): ReactNode {
   }, [current])
   useEffect(() => { load(); const i = setInterval(load, 60_000); return () => clearInterval(i) }, [load, me!.github])
   const error = errors[current] ?? '', gone = error.startsWith('Repository not found'), r = gone ? undefined : data[current]
-  const here = crew.filter((h) => placeOf(h).repo === current), local = crew.filter((h) => !placeOf(h).repo), linked = s.repos.includes(current)
+  const here = crew.filter((h) => placeOf(h).repo === current), local = crew.filter((h) => !placeOf(h).repo)
   const drop = (): Promise<unknown> => call('publish', s.id, { type: 'repo.remove', repo: current })
   const pick = (x: string): void => { setRepo(x); setPicking(false); setPart('code') }
   const plus = allowed && <button className="button primary" onClick={() => setAdding(true)}><Plus size={15} />{t('Add one')}</button>
@@ -62,10 +62,10 @@ export function Repos({ s }: { s: SpaceState }): ReactNode {
           {local.length > 0 && <><h2>{t('Only on this computer')}</h2>{local.map((h) => <AtWork key={h.id} s={s} h={h} />)}</>}
         </div>
       </aside>
-      <div className="page"><header className="top"><h1>{gone ? name : t(PARTS[part][0])}</h1>{r?.archived && <span className="role">{t('Archived')}</span>}<span className="grow" />{r && <small>{t('updated {ago}', { ago: ago(r.fetchedAt) })}</small>}<button className="icon" aria-label={t('Refresh')} title={t('Refresh')} disabled={busy} onClick={() => load(true)}><RefreshCw size={15} className={busy ? 'spin' : ''} /></button>{r && <a className="icon" href={r.url} target="_blank" rel="noreferrer" aria-label={t('Open on GitHub')} title={t('Open on GitHub')}><ExternalLink size={15} /></a>}{allowed && linked && !gone && <Button kind="quiet small" run={drop}><Trash2 size={14} />{t('Remove')}</Button>}</header>
+      <div className="page"><header className="top"><h1>{gone ? name : t(PARTS[part][0])}</h1>{r?.archived && <span className="role">{t('Archived')}</span>}<span className="grow" />{r && <small>{t('updated {ago}', { ago: ago(r.fetchedAt) })}</small>}<button className="icon" aria-label={t('Refresh')} title={t('Refresh')} disabled={busy} onClick={() => load(true)}><RefreshCw size={15} className={busy ? 'spin' : ''} /></button>{r && <a className="icon" href={r.url} target="_blank" rel="noreferrer" aria-label={t('Open on GitHub')} title={t('Open on GitHub')}><ExternalLink size={15} /></a>}{allowed && !gone && <Sure kind="quiet small" ask={<><Trash2 size={14} />{t('Remove')}</>} yes={t('Yes, remove')} run={drop} />}</header>
         <div className="repo">{gone ? <div className="gone"><Scene name="search" width={210} /><h2>{t('This repo is nowhere to be found')}</h2><p className="who-gone" title={current}><GitHubMark size={15} /><span>{current}</span></p>
           <p>{me!.github ? t('It was deleted, renamed, or your token isn\'t allowed to see it.') : t('It was deleted or renamed, or it\'s private and GitHub isn\'t connected yet.')}{here.length > 0 && ` ${t('{names} can go on working in the folder on your computer, nothing changes there.', { names: here.map((h) => h.config.name).join(', ') })}`}</p>
-          <div className="row center">{!me!.github && <button className="button primary" onClick={() => show({ settings: 'github' })}><GitHubMark size={14} />{t('Connect GitHub')}</button>}<button className={`button ${me!.github ? 'primary' : ''}`} disabled={busy} onClick={() => load(true)}><RefreshCw size={14} className={busy ? 'spin' : ''} />{t('Check again')}</button>{allowed && linked && <Button kind="danger" run={drop}>{t('Take it off the list')}</Button>}</div></div>
+          <div className="row center">{!me!.github && <button className="button primary" onClick={() => show({ settings: 'github' })}><GitHubMark size={14} />{t('Connect GitHub')}</button>}<button className={`button ${me!.github ? 'primary' : ''}`} disabled={busy} onClick={() => load(true)}><RefreshCw size={14} className={busy ? 'spin' : ''} />{t('Check again')}</button>{allowed && <Button kind="danger" run={drop}>{t('Take it off the list')}</Button>}</div></div>
           : <>{error && <Oops error={error}>{!me!.github && <button className="button small" onClick={() => show({ settings: 'github' })}><GitHubMark size={14} />{t('Connect GitHub')}</button>}</Oops>}{r ? <RepoView key={current} r={r} part={part} refresh={() => load(true)} /> : !error && <span className="loading center" />}</>}</div></div>
       {adding && <Link s={s} known={list} onClose={() => setAdding(false)} done={pick} />}</div>
   )

@@ -112,7 +112,7 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
               {atLeast(s, me, 'member') && <button className="icon" title={pinned ? t('Unpin') : t('Pin')} aria-label={pinned ? t('Unpin') : t('Pin')} aria-pressed={pinned} onClick={() => void publish(s.id, { type: 'message.pin', target: m.id, on: !pinned })}>{pinned ? <PinOff size={15} /> : <Pin size={15} />}</button>}
               {mine && !m.poll && !gif && <button className="icon" title={t('Edit')} aria-label={t('Edit')} onClick={() => onEdit(true)}><Pencil size={15} /></button>}
               {deletable && <button className="icon" title={t('Delete')} aria-label={t('Delete')} onClick={() => void publish(s.id, { type: 'message.delete', target: m.id })}><Trash2 size={15} /></button>}
-              {picker && <div className={`picker ${picker}`}>{EMOJI.map((e) => <button key={e} aria-label={t('React with {emoji}', { emoji: e })} onClick={() => { setPicker(''); void publish(s.id, { type: 'message.react', target: m.id, emoji: e }) }}>{e}</button>)}</div>}
+              {picker && <div className={`picker ${picker}`} onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>{EMOJI.map((e) => <button key={e} aria-label={t('React with {emoji}', { emoji: e })} onClick={() => { setPicker(''); void publish(s.id, { type: 'message.react', target: m.id, emoji: e }) }}>{e}</button>)}</div>}
             </div>}</div>
         </div>
         {m.work && <Trace agent={m.author} w={m.work} />}

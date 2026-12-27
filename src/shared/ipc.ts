@@ -9,7 +9,7 @@ export interface Me {
 }
 export interface SpaceDump { id: string; events: SpaceEvent[]; error: string | null }
 /** Opening an agent: a new line for its service, the window, the agent starting, its first knock, and then it is in. `closed` and `quiet` are the ways it can go wrong. */
-export type WakeStep = 'line' | 'window' | 'boot' | 'hello' | 'in' | 'closed' | 'quiet'
+export type WakeStep = 'line' | 'window' | 'trust' | 'boot' | 'hello' | 'in' | 'closed' | 'quiet'
 export type Push =
   | { t: 'me'; me: Me } | { t: 'space'; space: SpaceDump } | { t: 'gone'; space: string } | { t: 'event'; space: string; event: SpaceEvent }
   | { t: 'live'; space: string; author: string; live: Live } | { t: 'status'; status: string } | { t: 'link'; link: string }

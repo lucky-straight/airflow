@@ -9,7 +9,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Engine } from '../src/main/engine.ts'
 import { GitHub } from '../src/main/github.ts'
 import { HarnessHost } from '../src/main/harness-host.ts'
-import { codexUsage, Monitor } from '../src/main/monitor.ts'
+import { Monitor } from '../src/main/monitor.ts'
+import { codexUsage } from '../src/main/records.ts'
 import { classifyCommand } from '../src/main/policy.ts'
 import type { LocalHarness } from '../src/main/vault.ts'
 import type { HarnessLive } from '../src/shared/events.ts'
@@ -208,6 +209,8 @@ test('files: sent from the working folder only, received on disk', async () => {
 })
 
 test('live state: working tree is measured, privacy switches are respected', async () => {
+  await hook('Write', { file_path: join(dir, 'a.txt') })
+  await hook('Write', { file_path: join(dir, 'shots', 'a.png') })
   writeFileSync(join(dir, 'a.txt'), 'one\ntwo\n')
   const seen: HarnessLive[] = []
   bob.on('live', (_s, _a, l) => { if (l.type === 'harness') seen.push(l) })

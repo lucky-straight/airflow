@@ -9,9 +9,11 @@ import { ago, bytes, clock, isMine, jumpTo, nameIn, store } from '../store.ts'
 import { Touched } from './activity.tsx'
 import { Scene } from './art.tsx'
 import { PollCard } from './chat.tsx'
-import { Avatar, Choice, Empty, ROLE } from './ui.tsx'
+import { Avatar, Choice, Empty, ROLE, Select, type Option } from './ui.tsx'
 import { Sheet, sortOf, usePicture, viewFile, type Sort } from './viewer.tsx'
 
+/** Everybody who did something, with their face. */
+const whoList = (s: SpaceState, ids: string[]): Option[] => [{ value: '', label: t('Everybody') }, ...ids.map((a) => ({ value: a, label: nameIn(s, a), icon: <Avatar s={s} id={a} size={18} /> }))]
 const where = (s: SpaceState, m: Message): string => `#${s.channels[m.channel]?.name ?? ''}`
 export function Polls({ s }: { s: SpaceState }): ReactNode {
   const [show, setShow] = useState<'all' | 'open' | 'done'>('all'), [kind, setKind] = useState<'all' | 'polls' | 'asks'>('all'), [who, setWho] = useState('')
@@ -20,7 +22,7 @@ export function Polls({ s }: { s: SpaceState }): ReactNode {
   const authors = [...new Set(all.map((m) => m.author))]
   return (
     <div className="page"><header className="top"><h1>{t('Polls')}</h1><span className="grow" />
-      {all.length > 0 && <><select aria-label={t('Who asked')} value={who} onChange={(e) => setWho(e.target.value)}><option value="">{t('Everybody')}</option>{authors.map((a) => <option key={a} value={a}>{nameIn(s, a)}</option>)}</select>
+      {all.length > 0 && <><Select label={t('Who asked')} value={who} options={whoList(s, authors)} onChange={setWho} />
         <Choice label={t('Kind')} value={kind} options={[['all', t('All')], ['polls', t('Polls')], ['asks', t('Permissions')]]} onChange={setKind} /><Choice label={t('State')} value={show} options={[['all', t('All')], ['open', t('Still open')], ['done', t('Decided')]]} onChange={setShow} /></>}</header>
       {list.length > 0 && <div className="poll-wall">{list.map((m) => <article key={m.id}><button className="from" onClick={() => jumpTo(s.id, m)}><Avatar s={s} id={m.author} size={26} /><b>{nameIn(s, m.author)}</b><small>{where(s, m)} · {ago(m.ts)}</small></button><PollCard s={s} m={m} /></article>)}</div>}
       {!list.length && <Empty art={<Scene name="vote" width={270} />} title={all.length ? t('Nothing matches') : t('No polls yet')}><p>{all.length ? t('Try other filters.') : t('When somebody asks everybody to choose, or an agent needs a yes, you find it here forever.')}</p></Empty>}</div>
@@ -45,8 +47,8 @@ export function Files({ s }: { s: SpaceState }): ReactNode {
   const list = all.filter((x) => (from === 'all' || !!x.ref === (from === 'shared')) && (!sort || sortOf(x.name) === sort) && (!who || x.author === who) && (!words || (x.change?.path ?? x.name).toLowerCase().includes(words)))
   return (
     <div className="page"><header className="top"><h1>{t('Files')}</h1>{all.length > 0 && <label className="searchbox slim"><Search size={14} /><input placeholder={t('Find a file')} aria-label={t('Find a file')} value={q} onChange={(e) => setQ(e.target.value)} /></label>}<span className="grow" />
-      {all.length > 0 && <><select aria-label={t('Who')} value={who} onChange={(e) => setWho(e.target.value)}><option value="">{t('Everybody')}</option>{[...new Set(all.map((x) => x.author))].map((a) => <option key={a} value={a}>{nameIn(s, a)}</option>)}</select>
-        <select aria-label={t('Kind')} value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="">{t('Every kind')}</option><option value="image">{t('Pictures')}</option><option value="page">{t('Web pages')}</option><option value="doc">{t('Documents')}</option><option value="table">{t('Tables')}</option><option value="code">{t('Code and text')}</option><option value="other">{t('Everything else')}</option></select>
+      {all.length > 0 && <><Select label={t('Who')} value={who} options={whoList(s, [...new Set(all.map((x) => x.author))])} onChange={setWho} />
+        <Select<'' | Sort> label={t('Kind')} value={sort} options={[{ value: '', label: t('Every kind') }, { value: 'image', label: t('Pictures') }, { value: 'page', label: t('Web pages') }, { value: 'doc', label: t('Documents') }, { value: 'table', label: t('Tables') }, { value: 'code', label: t('Code and text') }, { value: 'other', label: t('Everything else') }]} onChange={setSort} />
         <Choice label={t('Where from')} value={from} options={[['all', t('All')], ['shared', t('Sent here')], ['made', t('Made by agents')]]} onChange={setFrom} /></>}</header>
       {list.length > 0 && <div className="wall">{list.slice(0, limit).map((x) => (
         <article key={x.key}>{x.ref ? <button className={`tile is-${sortOf(x.name)}`} title={x.name} onClick={() => viewFile(x.ref!)}><span className="look-at">{sortOf(x.name) === 'image' ? <Thumb f={x.ref} /> : <Sheet name={x.name} size={58} />}</span><b>{x.name}</b><small>{bytes(x.ref.size)}</small></button>
@@ -108,7 +110,7 @@ export function Log({ s }: { s: SpaceState }): ReactNode {
   }
   return (
     <div className="page"><header className="top"><h1>{t('Log')}</h1><label className="searchbox slim"><Search size={14} /><input placeholder={t('Search the log')} aria-label={t('Search the log')} value={q} onChange={(e) => setQ(e.target.value)} /></label><span className="grow" />
-      <select aria-label={t('Who')} value={who} onChange={(e) => setWho(e.target.value)}><option value="">{t('Everybody')}</option>{[...new Set(events.map((e) => e.author))].map((a) => <option key={a} value={a}>{nameIn(s, a)}</option>)}</select><button className="button" onClick={save}><Download size={14} />{t('Save as text')}</button></header>
+      <Select label={t('Who')} value={who} options={whoList(s, [...new Set(events.map((e) => e.author))])} onChange={setWho} /><button className="button" onClick={save}><Download size={14} />{t('Save as text')}</button></header>
       <div className="chips" role="radiogroup" aria-label={t('Kind')}><button role="radio" aria-checked={!kind} onClick={() => setKind('')}>{t('Everything')}</button>{KINDS.map(([k, label, icon]) => <button key={k} role="radio" aria-checked={kind === k} onClick={() => setKind(k)}>{icon}{t(label)}</button>)}</div>
       <div className="log">{shown.map(({ e, x }, i) => {
         const day = new Date(e.ts).toDateString(), before = shown[i - 1] && new Date(shown[i - 1].e.ts).toDateString(), m = x.message ? s.index.get(x.message) : undefined

@@ -5,10 +5,10 @@ import { newLine, serviceOf, type Machine } from './connect.ts'
 import type { LocalHarness } from './vault.ts'
 
 export interface Watch { seen: (id: string) => number; state: (id: string) => string }
-export interface Wake { machine: Machine; base: string; watch: Watch; script: { file: string; mark: string }; open: (file: string) => Promise<void>; tell: (step: WakeStep) => void; signal: AbortSignal; /** Milliseconds, shorter in tests. */ pace?: { look: number; line: number; quiet: number; end: number } }
+export interface Wake { machine: Machine; base: string; watch: Watch; script: { file: string; mark: string; asks?: boolean }; open: (file: string) => Promise<void>; tell: (step: WakeStep) => void; signal: AbortSignal; /** Milliseconds, shorter in tests. */ pace?: { look: number; line: number; quiet: number; end: number } }
 
 export async function wakeUp(h: LocalHarness, w: Wake): Promise<void> {
-  const pace = w.pace ?? { look: 400, line: 100_000, quiet: 120_000, end: 900_000 }
+  const pace = w.pace ?? { look: 120, line: 100_000, quiet: 25_000, end: 900_000 }
   const until = async (ms: number, check: () => boolean): Promise<boolean> => {
     for (const end = Date.now() + ms; Date.now() < end && !w.signal.aborted; await new Promise((r) => setTimeout(r, pace.look))) if (check()) return true
     return false
@@ -21,13 +21,14 @@ export async function wakeUp(h: LocalHarness, w: Wake): Promise<void> {
     await until(pace.line, () => w.watch.seen(h.id) >= asked)
     if (w.signal.aborted) return
   }
-  w.tell('window')
+  const first: WakeStep = w.script.asks ? 'trust' : 'window'
+  w.tell(first)
   rmSync(w.script.mark, { force: true })
   // Strictly later: the contact that ended the step before can fall in this same millisecond.
   const opened = Date.now()
   await w.open(w.script.file)
   const mark = (): string => (existsSync(w.script.mark) ? readFileSync(w.script.mark, 'utf8').trim() : '')
-  let told: WakeStep = 'window'
+  let told: WakeStep = first as WakeStep
   const tell = (s: WakeStep): void => { if (s !== told) { told = s; w.tell(s) } }
   await until(pace.end, () => {
     const inside = w.watch.seen(h.id) > opened && ['listening', 'working', 'waiting'].includes(w.watch.state(h.id)), late = Date.now() - opened > pace.quiet

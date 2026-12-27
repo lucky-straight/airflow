@@ -80,6 +80,7 @@ try {
   }
   await a.getByRole('button', { name: 'Create or join a Space' }).click(); await shot(a, 'add')
   await a.getByRole('button', { name: 'Let\'s build it' }).click(); await a.getByText('Ship a product').waitFor(); await sleep(700); await shot(a, 'space')
+  await a.getByRole('radio', { name: 'Ship a product' }).click()
   const next = (): Promise<void> => a.getByRole('button', { name: 'Next', exact: true }).click()
   await next(); await a.getByLabel('What\'s it called?').fill('Tidepool'); await a.getByRole('radio', { name: '💎' }).click(); await shot(a, 'space-face')
   await next(); await shot(a, 'space-rooms')
@@ -216,6 +217,11 @@ try {
   await a.getByRole('button', { name: 'Show changes in src/auth/session.ts', exact: true }).click(); await shot(a, 'diff'); await a.keyboard.press('Escape')
   await a.getByRole('button', { name: /^Board/ }).click(); await shot(a, 'board')
   await a.locator('.item', { hasText: 'Agents' }).first().click(); await shot(a, 'agents')
+  if (full) {
+    await a.locator('.side .item', { hasText: 'claude' }).first().click(); await a.locator('dialog .profile-card').waitFor(); await shot(a, 'agent-now')
+    await a.getByRole('tab', { name: 'Rules' }).click(); await shot(a, 'agent-rules'); await a.locator('dialog .select > button').first().click(); await shot(a, 'agent-spaces'); await a.keyboard.press('Escape')
+    await a.getByRole('tab', { name: 'Folder and setup' }).click(); await a.getByRole('button', { name: 'Unplug for good' }).click(); await shot(a, 'agent-setup'); await a.keyboard.press('Escape')
+  }
   for (const n of ['Polls', 'Files', 'Log']) { await a.locator('.item', { hasText: n }).first().click(); await shot(a, n.toLowerCase()) }
   if (full) { await call(a, 'settings', { theme: 'dark' }); for (const n of ['Agents', 'Board', 'Polls', 'Files', 'Log', 'Repos']) { await a.locator('.item', { hasText: n }).first().click(); await shot(a, n.toLowerCase() + '-dark') } await a.getByRole('button', { name: 'My agents' }).first().click(); await shot(a, 'my-agents-dark'); await call(a, 'settings', { theme: 'light' }); await shot(a, 'my-agents'); await a.locator('.rail').getByLabel('Tidepool').click() }
   await a.getByTitle('Space settings').click(); await shot(a, 'space-settings')

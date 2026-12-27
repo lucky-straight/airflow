@@ -1,18 +1,16 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, Cpu, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, PanelRightClose, Plug, Plus, RotateCw, Settings2, Sun } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Brain, ChevronDown, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, PanelRightClose, Plug, Plus, RotateCw, Settings2, Sun } from 'lucide-react'
 import type { HarnessLive } from '../../../shared/events.ts'
 import { inChannel, type Harness, type SpaceState } from '../../../shared/reducer.ts'
-import { enforces, HELLO, kindLabel } from '../../../shared/harnesses.ts'
+import { HELLO, kindLabel } from '../../../shared/harnesses.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
 import { act, agentsOf, call, changed, findModels, compact, folderName, isMine, liveOf, moodOf, nameIn, setPref, show, store, spacesOf, toast, useStore } from '../store.ts'
 import { say, Stop } from './activity.tsx'
+import { openAgent } from './agent.tsx'
 import { sortOf, viewLocal } from './viewer.tsx'
 import { Crew, Scene } from './art.tsx'
-import { Button, CodeBox, Dialog, Dot, Empty, Logo, Switch, TeamMark } from './ui.tsx'
-
-const Attach = lazy(() => import('./connect.tsx').then((m) => ({ default: m.Attach })))
-const Guide = lazy(() => import('./connect.tsx').then((m) => ({ default: m.Guide })))
-const SoundCheck = lazy(() => import('./connect.tsx').then((m) => ({ default: m.SoundCheck })))
+import { Patch } from './code.tsx'
+import { Button, Dialog, Dot, Empty, Logo, Select, TeamMark } from './ui.tsx'
 
 /** Opens an agent and shows how it goes, in a window of its own or where the button was. */
 async function follow(id: string, how: 'startHarness' | 'reopen', inline = false): Promise<void> {
@@ -59,37 +57,35 @@ export function HarnessCard({ s, h, onEdit }: { s: SpaceState | null; h: { id: s
     </section>
   )
 }
-/** The lines that came and went. */
-export const Patch = ({ text, limit }: { text: string; limit?: number }): ReactNode => <CodeBox text={text} limit={limit}><span className="diff">{text.split('\n').slice(0, 3000).map((x, i) => <span key={i} className={/^(\+\+\+|---|diff|index|new file)/.test(x) ? 'info' : x[0] === '+' ? 'add' : x[0] === '-' ? 'del' : x[0] === '@' ? 'hunk' : ''}>{x + '\n'}</span>)}</span></CodeBox>
 /** The changes of one file, and the file itself when it is something to look at. */
 export function Diff({ agent, path, onClose }: { agent: string; path: string; onClose: () => void }): ReactNode {
   const [text, setText] = useState<string | null>(null)
   useEffect(() => { void act(call<string>('diff', agent, path)).then((x) => { if (x === undefined) onClose(); else setText(x) }) }, [agent, path])
   if (text === null) return null
-  return <Dialog title={path.split('/').at(-1)!} size="wide" onClose={onClose}><div className="pathline"><p className="muted cut-line" title={path}>{path}</p>{['page', 'doc', 'table'].includes(sortOf(path)) && <button className="button small" onClick={() => { onClose(); viewLocal(agent, path) }}><Eye size={14} />{t('Preview')}</button>}<Button kind="small" run={() => call('reveal', agent, path)}><FolderOpen size={14} />{t('Show in folder')}</Button></div><Patch text={text} limit={26} /></Dialog>
+  return <Dialog title={path.split('/').at(-1)!} size="wide" onClose={onClose}><div className="pathline"><p className="muted cut-line" title={path}>{path}</p>{['page', 'doc', 'table'].includes(sortOf(path)) && <button className="button small" onClick={() => { onClose(); viewLocal(agent, path) }}><Eye size={14} />{t('Preview')}</button>}<Button kind="small" run={() => call('reveal', agent, path)}><FolderOpen size={14} />{t('Show in folder')}</Button></div><Patch text={text} path={path} limit={26} /></Dialog>
 }
-const nice = (m: string): string => (/^[a-z]+$/.test(m) ? m[0].toUpperCase() + m.slice(1) : m)
+/** `provider::model` reads better with the provider on a line of its own. */
+const nice = (m: string): { label: string; hint?: string } => { const [p, n] = m.includes('::') ? m.split('::') : [undefined, m]; return { label: /^[a-z]+$/.test(n) ? n[0].toUpperCase() + n.slice(1) : n, ...(p ? { hint: p.replace(/^custom:/, '') } : {}) } }
+export const reopen = (id: string): Promise<void> => follow(id, 'reopen')
 /** The model of an agent. It is chosen when the agent opens, so an open one has to be opened again to change it. */
 export function Models({ id, mine, kind }: { id: string; mine: boolean; kind: string }): ReactNode {
   const { me, models, stale } = useStore()
   const h = me!.harnesses.find((x) => x.id === id), list = models[id], l = liveOf(id), now = l?.usage?.model, open = !!l && l.state !== 'offline'
   useEffect(() => { if (mine) findModels(id) }, [id, mine])
-  if (!mine || !h || !list) return now || (mine && open) ? <div className="model" title={mine ? t('Change it in the window of the agent') : undefined}><Cpu size={14} /><span>{now ?? t('Its own model')}</span></div> : null
+  if (!mine || !h || !list) return now || (mine && open) ? <div className="model" title={mine ? t('Change it in the window of the agent') : t('Model')}><Brain size={15} /><span>{now ?? t('Its own model')}</span></div> : null
   const choose = (m: string | null): void => void act(call('setModel', id, m)).then(() => { if (open) store.stale.add(id); changed() })
-  const reopen = (): Promise<unknown> => follow(id, 'reopen')
   return (
     <div className="model-pick">
-      <label className="model" title={t('Model')}><Cpu size={14} />{list.length ? <select aria-label={t('Model of {name}', { name: h.name })} value={h.model ?? ''} onChange={(e) => choose(e.target.value || null)}><option value="">{now && !h.model ? now : t('Its own model')}</option>{h.model && !list.includes(h.model) && <option value={h.model}>{h.model}</option>}{list.map((m) => <option key={m} value={m}>{nice(m)}</option>)}</select>
-        : <input key={h.model} defaultValue={h.model ?? ''} placeholder={now ?? t('Its own model')} aria-label={t('Model of {name}', { name: h.name })} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== h.model) choose(v) }} />}</label>
-      {stale.has(id) && open && <div className="restart"><p>{l.state === 'working' ? t('It switches when it opens again. Let it finish first.') : t('{kind} picks its model when it opens. Open it again to switch now.', { kind: kindLabel(kind) })}</p>{l.state !== 'working' && <Button kind="small" run={reopen}><RotateCw size={13} />{t('Open again')}</Button>}</div>}
+      <div className="model"><Select label={t('Model of {name}', { name: h.name })} icon={<Brain size={15} />} value={h.model ?? ''} custom={(x) => t('Use {name}', { name: x })} options={[{ value: '', label: now && !h.model ? now : t('Its own model') }, ...[...new Set([...(h.model ? [h.model] : []), ...list])].map((m) => ({ value: m, ...nice(m) }))]} onChange={(v) => choose(v || null)} /></div>
+      {stale.has(id) && open && <div className="restart"><p>{l.state === 'working' ? t('It switches when it opens again. Let it finish first.') : t('{kind} picks its model when it opens. Open it again to switch now.', { kind: kindLabel(kind) })}</p>{l.state !== 'working' && <Button kind="small" run={() => reopen(id)}><RotateCw size={13} />{t('Open again')}</Button>}</div>}
     </div>
   )
 }
-const asCard = (h: Harness): { id: string; name: string; kind: string; owner: string } => ({ id: h.id, name: h.config.name, kind: h.config.kind, owner: h.owner })
+export const asCard = (h: Harness): { id: string; name: string; kind: string; owner: string } => ({ id: h.id, name: h.config.name, kind: h.config.kind, owner: h.owner })
 
 const SKY = ['#ffd9b8', '#cfe3fb', '#d5ecd3', '#e5d8f8', '#fbd3dd', '#fde3b4', '#c8e9ea']
 /** An agent in full: who it is, how it feels, where it works and how much is left in it. */
-function Profile({ s, h, onEdit }: { s: SpaceState | null; h: { id: string; name: string; kind: string; owner: string }; onEdit?: () => void }): ReactNode {
+export function Profile({ s, h, onEdit }: { s: SpaceState | null; h: { id: string; name: string; kind: string; owner: string }; onEdit?: () => void }): ReactNode {
   const [files, setFiles] = useState(false)
   const l = liveOf(h.id), mine = isMine(h.owner), local = mine ? store.me!.harnesses.find((x) => x.id === h.id) : undefined, { state, label, hint } = moodOf(h.id)
   const sky = SKY[[...h.kind].reduce((n, c) => n + c.charCodeAt(0), 0) % SKY.length], teams = spacesOf().filter((x) => x.harnesses[h.id]?.active)
@@ -98,7 +94,7 @@ function Profile({ s, h, onEdit }: { s: SpaceState | null; h: { id: string; name
   const left = (used: number): string => `${Math.max(0, Math.round(100 - used))}%`
   const facts: [string, string][] = [...(l?.usage?.limits ?? []).slice(0, 2).map((x): [string, string] => [left(x.used), t('left of {label}', { label: x.label })]), ...(l?.usage?.context != null ? [[left(l.usage.context), t('memory left')] as [string, string]] : []), ...(l?.usage?.tokens ? [[compact(l.usage.tokens), t('tokens so far')] as [string, string]] : [])].slice(0, 3)
   return (
-    <article className={`profile-card ${state} ${onEdit ? 'opens' : ''}`} style={{ '--sky': sky } as React.CSSProperties} onClick={(e) => { if (!(e.target as Element).closest('button, a, select, input, label') && !getSelection()?.toString()) onEdit?.() }}>
+    <article className={`profile-card ${state} ${onEdit ? 'opens' : ''}`} style={{ '--sky': sky } as React.CSSProperties} onClick={(e) => { if (!(e.target as Element).closest('button, a, input, label, .list-box') && !getSelection()?.toString()) onEdit?.() }}>
       <div className="sky" aria-hidden><i /><i /><i /></div>
       <span className={`state ${state}`} title={hint}><Dot state={state} />{label}</span>
       <div className="badge"><Logo kind={h.kind} size={66} /></div>
@@ -117,60 +113,29 @@ function Profile({ s, h, onEdit }: { s: SpaceState | null; h: { id: string; name
 
 export function LivePanel({ s, channel, open }: { s: SpaceState; channel: string; open: boolean }): ReactNode {
   const list = agentsOf(s).filter((h) => inChannel(h, channel))
-  const [edit, setEdit] = useState<string | null>(null)
   return (
     <aside className={`panel ${open ? 'open' : ''}`} inert={!open} aria-label={t('Agents in this channel')}><div className="panel-in">
       <header className="top"><h2>{t('Live')}{list.length > 0 && <em>{list.length}</em>}</h2><span className="grow" /><button className="icon" title={t('Hide this')} aria-label={t('Hide the live panel')} onClick={() => setPref('live', false)}><PanelRightClose size={17} /></button></header>
       <div className="panel-body">
-        {list.map((h) => <HarnessCard key={h.id} s={s} h={asCard(h)} onEdit={isMine(h.owner) ? () => setEdit(h.id) : undefined} />)}
+        {list.map((h) => <HarnessCard key={h.id} s={s} h={asCard(h)} onEdit={() => openAgent(h.id, s.id)} />)}
         {!list.length && <Empty small art={<Scene name="plug" width={200} />} title={t('It\'s quiet in here')}><p>{t('Plug in an agent and watch it work live, right in this spot.')}</p><button className="button" onClick={() => show({ connect: { space: s.id } })}><Plug size={15} />{t('Plug in an agent')}</button></Empty>}
-      </div></div>
-      {edit && <Suspense><Attach s={s} id={edit} onClose={() => setEdit(null)} /></Suspense>}</aside>
+      </div></div></aside>
   )
 }
 export function SpaceHarnesses({ s }: { s: SpaceState }): ReactNode {
-  const [edit, setEdit] = useState<string | null>(null)
   const list = agentsOf(s)
   return (
     <div className="page"><header className="top"><h1>{t('Agents')}</h1><span className="grow" />{list.length > 0 && <button className="button primary" onClick={() => show({ connect: { space: s.id } })}><Plus size={15} />{t('Add one')}</button>}</header>
-      <div className="profiles">{list.map((h) => <Profile key={h.id} s={s} h={asCard(h)} onEdit={isMine(h.owner) ? () => setEdit(h.id) : undefined} />)}</div>
-      {!list.length && <Empty art={<Crew />} title={t('Your crew goes here')}><p>{t('Bring the agents you already use. You choose who can boss them around and what they\'re allowed to touch.')}</p><button className="button primary big" onClick={() => show({ connect: { space: s.id } })}><Plug size={16} />{t('Plug in an agent')}</button></Empty>}
-      {edit && <Suspense><Attach s={s} id={edit} onClose={() => setEdit(null)} /></Suspense>}</div>
+      <div className="profiles">{list.map((h) => <Profile key={h.id} s={s} h={asCard(h)} onEdit={() => openAgent(h.id, s.id)} />)}</div>
+      {!list.length && <Empty art={<Crew />} title={t('Your crew goes here')}><p>{t('Bring the agents you already use. You choose who can boss them around and what they\'re allowed to touch.')}</p><button className="button primary big" onClick={() => show({ connect: { space: s.id } })}><Plug size={16} />{t('Plug in an agent')}</button></Empty>}</div>
   )
 }
 export function MyHarnesses(): ReactNode {
   const { me } = useStore()
-  const [open, setOpen] = useState<string | null>(null)
-  const h = me!.harnesses.find((x) => x.id === open)
   return (
     <div className="page"><header className="top"><h1>{t('My agents')}</h1><span className="grow" />{me!.harnesses.length > 0 && <button className="button primary" onClick={() => show({ connect: { space: null } })}><Plus size={15} />{t('Add one')}</button>}</header>
       {me!.hostError && <p className="alert">{t('Your agents can\'t reach Airflow.')} {t(me!.hostError)} {t('Pick another port in Settings.')}</p>}
-      <div className="profiles">{me!.harnesses.map((x) => <Profile key={x.id} s={null} h={{ ...x, owner: me!.id }} onEdit={() => setOpen(x.id)} />)}</div>
-      {!me!.harnesses.length && <Empty art={<Crew />} title={t('No agents yet. Let\'s fix that')}><p>{t('Claude Code, Codex, OpenCode, Hermes, you name it. They keep running where they run now, Airflow just gives them a seat in the chat.')}</p><button className="button primary big" onClick={() => show({ connect: { space: null } })}><Plug size={16} />{t('Plug in my first agent')}</button></Empty>}
-      {h && <Manage key={h.id} id={h.id} onClose={() => setOpen(null)} />}</div>
+      <div className="profiles">{me!.harnesses.map((x) => <Profile key={x.id} s={null} h={{ ...x, owner: me!.id }} onEdit={() => openAgent(x.id)} />)}</div>
+      {!me!.harnesses.length && <Empty art={<Crew />} title={t('No agents yet. Let\'s fix that')}><p>{t('Claude Code, Codex, OpenCode, Hermes, you name it. They keep running where they run now, Airflow just gives them a seat in the chat.')}</p><button className="button primary big" onClick={() => show({ connect: { space: null } })}><Plug size={16} />{t('Plug in my first agent')}</button></Empty>}</div>
   )
-}
-function Manage({ id, onClose }: { id: string; onClose: () => void }): ReactNode {
-  const { me } = useStore()
-  const h = me!.harnesses.find((x) => x.id === id)!
-  const [guide, setGuide] = useState(false), [sure, setSure] = useState(false), [testing, setTesting] = useState(false)
-  const mood = moodOf(h.id), team = spacesOf().find((s) => s.harnesses[h.id]?.active)
-  return (
-    <Dialog size="steps" title={<span className="titled"><Logo kind={h.kind} size={24} />{h.name}</span>} onClose={onClose} foot={sure ? <><span className="muted">{t('It leaves every Space. Its messages stay.')}</span><span className="grow" /><button className="button" onClick={() => setSure(false)}>{t('Never mind')}</button><Button kind="danger" run={() => call('deleteHarness', h.id).then(onClose)}>{t('Yes, unplug')}</Button></> : <button className="button danger" onClick={() => setSure(true)}>{t('Unplug for good')}</button>}>
-      <Suspense>
-        <div className="launch"><Logo kind={h.kind} size={44} /><div><b>{mood.label}</b><p>{mood.hint}</p></div>{mood.state === 'offline' || mood.state === 'idle' ? <WakeButton id={h.id} kind={h.kind} main /> : team && !testing && <button className="button primary" onClick={() => setTesting(true)}>{t('Test it')}</button>}</div>
-        {testing && team && <SoundCheck s={team} id={h.id} />}
-        {h.dir && <div className="pathline"><p className="muted cut-line" title={h.dir}>{h.dir}</p><Button kind="small" run={() => call('reveal', h.id, null)}><FolderOpen size={14} />{t('Show in folder')}</Button></div>}
-        <h3>{t('Spaces it works in')}</h3>
-        <div className="people">{spacesOf().map((s) => <SpaceRow key={s.id} s={s} id={h.id} />)}</div>
-        {enforces(h.kind) && <Switch on={h.strict} onChange={(on) => void act(call('strict', h.id, on))} label={t('Pause it when Airflow is closed')} hint={t('No Airflow, no permission checks: it stops until you open the app again.')} />}
-        {!guide ? <div className="row">{h.auto && <Button run={() => call('connect', h.id)}>{t('Set it up again')}</Button>}<button className="button quiet" onClick={() => setGuide(true)}>{t('Show me the manual way')}<ChevronRight size={14} /></button></div> : <><h3>{t('By hand')}</h3><Guide id={h.id} strict={h.strict} /></>}
-      </Suspense>
-    </Dialog>
-  )
-}
-function SpaceRow({ s, id }: { s: SpaceState; id: string }): ReactNode {
-  const [edit, setEdit] = useState(false)
-  const on = s.harnesses[id]?.active
-  return <div><span>{s.name}<small>{on ? t('As @{name}', { name: s.harnesses[id].config.name }) : t('Not here yet')}</small></span><button className="button" onClick={() => setEdit(true)}>{on ? t('Rules') : t('Bring it in')}</button>{edit && <Suspense><Attach s={s} id={id} onClose={() => setEdit(false)} /></Suspense>}</div>
 }
