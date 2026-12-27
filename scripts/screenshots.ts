@@ -184,6 +184,10 @@ try {
     await a.locator('.msg.mine .file', { hasText: 'orders.csv' }).click(); await shot(a, 'viewer-csv')
     await a.getByLabel('Message', { exact: true }).fill('/'); await shot(a, 'shortcuts'); await a.getByLabel('Message', { exact: true }).fill('')
     await a.getByRole('button', { name: 'Send a GIF' }).click(); await shot(a, 'gif'); await a.keyboard.press('Escape')
+    // The wall of GIFs without asking Giphy: only the shapes matter here.
+    await apps[0].evaluate(() => { const real = globalThis.fetch; globalThis.fetch = (async (u: any, x: any) => (String(u).includes('giphy.com') ? new Response(JSON.stringify({ data: Array.from({ length: 24 }, (_, i) => { const im = { url: `https://media.giphy.com/media/x${i}/200w.gif`, width: '200', height: String(110 + (i * 53) % 150) }; return { id: 'demogif' + i, title: 'gif ' + i, images: { fixed_width: im, fixed_width_small: im, fixed_height: im, fixed_height_small: im, downsized: im, downsized_medium: im, original: im } } }) }), { headers: { 'content-type': 'application/json' } }) : real(u, x))) as typeof fetch })
+    await call(a, 'giphyKey', 'demo'); await a.getByRole('button', { name: 'Send a GIF' }).click(); await sleep(600); await shot(a, 'gif-wall'); await a.keyboard.press('Escape'); await call(a, 'giphyKey', null)
+    await say(b, `@Marta can you look at the staging numbers?`, [(await call(a, 'boot')).me.id], null, general); await sleep(500); await shot(a, 'card')
     await a.locator('.msg.bot', { hasText: 'Found it' }).locator('.trace .fold').click(); await shot(a, 'trace')
   }
   await a.locator('.touched', { hasText: 'NOTES.md' }).first().click(); await a.locator('.look h1').waitFor(); await shot(a, 'viewer'); await a.locator('.dock-tabs').getByRole('tab', { name: 'Agents' }).click()
@@ -297,7 +301,7 @@ try {
   await b.locator('.item', { hasText: 'Marta' }).first().click(); await b.getByRole('button', { name: 'Text them' }).click()
   await b.getByLabel('Message', { exact: true }).fill('Can we ship this today?'); await b.keyboard.press('Enter')
   await a.getByRole('button', { name: 'Inbox' }).click()
-  await a.locator('.conv', { hasText: 'Rico' }).click(); await shot(a, 'request')
+  await a.locator('.conv', { hasText: 'Rico', hasNotText: '#' }).click(); await shot(a, 'request')
   await a.getByRole('button', { name: 'Sure, let\'s chat' }).click()
   await a.getByLabel('Message', { exact: true }).fill('Yes, after the review.'); await a.keyboard.press('Enter')
   await a.getByText('Yes, after the review.').first().waitFor(); await shot(a, 'inbox')

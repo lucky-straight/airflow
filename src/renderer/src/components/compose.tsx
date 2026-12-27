@@ -164,12 +164,14 @@ function GifPicker({ onClose, onPick }: { onClose: () => void; onPick: (g: Gif) 
     return () => { live = false; clearTimeout(wait) }
   }, [q, me!.giphy])
   useEffect(() => {
+    const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    window.addEventListener('keydown', esc, true)
     const out = (e: MouseEvent): void => { if (!el.current!.parentElement!.contains(e.target as Node)) onClose() }
     document.addEventListener('mousedown', out)
-    return () => document.removeEventListener('mousedown', out)
+    return () => { window.removeEventListener('keydown', esc, true); document.removeEventListener('mousedown', out) }
   }, [])
   return (
-    <div className="gifs" ref={el} role="dialog" aria-label={t('Send a GIF')} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
+    <div className="gifs" ref={el} role="dialog" aria-label={t('Send a GIF')}>
       {!me!.giphy ? <Empty small art={<Scene name="party" width={170} />} title={t('GIFs need a key')}><p>{t('Giphy gives you one for free. Add it once and you\'re set.')}</p><button className="button primary" onClick={() => { onClose(); show({ settings: 'gifs' }) }}>{t('Add the key')}</button></Empty>
         : <><label className="searchbox"><input autoFocus placeholder={t('Search GIFs')} aria-label={t('Search GIFs')} value={q} onChange={(e) => setQ(e.target.value)} /></label>
           {problem ? <p className="alert">{t(problem)}</p> : !list ? <span className="loading center" /> : list.length ? <div className="gif-wall"><div>{list.map((g) => <button key={g.id} title={g.title} aria-label={g.title || t('GIF')} onClick={() => onPick(g)}><img src={g.preview} alt="" loading="lazy" style={{ aspectRatio: `${g.width} / ${g.height}` }} /></button>)}</div></div> : <p className="muted center">{t('Nothing. Try another word.')}</p>}
