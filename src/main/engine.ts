@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events'
 import * as c from './crypto.ts'
 import { RelayClient, type Ready, type RelayStatus, type SpaceInfo } from './relay-client.ts'
 import type { Envelope, Shelf } from './log.ts'
-import type { Keep, LocalHarness, Pending, VaultData } from './keep.ts'
+import type { Keep, LocalHarness, Pending, VaultData, SpaceKeys } from './keep.ts'
 import { bodySchema, id as idSchema, liveSchema, type Access, type Body, type FileRef, type HarnessConfig, type Live, type SpaceEvent, type SpacePlan } from '../shared/events.ts'
 import { activeMembers, apply, atLeast, backstages, eligibleVoters, emptySpace, has, inChannel, levelIn, reads, type SpaceState } from '../shared/reducer.ts'
 
@@ -92,7 +92,8 @@ export class Engine extends EventEmitter<Events> {
     for (const p of s.pending) this.preview(s, p)
     this.reread(s)
   }
-  private noteWaiting(s: Space): void { this.data.spaces[s.id].pending = s.pending; this.vault.save(); this.emit('waiting', s.id, s.pending.map((p) => p.id)) }
+  private kept(id: string): SpaceKeys { if (!Object.hasOwn(this.data.spaces, id)) throw new Error('no such space'); return this.data.spaces[id] }
+  private noteWaiting(s: Space): void { this.kept(s.id).pending = s.pending; this.vault.save(); this.emit('waiting', s.id, s.pending.map((p) => p.id)) }
   /** Shows something before it has a place in the log. */
   private preview(s: Space, p: Pending): string | null {
     const ev: SpaceEvent = { id: p.id, ts: p.ts, author: p.author, body: p.body, seq: s.state.seq + 1, epoch: s.ring.length }, why = apply(s.state, ev)
@@ -191,6 +192,8 @@ export class Engine extends EventEmitter<Events> {
     return s.busy
   }
   private takeKeys(info: SpaceInfo, ring?: string[]): Space | null {
+    // The relay is not trusted: a name that is not an id must never reach what is kept here.
+    if (!idSchema.safeParse(info.space).success) return null
     let s = this.spaces.get(info.space)
     const have = s?.ring ?? []
     if (have.length < info.epoch) {
@@ -235,8 +238,8 @@ export class Engine extends EventEmitter<Events> {
     s.again = true; this.reread(s); this.emit('space', s)
   }
   private async sendFiles(s: Space): Promise<void> {
-    const keys = this.data.spaces[s.id]
-    for (const blob of [...(keys?.files ?? [])]) {
+    const keys = this.kept(s.id)
+    for (const blob of [...(keys.files ?? [])]) {
       const data = await this.shelf.getFile(blob)
       if (data) await this.relay.putBlob(s.id, blob, data).catch((e: Error) => { if (e.message !== 'blob exists') throw e })
       keys.files = keys.files!.filter((x) => x !== blob); this.vault.save(); this.shelf.dropFile(blob)

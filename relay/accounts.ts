@@ -9,7 +9,7 @@ import { fail, ident, RelayError, same, sha, str, type Client, type Msg } from '
 export interface GitHubApp { id: string; secret: string; /** Only tests change these. */ web?: string; api?: string }
 interface Row { user: string; name: string | null; salt: string | null; cost: string | null; proof: string | null; box: string | null; github: string | null; login: string | null }
 /** Somebody on their way through GitHub, and then perhaps waiting for one of their devices to let them in. */
-interface Ticket { secret: string; code: string; confirm: string; at: number; github: { id: string; login: string } | null; sure: boolean; ask: string | null; answer: string | null }
+interface Ticket { id: string; secret: string; code: string; confirm: string; at: number; github: { id: string; login: string } | null; sure: boolean; ask: string | null; answer: string | null }
 
 const NAME = /^[a-z0-9][a-z0-9._-]{2,31}$/
 const TEN = 10 * 60_000
@@ -87,14 +87,14 @@ export function accounts(o: {
   async function http(req: IncomingMessage, res: ServerResponse, url: URL, ip: string): Promise<boolean> {
     const path = url.pathname
     if (path === '/github/back' && req.method === 'GET') {
-      const id = url.searchParams.get('state') ?? '', t = tickets.get(id), code = url.searchParams.get('code')
+      const t = tickets.get(url.searchParams.get('state') ?? ''), code = url.searchParams.get('code')
       if (!gh || !t || t.github || !code) return page(res, 'That did not work', '<p>Go back to Airflow and start again.</p>', 400)
       const got = (await (await fetch(`${gh.web}/login/oauth/access_token`, { method: 'POST', signal: AbortSignal.timeout(15_000), headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ client_id: gh.id, client_secret: gh.secret, code, redirect_uri: `${o.origin}/github/back` }) })).json()) as { access_token?: string }
       const who = got.access_token ? ((await (await fetch(`${gh.api}/user`, { signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${got.access_token}`, 'user-agent': 'airflow-relay' } })).json()) as { id?: number; login?: string }) : {}
       if (!who.id || !/^[A-Za-z0-9-]{1,39}$/.test(who.login ?? '')) return page(res, 'That did not work', '<p>GitHub did not confirm who you are. Go back to Airflow and start again.</p>', 400)
       t.github = { id: String(who.id), login: who.login! }
       // Somebody could send you their own sign-in link. The code shows whether it was you who started.
-      return page(res, `Hello, ${who.login}`, `<p>Is this the code you see in Airflow?</p><b>${t.code}</b><form method="post" action="/github/yes"><input type="hidden" name="state" value="${id}"><input type="hidden" name="confirm" value="${t.confirm}"><button>Yes, that is me</button></form><p style="margin-top:18px">If you did not start this from Airflow, close this page.</p>`)
+      return page(res, `Hello, ${who.login}`, `<p>Is this the code you see in Airflow?</p><b>${t.code}</b><form method="post" action="/github/yes"><input type="hidden" name="state" value="${t.id}"><input type="hidden" name="confirm" value="${t.confirm}"><button>Yes, that is me</button></form><p style="margin-top:18px">If you did not start this from Airflow, close this page.</p>`)
     }
     if (req.method !== 'POST') return false
     if (path === '/github/yes') {
@@ -126,7 +126,7 @@ export function accounts(o: {
       if (m.look === true) return json(res, { on: !!gh })
       if (!gh) return fail('signing in with GitHub is not set up on this relay')
       slow('github|' + ip, 20)
-      const id = randomBytes(24).toString('base64url'), t: Ticket = { secret: randomBytes(32).toString('base64url'), code: String(randomInt(1000, 10_000)) + '-' + String(randomInt(1000, 10_000)), confirm: randomBytes(24).toString('base64url'), at: Date.now(), github: null, sure: false, ask: null, answer: null }
+      const id = randomBytes(24).toString('base64url'), t: Ticket = { id, secret: randomBytes(32).toString('base64url'), code: String(randomInt(1000, 10_000)) + '-' + String(randomInt(1000, 10_000)), confirm: randomBytes(24).toString('base64url'), at: Date.now(), github: null, sure: false, ask: null, answer: null }
       tickets.set(id, t)
       return json(res, { id, secret: t.secret, code: t.code, url: `${gh.web}/login/oauth/authorize?${new URLSearchParams({ client_id: gh.id, redirect_uri: `${o.origin}/github/back`, state: id, scope: '' })}` })
     }
