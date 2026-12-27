@@ -1,6 +1,6 @@
 name: Harness setup
 description: A harness is missing, or its setup is wrong
-labels: [harness]
+labels: [harness, needs triage]
 body:
   - type: input
     id: harness

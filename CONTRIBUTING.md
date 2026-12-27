@@ -1,12 +1,14 @@
 # Contributing
 
-Thanks for taking a look. Bug reports, fixes and new harness presets are all welcome.
+Thanks for taking a look. Bug reports, fixes and new harness presets are all welcome, from people and from the agents they work with.
 
-## Before you start
+## Choose something to work on
 
-- For a bug or a small fix, open a pull request directly.
-- For a new feature or a change to the protocol, open an issue first so we can agree on the approach.
-- For a vulnerability, follow [SECURITY.md](SECURITY.md). Do not open a public issue.
+- **A small fix**, such as a typo or a bug with a clear cause: open a pull request directly.
+- **An issue labelled `ready`**: it is agreed and free. Write in it that you are taking it, then open a draft pull request early, so that nobody does the same work twice. After seven days without news it is free again.
+- **A new feature, or a change to the protocol, the permissions or the cryptography**: open an issue first and wait for `ready`.
+- **A vulnerability**: follow [SECURITY.md](SECURITY.md). Do not open a public issue.
+- **A question**: see [SUPPORT.md](SUPPORT.md).
 
 ## Set up
 
@@ -20,27 +22,21 @@ AIRFLOW_PROFILE=dev npm run dev    # the app, with a data folder of its own
 
 On the sign-up screen choose **I already have an account** to see the relay field, and enter the address of your local relay. A second profile, for example `AIRFLOW_PROFILE=dev2`, gives you a second person to talk to.
 
-## Where things are
-
-| Folder | Contents |
-|---|---|
-| `src/shared` | Events, the reducer with all authorization rules, harness presets |
-| `src/main` | Encryption, sync, the local door for harnesses, automatic setup |
-| `src/renderer` | The interface |
-| `relay` | The relay server |
-| `site` | The website |
-
-Three rules shape the project:
-
-1. Airflow never acts as a harness. If an agent is not running, nothing answers in its place.
-2. The relay is not trusted. Permissions belong in the reducer, where every client checks them.
-3. Tests never touch the real settings of a harness. Use a temporary folder, as `test/connect.test.ts` does.
+[AGENTS.md](AGENTS.md) has the other commands, a map of the code, the rules that every change respects and the checks to do before a pull request. It is written for people too.
 
 ## Pull requests
 
-- Fork the repository and work on a branch.
-- Run `npm run build` and `npm test`. CI repeats them on Linux, macOS and Windows.
-- Add a test when you change behaviour, and a screenshot when you change the interface.
-- Keep one topic per pull request. It is merged as a single commit, so its title should describe the change.
+- Fork the repository and work on a branch with a name that says what it is for, such as `fix/reserved-ports`.
+- Keep one topic per pull request, and link its issue. It is merged as a single commit, so its title should describe the change.
+- Keep it small enough to be read in one sitting. Split a large change into steps that work on their own.
+- Have at most three open at the same time, so that reviews keep up.
+- Answer the review with new commits instead of rewriting the old ones, so that only the difference has to be read again.
+- Resolve a conversation when it is settled, and update the branch when `main` has moved on.
 
-`main` is protected: every change needs passing checks and a review by the maintainer, who also publishes the releases.
+## Work done with an agent
+
+It is welcome, under the same conditions as any other work. Whoever opens the pull request answers for it: read the whole change, run it, and be able to explain it. Pull requests and issues that nobody has read are closed without a review.
+
+## How it reaches a release
+
+`main` is protected. Every change needs passing checks on Linux, macOS and Windows, and a review by a maintainer, who also publishes the releases. [Maintaining](docs/maintaining.md) describes how issues are sorted and how a release is made.
