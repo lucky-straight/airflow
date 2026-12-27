@@ -13,7 +13,7 @@ import type { HarnessConfig } from '../src/shared/events.ts'
 export const plain = { encrypt: (s: string) => Buffer.from(s), decrypt: (b: Buffer) => b.toString() }
 export const tmp = (): string => mkdtempSync(join(tmpdir(), 'airflow-test-'))
 /** Asks the system for a port: on Windows some fixed ones are reserved. */
-const freePort = (): Promise<number> => new Promise((resolve, reject) => {
+export const freePort = (): Promise<number> => new Promise((resolve, reject) => {
   const s = createServer().once('error', reject).listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => resolve(port)) })
 })
 export async function until<T>(fn: () => T | undefined | false | null, what: string, ms = 8000): Promise<T> {

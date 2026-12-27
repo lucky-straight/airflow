@@ -1,5 +1,5 @@
 // The database of the browser. Messages are kept as they arrived, encrypted. The keys are locked with one that the browser
-// holds and never shows, not even to this page.
+// holds and does not show, where it can: a shared worker of Safari cannot keep such a key, so there its bytes are kept.
 import type { Envelope, Shelf } from '../main/log.ts'
 import { blank, type Keep, type VaultData } from '../main/keep.ts'
 
@@ -22,9 +22,16 @@ export class Drawer implements Keep, Shelf {
 
   static async open(): Promise<Drawer> {
     const db = await open(), meta = db.transaction('meta').objectStore('meta')
-    const [had, kept] = await Promise.all([ask<CryptoKey | undefined>(meta.get('lock')), ask<{ iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer } | undefined>(meta.get('vault'))])
-    const lock = had ?? (await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']))
-    if (!had) await ask(db.transaction('meta', 'readwrite').objectStore('meta').put(lock, 'lock'))
+    const [had, kept] = await Promise.all([ask<CryptoKey | Uint8Array<ArrayBuffer> | undefined>(meta.get('lock')), ask<{ iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer } | undefined>(meta.get('vault'))])
+    const use = (raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
+    let lock: CryptoKey
+    if (had) lock = had instanceof Uint8Array ? await use(had) : had
+    else {
+      const raw = crypto.getRandomValues(new Uint8Array(32)), keep = (x: CryptoKey | Uint8Array): Promise<unknown> => ask(db.transaction('meta', 'readwrite').objectStore('meta').put(x, 'lock'))
+      lock = await use(raw); let clones = true
+      try { structuredClone(lock) } catch { clones = false }
+      await keep(clones ? lock : raw)
+    }
     const d = new Drawer(db, lock)
     if (kept) {
       d.data = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: kept.iv }, lock, kept.data))) as VaultData

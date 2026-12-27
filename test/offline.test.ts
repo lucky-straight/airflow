@@ -42,6 +42,7 @@ test('what is written without a connection is shown at once, waits, and lands on
     const dir = tmp(), a = await w.user('Ann', dir), b = await w.user('Bob'), id = await team(a, b)
     await say(a, id, 'one'); await until(() => texts(b, id).length === 1, 'one')
     b.stop()
+    const marks: number[] = []; b.on('waiting', (_, ids: string[]) => marks.push(ids.length))
     const later = await say(b, id, 'from the train'); await say(b, id, 'still on the train')
     assert.deepEqual(texts(b, id), ['one', 'from the train', 'still on the train'])
     await b.publish(id, { type: 'message.react', target: later, emoji: '🚀' })
@@ -52,6 +53,7 @@ test('what is written without a connection is shown at once, waits, and lands on
     await until(() => !b.space(id).pending.length && texts(a, id).length === 4, 'sent')
     assert.deepEqual([texts(a, id), texts(b, id)], [want, want])
     assert.deepEqual(b.space(id).state.messages.map((m) => m.seq), a.space(id).state.messages.map((m) => m.seq), 'the same places for everybody')
+    assert.equal(Math.max(...marks), 3, 'each one has its mark'); assert.equal(marks.at(-1), 0, 'and loses it')
     assert.deepEqual(a.space(id).state.index.get(later)!.reactions, { '🚀': [b.me.id] })
   } finally { await w.close() }
 })

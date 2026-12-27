@@ -119,7 +119,12 @@ export const setDraft = (channel: string, text: string): void => { if (text) dra
 /** Writes something in the box of a channel, ready to be changed and sent. */
 export const prefill = (channel: string, text: string): void => { setDraft(channel, text); window.dispatchEvent(new CustomEvent('draft', { detail: channel })) }
 export const findModels = (id: string): void => { if (id in store.models) return; store.models[id] = null; void call<string[] | null>('models', id).then((m) => { store.models[id] = m; changed() }, () => {}) }
-const learn = (me: Me): void => { store.me = me; setLanguage(me.language, me.languages) }
+let asked = 0
+const learn = (me: Me): void => {
+  store.me = me; setLanguage(me.language, me.languages)
+  // In a browser the agents are found by the computer, which may answer later than everything else.
+  if (WEB && me.harnesses.length && !store.found?.length && Date.now() - asked > 10_000) { asked = Date.now(); void scan() }
+}
 
 /** The channel that is on screen right now. */
 const looking = (space: string, channel: string): boolean => { const v = store.view, open = v.at === 'space' ? (v.tab === 'chat' ? v : null) : v.at === 'inbox' ? v.open : null, s = store.spaces.get(space); return !!open && open.space === space && !!s && roomOf(s, open.channel) === channel }

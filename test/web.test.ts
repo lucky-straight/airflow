@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import * as node from '../src/main/crypto.ts'
 import * as web from '../src/web/crypto.ts'
@@ -9,7 +12,7 @@ import { startRelay } from '../relay/server.ts'
 import { Engine } from '../src/main/engine.ts'
 import { Files } from '../src/main/log.ts'
 import { Vault } from '../src/main/vault.ts'
-import { plain, tmp, until, world } from './helpers.ts'
+import { freePort, plain, tmp, until, world } from './helpers.ts'
 
 test('the browser and the computer open what the other one closes', async () => {
   for (const n of [0, 1, 2, 3, 31, 32, 33, 1000]) { const b = new Uint8Array(n).map((_, i) => i * 7); assert.equal(web.b64(b), node.b64(b)); assert.deepEqual([...web.unb64(node.b64(b))], [...b]) }
@@ -66,9 +69,20 @@ test('through GitHub: one of your devices lets the new one in', async () => {
     const first = await through(); assert.deepEqual(await lookGitHub(http, first), { sure: true, login: 'octo', user: null, answer: null })
     await e.relay.request('account.github', { id: first.id, secret: first.secret }); await until(() => e.data.account?.github === 'octo', 'linked')
     const t = await through(), seen = await lookGitHub(http, t), mine = node.newKey(); assert.equal(seen.user, e.me.id)
+    const v3 = new Vault(tmp(), plain); v3.create({ seed: e.data.seed, name: 'Ann', avatar: null, relay: relay2 }); const other = new Engine(v3, new Files(tmp()))
     const asked = new Promise<{ ask: string; boxKey: string }>((r) => e.once('ask', r)), code = await askDevices(http, t, mine), q = await asked
-    assert.equal(shortCode(q.boxKey), code); await answerDevice(e, q.ask, q.boxKey, true)
+    // A device that was off hears the same question when it comes back, and that it was answered elsewhere.
+    const late = new Promise<{ ask: string }>((r) => other.once('ask', r)), over = new Promise<string>((r) => other.once('asked', r)); other.start(); assert.equal((await late).ask, q.ask)
+    assert.equal(shortCode(q.boxKey), code); await answerDevice(e, q.ask, q.boxKey, true); assert.equal(await over, q.ask); other.stop()
     assert.equal(takeAnswer(t, mine, (await lookGitHub(http, t)).answer!, seen.user!), e.data.seed)
     await assert.rejects(lookGitHub(http, { ...t, secret: 'x'.repeat(43) }), /over/)
   } finally { e.stop(); await again.close(); gh.close() }
+})
+test('the relay starts as a program of its own', async () => {
+  const port = await freePort(), dir = tmp(), p = spawn(process.execPath, [join(import.meta.dirname, '../relay/server.ts')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dir }, stdio: 'ignore' })
+  try {
+    let ok = false
+    for (const end = Date.now() + 15_000; !ok && Date.now() < end; await new Promise((r) => setTimeout(r, 100))) ok = await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false)
+    assert.ok(ok)
+  } finally { const over = new Promise((r) => p.once('exit', r)); p.kill(); await over; rmSync(dir, { recursive: true, force: true }) }
 })
