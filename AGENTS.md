@@ -13,6 +13,7 @@ Node 24 is required.
 | `node --test --test-timeout=30000 test/engine.test.ts` | One test file |
 | `npm test` | All the tests |
 | `npm run build` | Types and the three bundles, in `out/` |
+| `npm run build:web` | The web app, in `out/web`. `AIRFLOW_WEB_RELAY` points it to another relay |
 | `npm run relay` | A local relay on `ws://127.0.0.1:47810` |
 | `AIRFLOW_PROFILE=dev npm run dev` | The app, with a data folder of its own |
 | `npm run build && node scripts/screenshots.ts <folder>` | Plays a session with two copies of the app and saves every screen in the folder |
@@ -28,6 +29,8 @@ There is no linter. Follow the style of the file you are in.
 | `src/shared/harnesses.ts` | The harnesses we know, and the entry each one needs in its settings |
 | `src/shared/lang` | Italian, Spanish, French and German. English is in the code |
 | `src/main/engine.ts`, `crypto.ts`, `vault.ts` | Spaces and keys, cryptography, and the only file with secrets |
+| `src/main/api.ts`, `keep.ts`, `account.ts`, `remote.ts` | What the window may ask, what a device keeps, passwords and GitHub sign-in, and what your other devices may ask of this computer |
+| `src/web` | What takes the place of the computer in the web app: a shared worker with the same engine, its cryptography and its store. Nothing of Node may get in |
 | `src/main/harness-host.ts`, `tools.ts`, `policy.ts` | The local door for harnesses, what they can do, and which permission an action needs |
 | `src/main/connect.ts`, `wake.ts`, `monitor.ts` | Setting up a harness, opening it, following what it does |
 | `src/main/jobs.ts` | Joint answers of several agents, and the cards that the board keeps by itself |
@@ -35,7 +38,7 @@ There is no linter. Follow the style of the file you are in.
 | `src/main/terminal.ts`, `src/shared/commands.ts` | The terminal at the side, and what a Run button may run |
 | `src/main/github.ts`, `giphy.ts`, `update.ts` | The outside services |
 | `src/renderer` | The interface, in React |
-| `relay/server.ts` | The relay, one file with its own `package.json` |
+| `relay` | The relay, with its own `package.json`: `server.ts` for Spaces and messages, `accounts.ts` for sign-in, `push.ts` for browser notices |
 | `test` | One file per area. `helpers.ts` starts a relay and as many people as you need |
 | `site` | The website, published when it changes on `main` |
 

@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import * as node from '../src/main/crypto.ts'
+import * as web from '../src/web/crypto.ts'
+import { askDevices, answerDevice, logIn, lookGitHub, setPassword, shortCode, startGitHub, takeAnswer } from '../src/main/account.ts'
+import { startRelay } from '../relay/server.ts'
+import { Engine } from '../src/main/engine.ts'
+import { Files } from '../src/main/log.ts'
+import { Vault } from '../src/main/vault.ts'
+import { freePort, plain, tmp, until, world } from './helpers.ts'
+
+test('the browser and the computer open what the other one closes', async () => {
+  for (const n of [0, 1, 2, 3, 31, 32, 33, 1000]) { const b = new Uint8Array(n).map((_, i) => i * 7); assert.equal(web.b64(b), node.b64(b)); assert.deepEqual([...web.unb64(node.b64(b))], [...b]) }
+  const seed = node.newKey(), a = node.identity(seed), b = web.identity(seed), ctx = 'x|y'
+  assert.deepEqual([a.id, a.boxKey, a.sign('ciao è')], [b.id, b.boxKey, b.sign('ciao è')])
+  for (const [from, to] of [[node, web], [web, node]] as const) {
+    const me = from === node ? a : b, other = to === node ? a : b
+    assert.equal(other.open(from.seal(me.boxKey, 'secret', ctx), ctx), 'secret'); assert.equal(other.unlock(me.lock('mine', ctx), ctx), 'mine')
+    const key = from.newKey(), body = { type: 'member.leave' }, data = from.sealEvent(key, me, 'space', 1, { id: from.newId(), ts: 1, body })
+    assert.deepEqual(to.openEvent(key, 'space', 1, 3, data).body, body)
+    assert.throws(() => to.openEvent(key, 'space', 2, 3, data)); assert.throws(() => to.openEvent(key, 'other', 1, 3, data))
+    assert.equal(to.checkBoxKey(me.id, me.boxKey, from.signBoxKey(me)), true); assert.equal(to.verify(me.id, 'b', me.sign('a')), false)
+    assert.equal(to.inviteKeys(key).proof, from.inviteKeys(key).proof); assert.equal(to.keyHash(key), from.keyHash(key)); assert.equal(to.safetyNumber(a.id, key), from.safetyNumber(a.id, key))
+  }
+})
+test('many events at once: the good ones open, a forged one does not', async () => {
+  const key = node.newKey(), a = node.identity(node.newKey()), list = Array.from({ length: 50 }, (_, i) => ({ epoch: 1, data: node.sealEvent(key, a, 's', 1, { id: node.newId(), ts: i + 1, body: { type: 'member.leave' } }) }))
+  const forged = node.encrypt(node.unb64(key), JSON.stringify({ a: a.id, s: a.sign('else'), b: '{}' }), 'airflow/event/v1|s|1'); list.push({ epoch: 1, data: forged })
+  await web.prepare('s', list, [key])
+  assert.deepEqual(list.slice(0, 50).map((e, i) => web.openEvent(key, 's', 1, i, e.data).ts), Array.from({ length: 50 }, (_, i) => i + 1))
+  assert.throws(() => web.openEvent(key, 's', 1, 51, forged), /signature/)
+})
+test('a name and a password open the same identity elsewhere, and the relay learns neither', async () => {
+  const w = await world()
+  try {
+    const a = await w.user('Ann'), b = await w.user('Bob'), http = a.relay.httpUrl
+    await assert.rejects(setPassword(a, 'ann', 'short'), /10 characters/)
+    await setPassword(a, ' Ann ', 'correct horse battery'); await until(() => a.data.account?.name === 'ann', 'told')
+    assert.equal(await logIn(http, 'ANN', 'correct horse battery'), a.data.seed)
+    await assert.rejects(logIn(http, 'ann', 'correct horse batterx'), /wrong name or password/); await assert.rejects(logIn(http, 'nobody', 'correct horse battery'), /wrong name or password/)
+    await assert.rejects(setPassword(b, 'ann', 'another long one'), /taken/)
+    await setPassword(a, 'ann', 'a brand new password'); await assert.rejects(logIn(http, 'ann', 'correct horse battery'), /wrong/); assert.equal(await logIn(http, 'ann', 'a brand new password'), a.data.seed)
+    // Everything goes, and the name is free again.
+    const home = [...a.spaces.keys()][0]; assert.ok(home)
+    await a.relay.request('erase', {}); await setPassword(b, 'ann', 'another long one')
+  } finally { await w.close() }
+})
+test('through GitHub: one of your devices lets the new one in', async () => {
+  const gh = createServer((q, r) => { r.setHeader('content-type', 'application/json'); r.end(q.url!.startsWith('/login') ? '{"access_token":"t"}' : '{"id":42,"login":"octo"}') }).listen(0, '127.0.0.1'); await new Promise((r) => gh.once('listening', r))
+  const base = `http://127.0.0.1:${(gh.address() as AddressInfo).port}`, relay = await startRelay({ port: 0, dataDir: tmp(), origin: 'ws://x', github: { id: 'i', secret: 's', web: base, api: base } }), http = `http://127.0.0.1:${relay.port}`
+  const v = new Vault(tmp(), plain); v.create({ seed: node.newKey(), name: 'Ann', avatar: null, relay: `ws://127.0.0.1:${relay.port}` })
+  const relay2 = v.data!.relay, e = new Engine(v, new Files(tmp()))
+  // The address that is signed has to be the one of the relay.
+  Object.assign(e.relay, { url: relay2 }); await relay.close()
+  const again = await startRelay({ port: relay.port, dataDir: tmp(), origin: relay2, github: { id: 'i', secret: 's', web: base, api: base } })
+  try {
+    e.start(); await until(() => e.relay.status === 'online', 'online')
+    const through = async (): Promise<Awaited<ReturnType<typeof startGitHub>>> => {
+      const t = await startGitHub(http), page = await (await fetch(`${http}/github/back?state=${t.id}&code=c`)).text()
+      assert.ok(page.includes(t.code)); assert.equal((await lookGitHub(http, t)).sure, false, 'not before the person confirms the code')
+      const field = (n: string): string => page.match(new RegExp(`name="${n}" value="([^"]+)"`))![1]
+      await fetch(`${http}/github/yes`, { method: 'POST', body: new URLSearchParams({ state: field('state'), confirm: field('confirm') }) }); return t
+    }
+    const first = await through(); assert.deepEqual(await lookGitHub(http, first), { sure: true, login: 'octo', user: null, answer: null })
+    await e.relay.request('account.github', { id: first.id, secret: first.secret }); await until(() => e.data.account?.github === 'octo', 'linked')
+    const t = await through(), seen = await lookGitHub(http, t), mine = node.newKey(); assert.equal(seen.user, e.me.id)
+    const v3 = new Vault(tmp(), plain); v3.create({ seed: e.data.seed, name: 'Ann', avatar: null, relay: relay2 }); const other = new Engine(v3, new Files(tmp()))
+    const asked = new Promise<{ ask: string; boxKey: string }>((r) => e.once('ask', r)), code = await askDevices(http, t, mine), q = await asked
+    // A device that was off hears the same question when it comes back, and that it was answered elsewhere.
+    const late = new Promise<{ ask: string }>((r) => other.once('ask', r)), over = new Promise<string>((r) => other.once('asked', r)); other.start(); assert.equal((await late).ask, q.ask)
+    assert.equal(shortCode(q.boxKey), code); await answerDevice(e, q.ask, q.boxKey, true); assert.equal(await over, q.ask); other.stop()
+    assert.equal(takeAnswer(t, mine, (await lookGitHub(http, t)).answer!, seen.user!), e.data.seed)
+    await assert.rejects(lookGitHub(http, { ...t, secret: 'x'.repeat(43) }), /over/)
+  } finally { e.stop(); await again.close(); gh.close() }
+})
+test('the relay starts as a program of its own', async () => {
+  const port = await freePort(), dir = tmp(), p = spawn(process.execPath, [join(import.meta.dirname, '../relay/server.ts')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dir }, stdio: 'ignore' })
+  try {
+    let ok = false
+    for (const end = Date.now() + 15_000; !ok && Date.now() < end; await new Promise((r) => setTimeout(r, 100))) ok = await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false)
+    assert.ok(ok)
+  } finally { const over = new Promise((r) => p.once('exit', r)); p.kill(); await over; rmSync(dir, { recursive: true, force: true }) }
+})

@@ -4,10 +4,12 @@ import WebSocket from 'ws'
 import { signBoxKey, type Identity } from './crypto.ts'
 
 export interface SpaceInfo { space: string; epoch: number; head: number; sealed: string | null }
+/** What the relay says right after a login. Older relays send only the spaces. */
+export interface Ready { spaces: SpaceInfo[]; stored?: Record<string, string>; account?: { name: string | null; github: string | null }; vapid?: string }
 export type RelayStatus = 'connecting' | 'online' | 'offline'
 type Msg = Record<string, unknown>
 
-export class RelayClient extends EventEmitter<{ status: [RelayStatus]; ready: [SpaceInfo[]]; push: [Msg] }> {
+export class RelayClient extends EventEmitter<{ status: [RelayStatus]; ready: [Ready]; push: [Msg] }> {
   status: RelayStatus = 'offline'
   private ws: WebSocket | null = null
   private token = ''
@@ -23,6 +25,7 @@ export class RelayClient extends EventEmitter<{ status: [RelayStatus]; ready: [S
   get httpUrl(): string { return this.url.replace(/^ws/, 'http') }
 
   connect(): void {
+    if (this.retry) clearTimeout(this.retry)
     this.stopped = false
     this.set('connecting')
     const ws = (this.ws = new WebSocket(this.url + '/ws', { maxPayload: 32 * 1024 * 1024, handshakeTimeout: 10_000 }))
@@ -42,6 +45,7 @@ export class RelayClient extends EventEmitter<{ status: [RelayStatus]; ready: [S
       this.delay = Math.min(this.delay * 2, 30_000)
     })
     ws.on('message', (raw) => {
+      if (this.stopped) return
       heard()
       const m = JSON.parse(String(raw)) as Msg
       if (m.t === 'hello') {
@@ -50,13 +54,19 @@ export class RelayClient extends EventEmitter<{ status: [RelayStatus]; ready: [S
         this.token = m.token as string
         this.delay = 500
         this.set('online')
-        this.emit('ready', m.spaces as SpaceInfo[])
+        this.emit('ready', m as unknown as Ready)
       } else if (typeof m.rid === 'number') {
         const w = this.waiting.get(m.rid)
         this.waiting.delete(m.rid)
         if (typeof m.error === 'string') w?.reject(new Error(m.error)); else w?.resolve(m.ok)
       } else if (m.t) this.emit('push', m)
     })
+  }
+  /** The device woke up, or the network changed: find out now whether anybody is still there. */
+  nudge(): void {
+    if (this.stopped) return
+    if (this.status === 'online') { const ws = this.ws, late = setTimeout(() => ws?.terminate(), 5000); void this.request('beat', {}).catch(() => {}).finally(() => clearTimeout(late)) }
+    else if (this.status === 'offline') { this.delay = 500; this.connect() }
   }
   close(): void {
     this.stopped = true
@@ -72,14 +82,18 @@ export class RelayClient extends EventEmitter<{ status: [RelayStatus]; ready: [S
       this.ws!.send(JSON.stringify({ t, rid, ...body }))
     })
   }
-  async putBlob(space: string, id: string, data: Buffer): Promise<void> {
+  async putBlob(space: string, id: string, data: Uint8Array): Promise<void> {
     const r = await fetch(`${this.httpUrl}/blob/${id}?space=${space}`, { method: 'PUT', body: new Uint8Array(data), headers: { authorization: `Bearer ${this.token}` } })
     if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? `upload failed (${r.status})`)
   }
-  async getBlob(id: string): Promise<Buffer> {
+  async getBlob(id: string): Promise<Uint8Array> {
     const r = await fetch(`${this.httpUrl}/blob/${id}`, { headers: { authorization: `Bearer ${this.token}` } })
     if (!r.ok) throw new Error('file is not available')
-    return Buffer.from(await r.arrayBuffer())
+    return new Uint8Array(await r.arrayBuffer())
+  }
+  /** In the first second after opening, somebody can press a button before the connection is there. */
+  async online(ms = 10_000): Promise<void> {
+    for (const end = Date.now() + ms; this.status !== 'online'; await new Promise((r) => setTimeout(r, 40))) if (Date.now() > end) throw new Error('you are offline')
   }
   private set(s: RelayStatus): void { if (s !== this.status) { this.status = s; this.emit('status', s) } }
 }

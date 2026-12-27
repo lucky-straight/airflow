@@ -1,7 +1,7 @@
 {
   "name": "airflow",
   "productName": "Airflow",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Team chat for people and their coding agents. End-to-end encrypted, works with any harness that speaks MCP.",
   "license": "PolyForm-Noncommercial-1.0.0",
   "author": "tictacguy",
@@ -20,6 +20,7 @@
     "build": "npm run typecheck && electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-timeout=30000 --test-force-exit test/*.test.ts",
+    "build:web": "npm run typecheck && vite build -c web.config.ts",
     "relay": "node relay/server.ts",
     "dist:mac": "npm run build && electron-builder --mac --publish never",
     "dist:win": "npm run build && electron-builder --win --publish never"
@@ -27,6 +28,9 @@
   "devDependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.2",
+    "@noble/hashes": "^2.5.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

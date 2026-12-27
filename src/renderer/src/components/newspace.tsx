@@ -13,7 +13,8 @@ import { Button, Choice, CopyLine, Dialog, Face, Field, Logo, PicturePick, TeamM
 const ask = Object.fromEntries(CAPABILITIES.map((k) => [k, 'ask'])) as Policy
 const FREEDOM = { chill: DEFAULT_POLICY, careful: ask, locked: Object.fromEntries(CAPABILITIES.map((k) => [k, 'deny'])) as Policy }
 type Freedom = keyof typeof FREEDOM
-interface Rules { freedom: Freedom; polls: 'first' | 'majority'; invite: 'admin' | 'member' }
+/** `open`: a place for a crowd, with one link that never ends. */
+interface Rules { open?: boolean; freedom: Freedom; polls: 'first' | 'majority'; invite: 'admin' | 'member' }
 interface Room { key: number; name: string; topic: string }
 interface Template { key: string; title: string; text: string; tint: string; icon: string; scene: SceneName; rooms: [string, string][]; rules: Rules }
 /** Starting points. Agents read the topics too, so a good one saves a lot of explaining. */
@@ -27,10 +28,12 @@ const templates = (): Template[] => [
     rooms: [[t('general'), t('News for everybody')], [t('clients'), t('Requests and answers. Keep it nice')], [t('design'), t('Mockups, pictures, feedback')], [t('delivery'), t('What is ready to hand over')]] },
   { key: 'open-source', title: t('Open source'), text: t('Issues, reviews and releases, decided together'), tint: '#d5ecd3', icon: '🌱', scene: 'repo', rules: { freedom: 'careful', polls: 'majority', invite: 'member' },
     rooms: [[t('general'), t('Say hi, ask anything')], [t('issues'), t('Bugs and requests worth a look')], [t('reviews'), t('Pull requests that need eyes')], [t('releases'), t('Versions, notes, what is next')]] },
+  { key: 'community', title: t('Community'), text: t('An open door: one link for everybody, and it never ends'), tint: '#ffe0cf', icon: '🏕️', scene: 'party', rules: { freedom: 'locked', polls: 'majority', invite: 'admin', open: true },
+    rooms: [[t('welcome'), t('Start here. Who we are and how this place works')], [t('general'), t('Say hi, ask anything')], [t('help'), t('Stuck? Somebody has been there')], [t('ideas'), t('What you would love to see')], [t('show-and-tell'), t('What you made, however small')]] },
   { key: 'study', title: t('Study and research'), text: t('Agents read and explain, and they never touch a thing'), tint: '#e5d8f8', icon: '📚', scene: 'search', rules: { freedom: 'locked', polls: 'first', invite: 'member' },
     rooms: [[t('general'), t('The common room')], [t('questions'), t('There are no silly ones')], [t('sources'), t('Links, papers and what they say')]] }
 ]
-const ICONS = ['🚀', '🎧', '🎨', '🌱', '📚', '☁️', '🦆', '🍕', '🛠️', '🧪', '🎮', '🏠', '💎', '🔥']
+const ICONS = ['🚀', '🎧', '🎨', '🌱', '📚', '☁️', '🦆', '🍕', '🛠️', '🧪', '🎮', '🏠', '💎', '🔥', '🏕️']
 const TINTS = ['#cfe3fb', '#fde3b4', '#fbd3dd', '#d5ecd3', '#e5d8f8', '#c8e9ea']
 /** An emoji on a colour, as a picture. */
 function sticker(icon: string, tint: string): string {
@@ -56,7 +59,7 @@ function Preview({ name, avatar, tint, rooms, backstage, crew, done, quiet }: { 
 
 const STEPS = 5
 export function NewSpace({ onClose }: { onClose: () => void }): ReactNode {
-  const { me, spaces, status } = useStore()
+  const { me, spaces } = useStore()
   const list = templates(), next = useRef(100)
   const roomsOf = (x: Template): Room[] => x.rooms.map(([name, topic]) => ({ key: next.current++, name, topic }))
   const [step, setStep] = useState(0), [pick, setPick] = useState(list[0]), [name, setName] = useState('')
@@ -70,7 +73,7 @@ export function NewSpace({ onClose }: { onClose: () => void }): ReactNode {
   const named = rooms.filter((r) => r.name.trim()), building = step === STEPS
   const agents = me!.harnesses.filter((h) => crew.includes(h.id))
   // The three quick questions, and on top of them whatever was changed one by one.
-  const plain: Settings = fine ?? { ...DEFAULT_SETTINGS, perms: { ...DEFAULT_SETTINGS.perms, invite: rules.invite }, harness: { ...DEFAULT_SETTINGS.harness, policy: FREEDOM[rules.freedom] }, polls: { ...DEFAULT_SETTINGS.polls, mode: rules.polls } }
+  const plain: Settings = fine ?? { ...DEFAULT_SETTINGS, perms: { ...DEFAULT_SETTINGS.perms, invite: rules.invite }, ...(rules.open ? { open: true } : {}), harness: { ...DEFAULT_SETTINGS.harness, policy: FREEDOM[rules.freedom] }, polls: { ...DEFAULT_SETTINGS.polls, mode: rules.polls } }
   const quick = (r: Rules): void => { setRules(r); if (fine) setFine({ ...fine, ...(r.freedom !== rules.freedom ? { harness: { ...fine.harness, policy: FREEDOM[r.freedom] } } : {}), ...(r.polls !== rules.polls ? { polls: { ...fine.polls, mode: r.polls } } : {}), ...(r.invite !== rules.invite ? { perms: { ...fine.perms, invite: r.invite } } : {}) }) }
   const quiet = plain.features?.backstage === false
   const build = async (): Promise<void> => {
@@ -103,7 +106,7 @@ export function NewSpace({ onClose }: { onClose: () => void }): ReactNode {
   const go = (): void => { if (!can) return; if (step === STEPS - 1) void build(); else setStep(step + 1) }
   const foot = building
     ? <><span className="wait">{over ? '' : error ? '' : t('Hang on, a few seconds')}</span><span className="grow" />{error ? <><button className="button" onClick={() => setStep(STEPS - 1)}>{t('Back')}</button><Button kind="primary" run={build}>{t('Try again')}</Button></> : <button className="button primary" disabled={!over} onClick={enter}>{t('Take me there')}<ArrowRight size={15} /></button>}</>
-    : <>{step > 0 && <button className="button quiet" onClick={() => setStep(step - 1)}><ChevronLeft size={15} />{t('Back')}</button>}<span className="grow" />{step === STEPS - 1 && status !== 'online' && <span className="muted">{t('You\'re offline')}</span>}<button className="button primary" disabled={!can || (step === STEPS - 1 && status !== 'online')} onClick={go}>{step === STEPS - 1 ? <><Sparkles size={15} />{t('Build it')}</> : t('Next')}</button></>
+    : <>{step > 0 && <button className="button quiet" onClick={() => setStep(step - 1)}><ChevronLeft size={15} />{t('Back')}</button>}<span className="grow" /><button className="button primary" disabled={!can} onClick={go}>{step === STEPS - 1 ? <><Sparkles size={15} />{t('Build it')}</> : t('Next')}</button></>
   return (
     <Dialog size="space" title={title} onClose={onClose} nav={<Preview name={name.trim()} avatar={avatar} tint={tint} rooms={named.map((r) => r.name)} backstage={backstage || 'backstage'} crew={agents} done={over} quiet={quiet} />} foot={foot}>
       <div className="stage-in" key={step} onKeyDown={(e) => { if (e.key === 'Enter' && !building && (e.target as Element).tagName === 'INPUT') { e.preventDefault(); go() } }}>
@@ -134,7 +137,7 @@ export function NewSpace({ onClose }: { onClose: () => void }): ReactNode {
           <div className="site"><Scene name={over ? 'party' : error ? 'oops' : pick.scene} width={over ? 180 : 230} /></div>
           <div className="way" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={over ? 100 : Math.round((seen / total) * 96)} aria-label={t('Building {name}', { name: name.trim() })}><b style={{ width: `${over ? 100 : Math.max(4, (seen / total) * 96)}%` }} /></div>
           <ul className="checklist" aria-live="polite">{lines.slice(0, seen).map((x) => <li key={x} className="done"><i><Check size={13} strokeWidth={3} /></i><span>{x}</span></li>)}{error ? <li className="bad"><i><X size={13} strokeWidth={3} /></i><span>{t(error)}</span></li> : !over && <li className="busy" key="busy"><i><span className="loading" /></i><span>{seen ? t('Moving the furniture') : t('Looking for a nice spot')}</span></li>}</ul>
-          {over && <div className="after">{link ? <><p>{t('Works for a week, up to 5 people. Send it in private.')}</p><CopyLine text={link} /></> : <div className="row"><Button run={async () => setLink(await call<string>('invite', made!, 168, 5))}><UserPlus size={15} />{t('Get an invite link')}</Button>{!agents.length && <button className="button" onClick={() => { enter(); show({ connect: { space: made } }) }}><Plug size={15} />{t('Plug in an agent')}</button>}<span className="muted">{plural(named.length, '{n} room ready', '{n} rooms ready')}</span></div>}</div>}</div>}
+          {over && <div className="after">{link ? <><p>{rules.open ? t('Works for everybody, forever. Put it wherever people can find it.') : t('Works for a week, up to 5 people. Send it in private.')}</p><CopyLine text={link} /></> : <div className="row"><Button run={async () => setLink(await call<string>('invite', made!, 168, 5, !!rules.open))}><UserPlus size={15} />{t('Get an invite link')}</Button>{!agents.length && <button className="button" onClick={() => { enter(); show({ connect: { space: made } }) }}><Plug size={15} />{t('Plug in an agent')}</button>}<span className="muted">{plural(named.length, '{n} room ready', '{n} rooms ready')}</span></div>}</div>}</div>}
       </div>
     </Dialog>
   )

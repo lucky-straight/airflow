@@ -6,7 +6,7 @@ import { DEFAULT_POLICY, effectivePolicy, has, inChannel, instructors, type Spac
 import { enforces, HARNESS_KINDS, kindLabel, type SetupStep } from '../../../shared/harnesses.ts'
 import type { Found } from '../../../main/connect.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, celebrate, channelsOf, folderName, moodOf, openChannel, openRooms, publish, scan, store, spacesOf, useStore } from '../store.ts'
+import { act, agentsOf, call, celebrate, channelsOf, folderName, moodOf, openChannel, openRooms, publish, scan, store, spacesOf, useStore, WEB } from '../store.ts'
 import { Scene } from './art.tsx'
 import { WakeButton } from './harness.tsx'
 import { Waking } from './waking.tsx'
@@ -232,6 +232,13 @@ export function Connect({ s: given, kind: first, onClose }: { s: SpaceState | nu
       <Fold label={t('I want to fine-tune everything')}><Details s={s} value={c} onChange={setC} /></Fold>
     </Dialog>
   )
+  if (WEB) {
+    const away = me!.harnesses.filter((h) => !s.harnesses[h.id]?.active)
+    return <Dialog size="steps" title={title} onClose={onClose}>
+      {away.length > 0 && <><h3>{t('Already with you, not in {space} yet', { space: s.name })}</h3><div className="spotted">{away.map((h) => <button key={h.id} onClick={() => setAttach(h.id)}><Logo kind={h.kind} size={40} /><span><b>{h.name}</b><small>{t('Bring it here too')}</small></span></button>)}</div></>}
+      <Empty small={away.length > 0} art={<Scene name="plug" width={220} />} title={t('Agents live on a computer')}><p>{t('Open Airflow on the computer where your agents run, sign in with this account and plug them in there. You\'ll find them here right after, and you can talk to them from anywhere.')}</p><a className="button primary" href="https://tictacguy.github.io/airflow/" target="_blank" rel="noreferrer">{t('Get the app')}<ExternalLink size={13} /></a></Empty>
+    </Dialog>
+  }
   const shown = HARNESS_KINDS.filter((k) => k.label.toLowerCase().includes(search.trim().toLowerCase()))
   const isFound = (k: string): boolean => !!found?.some((f) => f.kind === k)
   const spotted = shown.filter((k) => isFound(k.kind)), rest = shown.filter((k) => !isFound(k.kind))

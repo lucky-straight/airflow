@@ -1,12 +1,13 @@
 // What a harness can do in Airflow. The same table serves MCP and the plain HTTP API.
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, extname, join, sep } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
+import { mimeOf } from '../shared/mime.ts'
 import { z } from 'zod'
 import type { Engine, Space } from './engine.ts'
 import type { GitHub } from './github.ts'
 import type { Monitor } from './monitor.ts'
-import type { LocalHarness } from './vault.ts'
+import type { LocalHarness } from './keep.ts'
 import { CAPABILITIES, EMOJI, type Body, type FileRef } from '../shared/events.ts'
 import { activeMembers, approved, effectivePolicy, eligibleVoters, has, inChannel, mayInstruct, progress, skillsFor, votesNeeded, type Message, type Skill, type SpaceState } from '../shared/reducer.ts'
 import { crewFor, disband, gather, keepsCards, missing, parts, patience, take, type Crew } from './jobs.ts'
@@ -23,11 +24,6 @@ const waitSeconds = (h: LocalHarness, asked?: number): number => Math.min(asked 
 
 export const focus = new Map<string, { space: string; channel: string }>()
 
-const MIME: Record<string, string> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', pdf: 'application/pdf',
-  md: 'text/markdown', txt: 'text/plain', log: 'text/plain', json: 'application/json', csv: 'text/csv', html: 'text/html', zip: 'application/zip', mp4: 'video/mp4', diff: 'text/x-diff', patch: 'text/x-diff'
-}
-export const mimeOf = (name: string): string => MIME[extname(name).slice(1).toLowerCase()] ?? 'application/octet-stream'
 
 const nameOf = (s: Space, id: string): string => s.state.harnesses[id]?.config.name ?? s.state.members[id]?.name ?? 'unknown'
 /** People cannot answer in a room of agents, so questions go to a room of people: the last one it was in, or the first. */
@@ -93,7 +89,11 @@ export function pending(engine: Engine, h: LocalHarness): { space: Space; messag
   return out
 }
 export function markDelivered(engine: Engine, h: LocalHarness): void {
-  for (const { space } of engine.homes(h.id)) h.cursors[space.id] = space.state.seq
+  for (const { space } of engine.homes(h.id)) {
+    h.cursors[space.id] = space.state.seq
+    // What was written without a connection may still move further down the log. It must not be handed over again.
+    for (const p of space.pending) handed.add(`${h.id}|${p.id}`)
+  }
   engine.vault.save()
 }
 
@@ -359,7 +359,7 @@ export const TOOLS: Tool[] = [
     const path = join(dir, basename(f.name).replace(/[^\p{L}\p{N}._ -]/gu, '_').replace(/^\.+/, '_') || 'file')
     await writeFile(path, data, { mode: 0o600 })
     const image = /^image\/(png|jpeg|gif|webp)$/.test(f.mime) && data.length < 4_000_000
-    return { data: { path, name: f.name, type: f.mime, bytes: f.size }, ...(image ? { images: [{ data: data.toString('base64'), mimeType: f.mime }] } : {}) }
+    return { data: { path, name: f.name, type: f.mime, bytes: f.size }, ...(image ? { images: [{ data: Buffer.from(data).toString('base64'), mimeType: f.mime }] } : {}) }
   }),
   tool('create_poll', 'Asks the chat to choose, for example between two designs. Returns the decision once the rules of the chat are met.', false, {
     question: z.string().min(1).max(500), options: z.array(z.string().min(1).max(80)).min(2).max(8), detail: z.string().max(8000).optional().describe('Markdown shown under the question'), channel, timeout_seconds: wait

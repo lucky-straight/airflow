@@ -3,9 +3,10 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, AtSign, Camera, Check, MousePointer2, ShieldCheck, Zap } from 'lucide-react'
 import { kindLabel } from '../../../shared/harnesses.ts'
 import { t } from '../../../shared/i18n.ts'
-import { call, scan, show, store, useStore } from '../store.ts'
+import { call, scan, show, store, useStore, WEB } from '../store.ts'
 import { Crew, Puff } from './art.tsx'
-import { Button, Dot, Face, Field, Logo, PicturePick } from './ui.tsx'
+import { GitHubTrip, Login, Terms } from './account.tsx'
+import { Button, Dot, Face, Field, GitHubMark, Logo, PicturePick } from './ui.tsx'
 
 const Say = ({ who, me, children, n }: { who?: ReactNode; me?: boolean; children: ReactNode; n: number }): ReactNode => <div className={`say ${me ? 'me' : ''}`} style={{ animationDelay: `${n * 0.55}s` }}>{who}<span>{children}</span></div>
 /** Letter by letter: a letter is either there or not, never cut in half. */
@@ -54,20 +55,45 @@ export function Tour({ onDone, last }: { onDone: () => void; last: string }): Re
   )
 }
 
+type Way = 'new' | 'in' | 'github' | 'key'
 export function Welcome(): ReactNode {
-  const [toured, setToured] = useState(false)
-  const [name, setName] = useState(''), [avatar, setAvatar] = useState<string | null>(null), [old, setOld] = useState(false), [key, setKey] = useState(''), [relay, setRelay] = useState('')
+  // In a browser most people already have an account. On a computer it is usually the first time.
+  const [toured, setToured] = useState(WEB), [way, setWay] = useState<Way>(WEB ? 'in' : 'new'), [there, setThere] = useState(false), [kept, setKept] = useState('')
+  const [name, setName] = useState(''), [avatar, setAvatar] = useState<string | null>(null), [key, setKey] = useState(''), [relay, setRelay] = useState(''), [own, setOwn] = useState(false)
+  useEffect(() => { const i = setTimeout(() => void call<boolean>('githubThere', relay || null).then(setThere, () => setThere(false)), relay ? 600 : 0); return () => clearTimeout(i) }, [relay])
   if (!toured) return <Tour onDone={() => setToured(true)} last={t('Let\'s go')} />
-  return (
+  const host = own ? <Field label={t('Relay')} hint={t('Only if you host your own. Otherwise leave it empty')}><input value={relay} placeholder={t('wss://airflow-net.it')} onChange={(e) => setRelay(e.target.value)} /></Field> : !WEB && <button type="button" className="link faint" onClick={() => setOwn(true)}>{t('I host my own relay')}</button>
+  const begin = async (cloud: boolean): Promise<void> => {
+    store.fresh = !cloud || kept ? WEB ? false : 'agent' : 'account'
+    try { await call('onboard', name, avatar, null, relay || null, cloud) } catch (e) { store.fresh = false; throw e }
+    if (kept) await call('tripKeep')
+  }
+  const other = (to: Way, text: string): ReactNode => <button type="button" className="link" onClick={() => setWay(to)}>{text}</button>
+  if (way === 'new') return (
     <div className="full signup drag"><form onSubmit={(e) => e.preventDefault()}>
       <PicturePick className="bigface" onPick={setAvatar}>{avatar ? <img className="face" src={avatar} alt="" width={104} height={104} /> : <Face id={name.trim() || 'airflow'} size={104} />}<span><Camera size={16} /></span></PicturePick>
-      <h1>{old ? t('Welcome back!') : t('Hey! Who\'s this?')}</h1><p>{old ? t('Paste your recovery key and you\'re in. You\'ll find it in Settings on your other computer.') : t('No email, no password. Your account is a key that lives on this computer.')}</p>
+      <h1>{t('Hey! Who\'s this?')}</h1><p>{kept ? t('GitHub says hi. Pick the name and the face that the others will see.') : t('The name and the face that the others will see. No email needed.')}</p>
       <input className="big" autoFocus value={name} maxLength={80} placeholder={t('Your name')} aria-label={t('Your name')} onChange={(e) => setName(e.target.value)} />
-      {old && <><Field label={t('Recovery key')}><input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></Field><Field label={t('Relay')} hint={t('Only if you host your own. Otherwise leave it empty')}><input value={relay} placeholder={t('wss://airflow-net.it')} onChange={(e) => setRelay(e.target.value)} /></Field></>}
-      <Button kind="primary big" disabled={!name.trim()} run={async () => { store.fresh = !key.trim(); try { await call('onboard', name, avatar, key || null, relay || null) } catch (e) { store.fresh = false; throw e } }}>{old ? t('Let me in') : t('That\'s me')}<ArrowRight size={16} /></Button>
-      <button type="button" className="link" onClick={() => setOld(!old)}>{old ? t('I\'m new here') : t('I already have an account')}</button>
+      <Button kind="primary big" disabled={!name.trim()} run={() => begin(true)}>{t('That\'s me')}<ArrowRight size={16} /></Button>
+      {other('in', t('I already have an account'))}
+      {!WEB && !kept && <Button kind="quiet" disabled={!name.trim()} run={() => begin(false)}>{t('Keep everything on this computer, for now')}</Button>}
+      {host}<Terms />
       <button type="button" className="link faint" onClick={() => setToured(false)}>{t('Show me the intro again')}</button>
     </form></div>
+  )
+  return (
+    <div className="full signup drag"><div>
+      <svg viewBox="0 0 112 80" width="120" aria-hidden><Puff mood="happy" /></svg>
+      <h1>{t('Welcome back!')}</h1>
+      {way === 'in' ? <><p>{t('Same username and password as on your other device.')}</p>
+        <Login>{(user, password) => <Button kind="primary big" disabled={!user || !password} run={() => call('logIn', user, password, relay || null)}>{t('Let me in')}<ArrowRight size={16} /></Button>}</Login>
+        {there && <button className="button big" onClick={() => setWay('github')}><GitHubMark size={17} />{t('Sign in with GitHub')}</button>}
+        {other('key', t('Use my recovery key'))}</>
+        : way === 'github' ? <GitHubTrip how="in" relay={relay || null} onDone={() => {}} onNew={(login) => { setKept(login); setName(login); setWay('new') }} />
+          : <><p>{t('Paste your recovery key and you\'re in. You\'ll find it in Settings on your other computer.')}</p><Field label={t('Recovery key')}><input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></Field>
+            <Button kind="primary big" disabled={!key.trim()} run={() => call('onboard', '', null, key, relay || null)}>{t('Let me in')}<ArrowRight size={16} /></Button></>}
+      {way !== 'in' && other('in', t('Use a password instead'))}{other('new', t('I\'m new here'))}{host}
+    </div></div>
   )
 }
 

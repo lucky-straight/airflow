@@ -1,20 +1,11 @@
 // The only file with secrets: identity seed, space keys, harness tokens.
 // It is encrypted with a key held by the OS (Keychain on macOS, DPAPI on Windows).
-import type { Endpoint } from './endpoints.ts'
-import type { Language } from '../shared/i18n.ts'
+import { blank, type Keep, type VaultData } from './keep.ts'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export interface Protect { encrypt: (s: string) => Buffer; decrypt: (b: Buffer) => string }
-export interface LocalHarness { id: string; seed: string; token: string; name: string; kind: string; dir: string | null; cursors: Record<string, number>; connectedAt: number | null; /** Its configuration was edited by Airflow, which will also clean it up. */ auto?: boolean; strict?: boolean; /** Model to open it with. */ model?: string | null; repo?: string | null; /** Changed files that are its own work. */ own?: string[] }
-export interface SpaceKeys { keys: string[]; read: Record<string, number> }
-export interface VaultData {
-  seed: string; name: string; avatar: string | null; relay: string; port: number; theme: 'system' | 'light' | 'dark'; notifications: boolean
-  endpoints?: Endpoint[]; githubToken: string | null; giphyKey?: string | null; language?: Language; version?: string; spaces: Record<string, SpaceKeys>; harnesses: LocalHarness[]
-}
-export const DEFAULT_RELAY = 'wss://airflow-net.it'
-
-export class Vault {
+export class Vault implements Keep {
   data: VaultData | null = null
   readonly dir: string
   private file: string
@@ -27,8 +18,8 @@ export class Vault {
     // A vault that cannot be decrypted must stop the app: starting empty would overwrite the identity.
     if (existsSync(this.file)) this.data = JSON.parse(protect.decrypt(readFileSync(this.file))) as VaultData
   }
-  create(d: Pick<VaultData, 'seed' | 'name' | 'avatar' | 'relay'>): void {
-    this.data = { port: 47800, theme: 'system', notifications: true, githubToken: null, spaces: {}, harnesses: [], ...d }
+  create(d: Pick<VaultData, 'seed' | 'name' | 'avatar' | 'relay'> & Partial<VaultData>): void {
+    this.data = blank(d)
     this.save()
   }
   save(): void {

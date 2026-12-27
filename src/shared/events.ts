@@ -35,7 +35,9 @@ export const settingsSchema = z.object({
   polls: ruleSchema,
   approvals: ruleSchema,
   // Parts of a Space that were switched off. Whatever is missing is on.
-  features: z.partialRecord(z.enum(FEATURES), z.boolean()).optional()
+  features: z.partialRecord(z.enum(FEATURES), z.boolean()).optional(),
+  // A community: anybody with the link comes in. Its key is public in practice, so it does not change when somebody leaves.
+  open: z.boolean().optional()
 })
 /** What the admins of a Space decided for one agent. Its owner can be stricter, never looser. */
 export const limitsSchema = z.object({ instruct, channels: z.array(id).max(200).nullable(), policy: policySchema })

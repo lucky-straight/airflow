@@ -1,7 +1,7 @@
 // What happens around a job without the agent having to think about it: several agents that owe one answer, and the card on the board.
 import type { Engine, Space } from './engine.ts'
 import type { Monitor } from './monitor.ts'
-import type { LocalHarness } from './vault.ts'
+import type { LocalHarness } from './keep.ts'
 import type { HarnessLive } from '../shared/events.ts'
 import { backstages, crewOf, has, inChannel, type Message, type SpaceState } from '../shared/reducer.ts'
 import { splitMentions } from '../shared/mentions.ts'

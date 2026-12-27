@@ -252,7 +252,29 @@ test('a space is made from a plan, and older ones get a room for agents', async 
     const old = await a.createSpace('Old')
     const back = Object.values(a.space(old).state.channels).find((c) => c.agents)!
     back.agents = false
-    a.relay.emit('ready', (await a.relay.request<{ spaces: never[] }>('list', {}).catch(() => ({ spaces: [...a.spaces.values()].map((x) => ({ space: x.id, epoch: 1, head: x.seq, sealed: null })) as never[] }))).spaces)
+    a.relay.emit('ready', { spaces: [...a.spaces.values()].map((x) => ({ space: x.id, epoch: 1, head: x.seq, sealed: null })) })
     await until(() => Object.values(a.space(old).state.channels).filter((c) => c.agents).length === 1, 'a room for agents')
+  } finally { await w.close() }
+})
+test('an invite opened before the connection is ready waits for it', async () => {
+  const w = await world()
+  try {
+    const a = await w.user('Ann'), id = await a.createSpace('Crew'), link = await a.createInvite(id, 1, 5), b = await w.user('Bob')
+    b.stop(); setTimeout(() => b.relay.connect(), 150)
+    assert.equal(await b.openLink(link), id); assert.ok(b.space(id).state.members[b.me.id].active)
+  } finally { await w.close() }
+})
+test('a relay cannot make the app keep a space whose name is not an id', async () => {
+  const w = await world()
+  try {
+    const dir = tmp(), a = await w.user('Ann', dir)
+    await until(() => a.spaces.size === 1, 'home'); const before = Object.keys(a.data.spaces)
+    for (const space of ['__proto__', '../../../outside', 'constructor']) {
+      const sealed = c.seal(a.me.boxKey, JSON.stringify([c.newKey()]), `airflow/ring/v1|${space}|1`)
+      a.relay.emit('push', { t: 'space', space, epoch: 1, head: 1, sealed })
+      assert.equal(a.spaces.has(space), false)
+    }
+    assert.deepEqual(Object.keys(a.data.spaces), before); assert.equal(Object.getPrototypeOf(a.data.spaces), Object.prototype)
+    a.stop(); const again = await w.user('Ann', dir); assert.equal(again.spaces.size, before.length, 'and it starts again')
   } finally { await w.close() }
 })

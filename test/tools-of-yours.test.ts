@@ -10,7 +10,7 @@ import { addMemory, dropMemory, memories, memoryDir, readMemory, writeMemory } f
 import { Terminals } from '../src/main/terminal.ts'
 import { isCommand, isLocal, localUrl, ready, tidyLocal } from '../src/shared/commands.ts'
 import type { Machine } from '../src/main/connect.ts'
-import type { LocalHarness } from '../src/main/vault.ts'
+import type { LocalHarness } from '../src/main/keep.ts'
 
 const machine = (): Machine => { const home = realpathSync(mkdtempSync(join(tmpdir(), 'airflow-own-'))); return { home, platform: 'linux', env: { PATH: '' }, data: join(home, 'data') } }
 const file = (m: Machine, path: string, text: string): string => { const f = join(m.home, path); mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, text); return f }

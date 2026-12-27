@@ -7,7 +7,7 @@ import { GitHub } from '../src/main/github.ts'
 import { HarnessHost } from '../src/main/harness-host.ts'
 import { titleOf } from '../src/main/jobs.ts'
 import { Monitor } from '../src/main/monitor.ts'
-import type { LocalHarness } from '../src/main/vault.ts'
+import type { LocalHarness } from '../src/main/keep.ts'
 import { config, team, until, world } from './helpers.ts'
 
 let w: Awaited<ReturnType<typeof world>>, ann: Engine, bob: Engine, id: string, general: string, back: string

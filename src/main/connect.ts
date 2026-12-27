@@ -7,7 +7,7 @@ import { basename, delimiter, dirname, join, relative, resolve } from 'node:path
 import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser'
 import { parseDocument } from 'yaml'
 import { HELLO, claudeHooks, entryFor } from '../shared/harnesses.ts'
-import type { LocalHarness } from './vault.ts'
+import type { LocalHarness } from './keep.ts'
 
 export interface Machine { home: string; platform: NodeJS.Platform; env: NodeJS.ProcessEnv; /** Where backups and start scripts go. */ data: string }
 /** `folder` says if it can be set up for one project only: that is what allows several of the same kind. */

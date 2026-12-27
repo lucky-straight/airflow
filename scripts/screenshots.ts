@@ -64,10 +64,10 @@ try {
   for (const n of [1, 2, 3, 4]) { await sleep(full && !quick ? 3000 : 0); if (!quick) await shot(a, `tour-${n}`); await a.getByRole('button', { name: n < 4 ? 'Next' : 'Let\'s go' }).click() }
   await a.getByPlaceholder('Your name').fill('Marta')
   await shot(a, 'welcome')
-  await a.getByText('I already have an account').click()
+  await a.getByText('I host my own relay').click()
   await a.getByPlaceholder('wss://airflow-net.it').fill(`ws://localhost:${PORT}`)
-  await a.getByText('I\'m new here').click()
   await a.getByRole('button', { name: 'That\'s me' }).click()
+  await a.getByText('Take it everywhere').waitFor(); await shot(a, 'password'); await a.getByRole('button', { name: 'Later', exact: true }).click()
   await a.getByText('Look who I found').waitFor(); await shot(a, 'first-agent')
   await a.getByText('Later, let me look around').click()
   await a.getByText('Welcome to your Hangar').waitFor(); await shot(a, 'hangar')

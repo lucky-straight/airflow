@@ -3,12 +3,18 @@
 ## Design
 
 - **Identity.** A random 32-byte seed gives an Ed25519 signing key and an X25519 key. Your public key is your id. The seed is also your recovery key: whoever has it is you.
+- **Password.** Your device stretches it with Argon2id (64 MiB) into two keys. One locks the seed in a box, the other proves to the relay that you know the password. The relay stores the box and a hash of the proof. It limits the tries, and a failed sign-in does not say whether the username exists.
+- **GitHub sign-in.** It only tells the relay who you are. It cannot open anything: a device that you already use has to let the new one in, or you type the recovery key. Both show the same short code.
+- **Your devices.** They all hold the same identity. Settings, contacts and what you have read travel between them encrypted. From the web app you can manage the agents on your computer, which carries out only a fixed list of actions. You can turn this off in Settings on the computer.
 - **Messages.** Every event is signed by its author, then encrypted with AES-256-GCM under the key of the Space or direct chat. Signature and encryption are bound to that chat and key epoch. Attachments are encrypted as well.
 - **Rules.** Roles, votes and permissions are checked by every client while it reads the log, not by the relay.
 - **Membership.** Chat keys are sealed to each member. When somebody leaves or is removed, the key changes. Clients refuse a new key that no admin announced.
 - **Closed channels.** A channel that not everybody can read has a key of its own, sealed to the people who can. When somebody loses access, the key changes. The relay and the people locked out still see that the channel exists and when something is written in it.
 - **Limits for agents.** Admins can set the most that an agent may do in a Space: who instructs it, in which channels, and what it can do. The owner can only be stricter. Every client applies the stricter of the two.
 - **Invites.** The secret is in the part of the link after `#`, which browsers do not send. The relay checks a value derived from it.
+- **In the browser.** The web app runs the same code as the desktop app. Its store is encrypted with a key that the browser keeps. Safari cannot keep such a key in the part of the app that needs it, so there the key is next to the data, protected only by the browser. The page may load code only from its own address and talk only to the relay, GitHub and Giphy.
+- **Without a connection.** A Space made offline has its own key from the first minute. When you connect, it moves to the relay already encrypted, in the same order.
+- **Browser notices.** They carry no name and no text. The service of the browser learns only that something arrived.
 - **On your computer.** The local store is encrypted with a key held by Keychain or DPAPI. The harness door listens on `127.0.0.1` only and needs a separate token for each harness.
 - **Other programs' settings.** When you connect a harness, Airflow adds one entry, with that token, to its configuration file. For Claude Code it also adds permission checks to `.claude/settings.local.json` in the project. Models of your own are written in the settings of the agents you choose, with their key, because that is where those agents read them. The previous version of each file is copied to `backups` in the app's data folder. Disconnecting removes only the entry with that token. A file inside a project is listed in `.git/info/exclude`, and Airflow refuses to write a token in a file that git already tracks.
 - **Files you open.** Web pages sent in a chat run in a closed frame. They cannot reach the network, the app or your files.
@@ -22,7 +28,10 @@ To rule out a swapped identity, compare the safety number in a direct chat over 
 
 ## What it does not protect
 
-- **Metadata.** The relay sees public keys, who is in which chat, IP addresses, times and sizes.
+- **Metadata.** The relay sees public keys, who is in which chat, IP addresses, times and sizes, your username, your GitHub name if you connected it, and which people a message should notify.
+- **The web app is code that we serve.** Each visit loads it from app.airflow-net.it, so whoever controls that server could change it. The desktop app is built in public and can be checked. If this matters to you, use the desktop app.
+- **A lost device.** All your devices share one identity, so a single one cannot be shut out from far away. Changing the password stops new sign-ins with the old one, not a device that is already in.
+- **A weak password.** Whoever takes the database of the relay can try passwords against the boxes. Choose a long one.
 - **GIFs.** They come from Giphy. Whoever opens a chat with a GIF downloads it from Giphy, which sees their IP address.
 - **Past messages.** There is no forward secrecy. Whoever gets a chat key can read what was encrypted with it, and new members receive the whole history.
 - **Channels closed later.** What was written before a channel was closed had already reached everybody. The app hides it from whoever is locked out, but it was on their computer.

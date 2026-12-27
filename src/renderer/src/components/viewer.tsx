@@ -1,11 +1,11 @@
 // Looking at files without leaving the app: pictures, pages, documents, tables and code.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Download, FolderOpen } from 'lucide-react'
 import type { FileRef } from '../../../shared/events.ts'
 import { t } from '../../../shared/i18n.ts'
-import { act, bytes, call, setDock, show, store } from '../store.ts'
+import { act, bytes, call, setDock, show, store, WEB } from '../store.ts'
 import { Code } from './code.tsx'
 import { Button, Choice, Dialog } from './ui.tsx'
 
@@ -28,9 +28,9 @@ export function usePicture(f: FileRef): { src: string | undefined; failed: boole
   const wanted = sortOf(f.name) === 'image'
   const [src, setSrc] = useState(urls.get(f.blob)), [failed, setFailed] = useState(false)
   useEffect(() => {
-    if (!wanted || src || store.status !== 'online') return
+    if (!wanted || src) return
     let live = true
-    bytesOf(f).then((d) => { const u = URL.createObjectURL(new Blob([d], { type: mimeFor(f) })); urls.set(f.blob, u); if (live) setSrc(u) }).catch(() => { if (live) setFailed(true) })
+    bytesOf(f).then((d) => { const u = URL.createObjectURL(new Blob([d], { type: mimeFor(f) })); urls.set(f.blob, u); if (live) setSrc(u) }).catch(() => { if (live && store.status === 'online') setFailed(true) })
     return () => { live = false }
   }, [f.blob, wanted, src, store.status])
   return { src, failed }
@@ -58,9 +58,9 @@ export function cells(text: string, by: string): string[][] {
   return out.filter((r) => r.length > 1 || r[0]).slice(0, 500)
 }
 function Page({ html }: { html: string }): ReactNode {
-  const [src, setSrc] = useState('')
+  const [src, setSrc] = useState(''), frame = useRef<HTMLIFrameElement>(null)
   useEffect(() => { void act(call<string>('page', html)).then((u) => { if (u) setSrc(u) }) }, [html])
-  return src ? <iframe className="page-frame" src={src} sandbox="allow-scripts" title={t('Preview')} referrerPolicy="no-referrer" /> : <span className="loading center" />
+  return src ? <iframe ref={frame} className="page-frame" onLoad={WEB ? () => frame.current?.contentWindow?.postMessage(html, '*') : undefined} src={src} sandbox="allow-scripts" title={t('Preview')} referrerPolicy="no-referrer" /> : <span className="loading center" />
 }
 /** HTML inside a document is read for its words only. A page that nobody sees takes the tags off, and runs nothing. */
 const wordsOnly = () => (tree: Node): void => {
@@ -86,7 +86,7 @@ export function Look({ v, side }: { v: Viewing; side?: boolean }): ReactNode {
   )
 }
 export const LookTools = ({ v }: { v: Viewing }): ReactNode => <><span className="muted cut-line" title={'ref' in v ? undefined : v.path}>{'ref' in v ? bytes(v.ref.size) : v.path}</span><span className="grow" />
-  {'ref' in v ? <Button run={() => call('saveFile', v.ref)}><Download size={14} />{t('Save')}</Button> : <Button run={() => call('reveal', v.agent, v.path)}><FolderOpen size={14} />{t('Show in folder')}</Button>}</>
+  {'ref' in v ? <Button run={() => call('saveFile', v.ref)}><Download size={14} />{t('Save')}</Button> : !WEB && <Button run={() => call('reveal', v.agent, v.path)}><FolderOpen size={14} />{t('Show in folder')}</Button>}</>
 export const Viewer = ({ v, onClose }: { v: Viewing; onClose: () => void }): ReactNode => <Dialog title={v.name} size="view" onClose={onClose} foot={<LookTools v={v} />}><Look v={v} /></Dialog>
 function Picture({ f }: { f: FileRef }): ReactNode {
   const { src, failed } = usePicture(f)

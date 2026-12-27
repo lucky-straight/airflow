@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { startRelay } from '../relay/server.ts'
 import { newKey } from '../src/main/crypto.ts'
 import { Engine } from '../src/main/engine.ts'
+import { Files } from '../src/main/log.ts'
 import { Vault } from '../src/main/vault.ts'
 import { DEFAULT_POLICY } from '../src/shared/reducer.ts'
 import type { HarnessConfig } from '../src/shared/events.ts'
@@ -12,7 +13,7 @@ import type { HarnessConfig } from '../src/shared/events.ts'
 export const plain = { encrypt: (s: string) => Buffer.from(s), decrypt: (b: Buffer) => b.toString() }
 export const tmp = (): string => mkdtempSync(join(tmpdir(), 'airflow-test-'))
 /** Asks the system for a port: on Windows some fixed ones are reserved. */
-const freePort = (): Promise<number> => new Promise((resolve, reject) => {
+export const freePort = (): Promise<number> => new Promise((resolve, reject) => {
   const s = createServer().once('error', reject).listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => resolve(port)) })
 })
 export async function until<T>(fn: () => T | undefined | false | null, what: string, ms = 8000): Promise<T> {
@@ -30,7 +31,7 @@ export async function world(): Promise<{ user: (name: string, dir?: string) => P
       dirs.push(dir)
       const v = new Vault(dir, plain)
       if (!v.data) v.create({ seed: newKey(), name, avatar: null, relay: `ws://127.0.0.1:${port}` })
-      const e = new Engine(v)
+      const e = new Engine(v, new Files(dir))
       engines.push(e)
       const ready = new Promise<void>((r) => e.relay.once('ready', () => r()))
       e.start()
