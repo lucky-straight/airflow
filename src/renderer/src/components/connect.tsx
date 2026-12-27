@@ -2,15 +2,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, Check, ChevronDown, ChevronLeft, ExternalLink, FolderOpen, FolderPlus, Leaf, Lock, RotateCw, Search, ShieldCheck, X, Zap } from 'lucide-react'
 import { CAPABILITIES, type Capability, type HarnessConfig, type Policy, type Verdict } from '../../../shared/events.ts'
-import { DEFAULT_POLICY, inChannel, type SpaceState } from '../../../shared/reducer.ts'
+import { DEFAULT_POLICY, effectivePolicy, has, inChannel, instructors, type SpaceState } from '../../../shared/reducer.ts'
 import { enforces, HARNESS_KINDS, kindLabel, type SetupStep } from '../../../shared/harnesses.ts'
 import type { Found } from '../../../main/connect.ts'
-import { t } from '../../../shared/i18n.ts'
+import { plural, t } from '../../../shared/i18n.ts'
 import { act, agentsOf, call, celebrate, channelsOf, folderName, moodOf, openChannel, openRooms, publish, scan, store, spacesOf, useStore } from '../store.ts'
 import { Scene } from './art.tsx'
 import { WakeButton } from './harness.tsx'
 import { Waking } from './waking.tsx'
-import { Button, Choice, CodeBox, CopyLine, Dialog, Dot, Empty, Face, Field, Logo, Switch } from './ui.tsx'
+import { Button, Choice, CodeBox, CopyLine, Dialog, Dot, Empty, Face, Field, Logo, Select, Switch, TeamMark } from './ui.tsx'
 
 const CAPABILITY_TEXT: Record<Capability, [string, string]> = {
   edit: ['Touch files', 'Create and change them'], shell: ['Run commands', 'Anything in the terminal'], network: ['Go online', 'Downloads, installs, web pages'],
@@ -40,7 +40,7 @@ export const configFrom = (s: SpaceState, name: string, kind: string): HarnessCo
   return { name: free, kind, instruct: 'owner', fromHarnesses: false, listen: 'mentions', channels: null, policy: DEFAULT_POLICY, teamApprovals: false, shareActivity: true, shareUsage: false }
 }
 const nickname = (k: string): string => kindLabel(k).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^claude-code$/, 'claude')
-type FormProps = { s: SpaceState; value: HarnessConfig; onChange: (c: HarnessConfig) => void }
+type FormProps = { s: SpaceState; /** An agent that is already there. */ id?: string; value: HarnessConfig; onChange: (c: HarnessConfig) => void }
 /** The choices everybody has to make. */
 function Basics({ s, value: c, onChange }: FormProps): ReactNode {
   return (
@@ -54,38 +54,47 @@ function Basics({ s, value: c, onChange }: FormProps): ReactNode {
     </>
   )
 }
-function Details({ s, value: c, onChange }: FormProps): ReactNode {
-  const rooms = channelsOf(s)
+/** Everywhere, or only in some channels. */
+export function Rooms({ s, value, onChange }: { s: SpaceState; value: string[] | null; onChange: (v: string[] | null) => void }): ReactNode {
+  const rooms = channelsOf(s).filter((c) => !c.agents || has(s, 'backstage'))
+  return <><Switch on={value === null} onChange={(v) => onChange(v ? null : rooms.map((r) => r.id))} label={t('All channels')} hint={value ? t('It only sees the channels you tick here.') : t('It can read and write in every channel, new ones included.')} />
+    {value && <div className="checks">{rooms.map((r) => <label key={r.id}><input type="checkbox" checked={value.includes(r.id)} onChange={(e) => onChange(e.target.checked ? [...value, r.id] : value.filter((x) => x !== r.id))} />{r.agents ? <Bot size={14} /> : r.access ? <Lock size={13} /> : '#'}{r.name}</label>)}</div>}</>
+}
+function Details({ s, id, value: c, onChange }: FormProps): ReactNode {
+  const mine = id ? s.harnesses[id] : undefined, limits = mine?.limits
+  // The strictest of the rules of the Space and what the admins decided for this one.
+  const floor = mine ? effectivePolicy(s, { ...mine, config: { ...mine.config, policy: all('allow') } }) : s.settings.harness.policy
   return (
     <>
+      {limits && <p className="alert">{t('The admins set limits for this one: it listens to {who}, {where}.', { who: t({ owner: 'its owner', admins: 'admins', moderators: 'moderators', members: 'members' }[instructors(mine!)]), where: limits.channels ? plural(limits.channels.length, 'in {n} channel', 'in {n} channels') : t('in every channel') })}</p>}
       <h3>{t('One by one')}</h3>
-      <PolicyEditor value={c.policy} floor={s.settings.harness.policy} onChange={(policy) => onChange({ ...c, policy })} />
+      <PolicyEditor value={c.policy} floor={floor} onChange={(policy) => onChange({ ...c, policy })} />
       <h3>{t('Manners')}</h3>
       <Switch on={c.fromHarnesses} onChange={(fromHarnesses) => onChange({ ...c, fromHarnesses })} label={t('Other agents can call it')} hint={t('They can hand it work anywhere. Off, other agents reach it only in the agents-only channels, as a colleague and not as a boss.')} />
       <Switch on={c.listen === 'all'} onChange={(v) => onChange({ ...c, listen: v ? 'all' : 'mentions' })} label={t('Jump in without being called')} hint={t('It reads every message from the people who can boss it around and answers when it has something to say. Off, it waits for its @name.')} />
       <Switch on={c.teamApprovals} onChange={(teamApprovals) => onChange({ ...c, teamApprovals })} label={t('The others can say yes for me')} hint={s.settings.approvals.voters === 'harness-owner' ? t('When it asks permission, others can approve it too. In this Space each owner decides for their own agents, so nothing changes for now.') : t('When it asks permission, the Space votes and you don\'t have to be there. Off, only you can approve.')} />
       <h3>{t('Where it hangs out')}</h3>
-      <Switch on={c.channels === null} onChange={(v) => onChange({ ...c, channels: v ? null : rooms.map((r) => r.id) })} label={t('All channels')} hint={c.channels ? t('It only sees the channels you tick here.') : t('It can read and write in every channel, new ones included.')} />
-      {c.channels && <div className="checks">{rooms.map((r) => <label key={r.id}><input type="checkbox" checked={c.channels!.includes(r.id)} onChange={(e) => onChange({ ...c, channels: e.target.checked ? [...c.channels!, r.id] : c.channels!.filter((x) => x !== r.id) })} />{r.agents ? <Bot size={14} /> : '#'}{r.name}</label>)}</div>}
+      <Rooms s={s} value={c.channels} onChange={(channels) => onChange({ ...c, channels })} />
       <h3>{t('What the others see')}</h3>
       <Switch on={c.shareActivity} onChange={(shareActivity) => onChange({ ...c, shareActivity })} label={t('What it\'s up to')} hint={t('Status, branch and names of the files it changed. Never what\'s inside them.')} />
       <Switch on={c.shareUsage} onChange={(shareUsage) => onChange({ ...c, shareUsage })} label={t('Its usage and limits')} hint={t('How much of your plan is left, the model and the tokens it used. Handy if you share the work.')} />
     </>
   )
 }
-const Fold = ({ label, children }: { label: string; children: ReactNode }): ReactNode => {
+/** Everything an agent may and may not do in a Space. */
+export const Rules = (p: FormProps): ReactNode => <><Basics {...p} /><Details {...p} /></>
+export const Fold = ({ label, children }: { label: string; children: ReactNode }): ReactNode => {
   const [open, setOpen] = useState(false)
   return <><button type="button" className="fold" aria-expanded={open} onClick={() => setOpen(!open)}><ChevronDown size={15} />{label}</button>{open && children}</>
 }
 
-/** Puts an agent that is already plugged in to work in a Space, or changes its rules there. */
+/** Puts an agent that is already plugged in to work in one more Space. */
 export function Attach({ s, id, onClose }: { s: SpaceState; id: string; onClose: () => void }): ReactNode {
   const local = store.me!.harnesses.find((h) => h.id === id)!
-  const there = s.harnesses[id]?.active ? s.harnesses[id] : null
-  const [c, setC] = useState(there?.config ?? configFrom(s, local.name, local.kind))
+  const [c, setC] = useState(configFrom(s, local.name, local.kind))
   return (
-    <Dialog size="steps" title={<span className="titled"><Logo kind={local.kind} size={24} />{there ? t('{name} in {space}', { name: c.name, space: s.name }) : t('Bring {name} to {space}', { name: local.name, space: s.name })}</span>} onClose={onClose} foot={<>{there && <Button kind="danger" run={() => call('publish', s.id, { type: 'harness.remove', harness: id }).then(onClose)}>{t('Kick it out of this Space')}</Button>}<span className="grow" /><Button kind="primary" run={() => call('attach', s.id, id, c).then(onClose)}>{there ? t('Save') : t('Bring it in')}</Button></>}>
-      <Basics s={s} value={c} onChange={setC} /><Details s={s} value={c} onChange={setC} />
+    <Dialog size="steps" title={<span className="titled"><Logo kind={local.kind} size={24} />{t('Bring {name} to {space}', { name: local.name, space: s.name })}</span>} onClose={onClose} foot={<><span className="grow" /><Button kind="primary" run={() => call('attach', s.id, id, c).then(onClose)}>{t('Bring it in')}</Button></>}>
+      <Rules s={s} value={c} onChange={setC} />
     </Dialog>
   )
 }
@@ -113,12 +122,12 @@ export function SoundCheck({ s, id, onPass }: { s: SpaceState; id: string; onPas
   const clean = (): void => { for (const m of trash.current.splice(0)) if (!store.spaces.get(s.id)?.index.get(m)?.deleted) void call('publish', s.id, { type: 'message.delete', target: m }).catch(() => {}) }
   const ask = async (): Promise<void> => {
     setLate(false)
-    const room = openRooms(s).find((c) => inChannel(h, c.id))
+    const room = openRooms(s).find((c) => inChannel(s, h, c.id))
     const m = room && await publish(s.id, { type: 'message.send', channel: room.id, text: `@${name} ${line}`, replyTo: null, mentions: [id], files: [] })
     if (m) { trash.current.push(m); setSent(m) } else setLate(true)
   }
   useEffect(() => { if (!began.current) { began.current = true; void ask() } }, [])
-  useEffect(() => { if (!sent || answer !== null || late) return; const i = setTimeout(() => { clean(); setLate(true) }, 120_000); return () => clearTimeout(i) }, [sent, answer, late])
+  useEffect(() => { if (!sent || answer !== null || late) return; const i = setTimeout(() => setLate(true), 30_000); return () => clearTimeout(i) }, [sent, answer, late])
   useEffect(() => () => clean(), [])
   const from = sent ? s.index.get(sent)?.seq ?? Infinity : Infinity
   const reply = answer === null ? s.messages.findLast((m) => m.author === id && m.seq > from && !m.deleted && !m.poll) : undefined
@@ -128,7 +137,7 @@ export function SoundCheck({ s, id, onPass }: { s: SpaceState; id: string; onPas
       <div className="say me"><span>{line}</span><Face id={me!.id} avatar={me!.avatar} size={30} /></div>
       <div className="say"><Logo kind={h.config.kind} size={30} />{answer !== null ? <span>{answer.slice(0, 400)}</span> : late ? <span className="quiet">…</span> : <span className="thinking" aria-label={t('{name} is thinking', { name })}><i /><i /><i /></span>}</div>
       {answer !== null ? <p className="verdict"><Check size={15} strokeWidth={3} />{t('You two can hear each other. I took this chat out of the channel, so it stays tidy.')}</p>
-        : late ? <div className="alert"><b>{t('No answer in two minutes')}</b><p>{moodOf(id).state === 'offline' ? t('{name} went to sleep. Wake it up, then try again.', { name }) : t('{name} is connected but it isn\'t listening. Look at its window: it may be waiting for a yes, or out of juice. Sending it the hello message again usually helps.', { name })}</p><div className="row"><button className="button" onClick={() => void ask()}><RotateCw size={14} />{t('Try again')}</button><WakeButton id={id} kind={h.config.kind} /></div></div>
+        : late ? <div className="alert"><b>{t('Still quiet over there')}</b><p>{moodOf(id).state === 'offline' ? t('{name} went to sleep. Wake it up, then try again.', { name }) : t('{name} is connected but it isn\'t listening. Look at its window: it may be waiting for a yes, or out of juice. Sending it the hello message again usually helps.', { name })}</p><div className="row"><button className="button" onClick={() => void ask()}><RotateCw size={14} />{t('Try again')}</button><WakeButton id={id} kind={h.config.kind} /></div></div>
           : <p className="muted center">{t('Real message, real answer. It can take a few seconds.')}</p>}
     </div>
   )
@@ -152,14 +161,14 @@ function Wiring({ s, id, kind, name, found, passed, onPass }: { s: SpaceState; i
     try {
       const done = await call<string[]>('connect', id)
       // One line at a time, so that people can read what was changed on their computer.
-      for (let i = 0; i < done.length; i++) { await new Promise((r) => setTimeout(r, 380)); setLines((l) => [...l.filter((x) => x.state !== 'busy'), { text: t(done[i]), state: 'done' }, ...(i < done.length - 1 ? [{ text: t('Almost there'), state: 'busy' as const }] : [])]) }
+      for (let i = 0; i < done.length; i++) { await new Promise((r) => setTimeout(r, 120)); setLines((l) => [...l.filter((x) => x.state !== 'busy'), { text: t(done[i]), state: 'done' }, ...(i < done.length - 1 ? [{ text: t('Almost there'), state: 'busy' as const }] : [])]) }
       setReady(true)
       setLine(await call<string | null>('startLine', id).catch(() => null))
     } catch (e) { setLines((l) => [...l.filter((x) => x.state !== 'busy'), { text: t((e as Error).message), state: 'bad' }]); setManual(true) }
   }
   const began = useRef(false)
   useEffect(() => { if (found?.auto && !began.current) { began.current = true; void run() } }, [])
-  useEffect(() => { if (!ready || met) return; const i = setTimeout(() => setSlow(true), 60_000); return () => clearTimeout(i) }, [ready, met])
+  useEffect(() => { if (!ready || met) return; const i = setTimeout(() => setSlow(true), 20_000); return () => clearTimeout(i) }, [ready, met])
   if (met) return <div className="wiring"><h3 className="big center">{passed ? t('Loud and clear!') : t('{name} is here. Let\'s see if you two get along', { name })}</h3><SoundCheck s={s} id={id} onPass={onPass} /></div>
   return (
     <div className="wiring">
@@ -168,7 +177,7 @@ function Wiring({ s, id, kind, name, found, passed, onPass }: { s: SpaceState; i
         : <p className="lead">{t('{name} keeps its settings to itself, so this one needs two minutes of your time. Copy, paste, done. I\'ll test it as soon as it shows up.', { name: label })}</p>}
       {ready && !found?.starts && <div className="launch"><Logo kind={kind} size={44} /><div><b>{t('Your turn')}</b><p>{t('Open {name} (restart it if it\'s already open) and send it this message.', { name: label })}</p></div><WakeButton id={id} kind={kind} main /></div>}
       {ready && waking[id] && <Waking id={id} />}
-      {ready && found?.starts && !slow && !waking[id] && <div className="launch tall"><header><Logo kind={kind} size={44} /><div><b>{t('All set. Now open {name}', { name: label })}</b><p>{t('I won\'t open windows on my own. Want me to? It starts behind this one, so you stay here.')}</p></div><WakeButton id={id} kind={kind} main inline /></header>{line && <><p className="muted">{t('Or paste this in the terminal you like best:')}</p><CopyLine text={line} /></>}</div>}
+      {ready && found?.starts && !slow && !waking[id] && <div className="launch tall"><header><Logo kind={kind} size={44} /><div><b>{t('All set. Now open {name}', { name: label })}</b><p>{t('I won\'t open windows on my own. Want me to? It starts behind this one, so you stay here.')}</p></div></header><WakeButton id={id} kind={kind} main inline />{line && <><p className="muted">{t('Or paste this in the terminal you like best:')}</p><CopyLine text={line} /></>}</div>}
       {ready && found?.starts && slow && !waking[id] && <div className="launch"><Logo kind={kind} size={44} /><div><b>{t('Taking a while?')}</b><p>{t('Look at its terminal. If it asks to trust the folder or to allow Airflow, say yes. No terminal in sight? Open it again.')}</p></div><WakeButton id={id} kind={kind} inline /></div>}
       {manual && found?.auto && <p className="lead">{t('No worries, you can do it by hand.')}{' '}<button className="link" onClick={() => void run()}><RotateCw size={12} />{t('Or let me try again')}</button></p>}
       {manual && <Guide id={id} />}
@@ -217,7 +226,7 @@ export function Connect({ s: given, kind: first, onClose }: { s: SpaceState | nu
       try { await call('attach', s.id, made, c) } catch (e) { await call('deleteHarness', made); throw e }
       setId(made)
     }}>{mine?.auto ? <><Zap size={14} />{mine.starts ? t('Plug it in and test it') : t('Plug it in')}</> : t('Next')}</Button></>}>
-      {!given && teams.length > 1 && <Field label={t('Which Space?')}><select value={s.id} onChange={(e) => { setPicked(e.target.value); setC(configFrom(spaces.get(e.target.value)!, c.name, kind)) }}>{teams.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
+      {!given && teams.length > 1 && <Field label={t('Which Space?')}><Select label={t('Which Space?')} value={s.id} options={teams.map((x) => ({ value: x.id, label: x.name, icon: <TeamMark name={x.name} id={x.id} avatar={x.avatar} size={20} /> }))} onChange={(v) => { setPicked(v); setC(configFrom(spaces.get(v)!, c.name, kind)) }} /></Field>}
       <Field label={t('Which project does it work on?')} hint={needsFolder ? t('It gets connected in this folder only. For another project, just add another one.') : mine?.folder === 'can' ? t('Pick one and this {name} belongs to that project, so you can have one per folder. Skip it and it\'s the same {name} everywhere.', { name: label }) : t('Optional. Airflow peeks at git in there to show live changes, and never writes in it.')}><button type="button" className={`folder ${dir ? 'set' : ''}`} title={dir ?? undefined} onClick={() => void act(call<string | null>('pickFolder')).then((d) => { if (!d) return; setDir(d); if (c.name === configFrom(s, nickname(kind), kind).name && own(kind).length) setC(configFrom(s, `${nickname(kind)}-${folderName(d).replace(/[^\p{L}\p{N}]+/gu, '-')}`.slice(0, 28), kind)) })}><FolderOpen size={17} /><span>{dir ?? t('Choose a folder')}</span>{dir && <em>{t('Change')}</em>}</button></Field>
       <Basics s={s} value={c} onChange={setC} />
       <Fold label={t('I want to fine-tune everything')}><Details s={s} value={c} onChange={setC} /></Fold>

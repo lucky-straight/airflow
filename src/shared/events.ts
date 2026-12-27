@@ -19,21 +19,32 @@ const avatar = z.string().max(24_000).regex(/^data:image\/(png|jpeg|webp);base64
 export const policySchema = z.object({
   edit: verdict, shell: verdict, network: verdict, git: verdict, push: verdict, destructive: verdict, deploy: verdict
 })
+const instruct = z.enum(['owner', 'admins', 'moderators', 'members'])
+export const LEVELS = ['write', 'read', 'none'] as const
+const level = z.enum(LEVELS)
+export const FEATURES = ['backstage', 'board', 'polls', 'files', 'wiki', 'skills', 'repos', 'log'] as const
 export const ruleSchema = z.object({
   mode: z.enum(['first', 'quorum', 'majority']),
   quorum: z.number().int().min(1).max(100),
   voters: z.enum(['member', 'moderator', 'admin', 'owner', 'harness-owner'])
 })
+export const PERMS = ['createChannels', 'invite', 'addHarness', 'manageTasks', 'linkRepos', 'createPolls', 'writeWiki', 'manageSkills'] as const
 export const settingsSchema = z.object({
-  perms: z.object({ createChannels: least, invite: least, addHarness: least, manageTasks: least, linkRepos: least, createPolls: least }),
-  harness: z.object({ tasks: z.boolean(), polls: z.boolean(), files: z.boolean(), policy: policySchema }),
+  perms: z.object({ createChannels: least, invite: least, addHarness: least, manageTasks: least, linkRepos: least, createPolls: least, writeWiki: least.optional(), manageSkills: least.optional() }),
+  harness: z.object({ tasks: z.boolean(), polls: z.boolean(), files: z.boolean(), wiki: z.boolean().optional(), policy: policySchema }),
   polls: ruleSchema,
-  approvals: ruleSchema
+  approvals: ruleSchema,
+  // Parts of a Space that were switched off. Whatever is missing is on.
+  features: z.partialRecord(z.enum(FEATURES), z.boolean()).optional()
 })
+/** What the admins of a Space decided for one agent. Its owner can be stricter, never looser. */
+export const limitsSchema = z.object({ instruct, channels: z.array(id).max(200).nullable(), policy: policySchema })
+/** Who can do what in one channel. */
+export const accessSchema = z.object({ everyone: level, people: z.record(id, level) })
 export const harnessConfigSchema = z.object({
   name: z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,31}$/u),
   kind: z.string().max(40),
-  instruct: z.enum(['owner', 'admins', 'moderators', 'members']),
+  instruct,
   fromHarnesses: z.boolean(),
   listen: z.enum(['mentions', 'all']),
   channels: z.array(id).max(200).nullable(),
@@ -56,6 +67,13 @@ const taskFields = {
   title: z.string().trim().min(1).max(200), notes: z.string().max(4000), column, channel: id.nullable(), assignee: id.nullable(),
   milestone: id.nullable(), progress: z.number().int().min(0).max(100)
 }
+/** Where a file of a skill goes, always inside its own folder. */
+const inside = z.string().min(1).max(300).regex(/^[^\\:\0]+$/).refine((p) => !p.startsWith('/') && !p.split('/').some((x) => !x || x === '.' || x === '..'))
+const pageTitle = z.string().trim().min(1).max(120).regex(/^[^[\]|\n]+$/)
+const skillFields = {
+  name: z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,63}$/u), kind: z.enum(['skill', 'context']), description: z.string().trim().max(1000), text: z.string().max(60_000),
+  files: z.array(z.object({ path: inside, file: fileSchema })).max(100), /** Null: every agent of the Space. */ agents: z.array(id).max(200).nullable(), source: z.string().max(300).nullable()
+}
 const repo = z.string().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/)
 
 const bodies = [
@@ -69,7 +87,7 @@ const bodies = [
   z.object({ type: z.literal('key.rotate'), epoch: epochSchema, keyHash: z.string().max(64) }),
   z.object({ type: z.literal('channel.create'), name: short, topic: z.string().max(300), /** Only agents write there. People read. */ agents: z.boolean().optional() }),
   z.object({ type: z.literal('channel.update'), channel: id, name: short.optional(), topic: z.string().max(300).optional(), archived: z.boolean().optional() }),
-  z.object({ type: z.literal('message.send'), channel: id, text: z.string().max(20_000), replyTo: id.nullable(), mentions: z.array(id).max(50), files: z.array(fileSchema).max(10), work: work.optional() }),
+  z.object({ type: z.literal('message.send'), channel: id, text: z.string().max(20_000), replyTo: id.nullable(), mentions: z.array(id).max(50), files: z.array(fileSchema).max(10), work: work.optional(), /** Other agents that had a part in this answer. */ with: z.array(id).max(20).optional() }),
   z.object({ type: z.literal('message.edit'), target: id, text: z.string().min(1).max(20_000) }),
   z.object({ type: z.literal('message.delete'), target: id }),
   z.object({ type: z.literal('message.react'), target: id, emoji: z.enum(EMOJI) }),
@@ -87,7 +105,17 @@ const bodies = [
   z.object({ type: z.literal('milestone.create'), title: short, due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() }),
   z.object({ type: z.literal('milestone.delete'), milestone: id }),
   z.object({ type: z.literal('repo.add'), repo }),
-  z.object({ type: z.literal('repo.remove'), repo })
+  z.object({ type: z.literal('repo.remove'), repo }),
+  z.object({ type: z.literal('member.perms'), user: id, perms: z.partialRecord(z.enum(PERMS), z.boolean()) }),
+  z.object({ type: z.literal('harness.limits'), harness: id, limits: limitsSchema.nullable() }),
+  // Each reader gets the keys of the channel, closed with their own box key. `hash` names the newest of them.
+  z.object({ type: z.literal('channel.access'), channel: id, access: accessSchema.nullable(), n: z.number().int().min(1).max(10_000), hash: z.string().max(64), keys: z.record(id, z.string().max(100_000)) }),
+  // Another event, that only the readers of a channel can open.
+  z.object({ type: z.literal('sealed'), channel: id, n: z.number().int().min(1).max(10_000), data: z.string().max(200_000) }),
+  z.object({ type: z.literal('page.write'), page: id.nullable(), /** The version it was written from. */ base: id.nullable(), title: pageTitle, summary: z.string().trim().max(300), text: z.string().max(100_000) }),
+  z.object({ type: z.literal('page.delete'), page: id }),
+  z.object({ type: z.literal('skill.put'), skill: id.nullable(), ...skillFields }),
+  z.object({ type: z.literal('skill.delete'), skill: id })
 ] as const
 
 export const bodySchema = z.discriminatedUnion('type', bodies)
@@ -104,6 +132,11 @@ export type Policy = z.infer<typeof policySchema>
 export type DecisionRule = z.infer<typeof ruleSchema>
 export type Settings = z.infer<typeof settingsSchema>
 export type HarnessConfig = z.infer<typeof harnessConfigSchema>
+export type Limits = z.infer<typeof limitsSchema>
+export type Level = (typeof LEVELS)[number]
+export type Access = z.infer<typeof accessSchema>
+export type Feature = (typeof FEATURES)[number]
+export type Perm = (typeof PERMS)[number]
 export type FileRef = z.infer<typeof fileSchema>
 export type Work = z.infer<typeof work>
 export type Step = z.infer<typeof step>

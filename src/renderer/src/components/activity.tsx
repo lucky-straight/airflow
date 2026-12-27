@@ -37,8 +37,9 @@ export const Stop = ({ h }: { h: Harness }): ReactNode => (isMine(h.owner) && en
 /** The agent at work, where its answer is going to appear. */
 export function AtWork({ s, h }: { s: SpaceState; h: Harness }): ReactNode {
   const l = liveOf(h.id)
+  const [all, setAll] = useState(false)
   if (!l) return null
-  const now = l.steps.at(-1), before = l.steps.slice(-4, -1)
+  const now = l.steps.at(-1), before = all ? l.steps.slice(0, -1) : l.steps.slice(-4, -1), more = l.steps.length > 4
   return (
     <article className="msg bot first at-work" aria-live="polite">
       <div className="who"><Avatar s={s} id={h.id} size={34} /></div>
@@ -46,7 +47,8 @@ export function AtWork({ s, h }: { s: SpaceState; h: Harness }): ReactNode {
         <Doing key={now?.kind ?? 'think'} kind={now?.kind ?? 'think'} />
         <div><header><b className="shimmer">{t('{name} is cooking', { name: h.config.name })}</b><i className="dots" aria-hidden><i /><i /><i /></i><span className="grow" />{l.since && <Clock since={l.since} />}<Stop h={h} /></header>
           <p title={now && say(now)}>{now ? say(now) : l.text || t('Reading what you wrote')}</p>
-          {before.length > 0 && <ul>{before.map((x, i) => <li key={i + x.label}>{say(x)}</li>)}</ul>}</div>
+          {before.length > 0 && <ul>{before.map((x, i) => <li key={i + x.label} title={say(x)}>{say(x)}</li>)}</ul>}
+          {more && <button className="fold small" aria-expanded={all} onClick={() => setAll(!all)}><ChevronDown size={13} />{all ? t('Only the latest') : t('All {n} steps', { n: l.steps.length })}</button>}</div>
       </div></div>
     </article>
   )

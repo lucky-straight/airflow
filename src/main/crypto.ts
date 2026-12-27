@@ -1,6 +1,6 @@
 // All cryptography, on top of node:crypto. See docs/security.md for the design.
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, sign as edSign, verify as edVerify, type KeyObject } from 'node:crypto'
-import { eventSchema, type SpaceEvent } from '../shared/events.ts'
+import { bodySchema, eventSchema, type Body, type SpaceEvent } from '../shared/events.ts'
 
 export const b64 = (b: Uint8Array): string => Buffer.from(b).toString('base64url')
 export const unb64 = (s: string): Buffer => Buffer.from(s, 'base64url')
@@ -87,6 +87,11 @@ export function openEvent(key: string, space: string, epoch: number, seq: number
   const { author, content } = openSigned(key, space, epoch, data, 'event')
   return { ...eventSchema.parse(content), author, seq, epoch }
 }
+
+const roomContext = (space: string, channel: string, n: number, author: string): string => `airflow/room/v1|${space}|${channel}|${n}|${author}`
+/** Locks what is written in a channel that not everybody may read. It goes inside a normal event. */
+export const sealRoom = (key: string, space: string, channel: string, n: number, author: string, body: Body): string => encrypt(unb64(key), JSON.stringify(body), roomContext(space, channel, n, author))
+export const openRoom = (key: string, space: string, channel: string, n: number, author: string, data: string): Body => bodySchema.parse(JSON.parse(decrypt(unb64(key), data, roomContext(space, channel, n, author)).toString()))
 
 /** An invite secret yields a key for the relay to check and a key it never sees. */
 export function inviteKeys(secret: string): { proof: string; key: Buffer } {

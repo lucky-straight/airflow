@@ -15,10 +15,15 @@ import { Monitor } from './monitor.ts'
 import { mimeOf } from './tools.ts'
 import { DEFAULT_RELAY, Vault } from './vault.ts'
 import { gifs } from './giphy.ts'
-import { connect, detect, disconnect, models, refresh, seated, starter, which, type Machine } from './connect.ts'
+import { connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, which, type Machine } from './connect.ts'
+import { ask, extraEnv, put, slug, TAKES, tidyUrl } from './endpoints.ts'
+import { addMemory, dropMemory, memories, readMemory, writeMemory } from './memory.ts'
+import { Terminals } from './terminal.ts'
+import { isLocal } from '../shared/commands.ts'
+import { fromFolder, fromGitHub, offers, search } from './skills.ts'
 import { download, look, type Release } from './update.ts'
 import { wakeUp } from './wake.ts'
-import { bodySchema, fileSchema, harnessConfigSchema, spacePlanSchema } from '../shared/events.ts'
+import { accessSchema, bodySchema, fileSchema, harnessConfigSchema, spacePlanSchema } from '../shared/events.ts'
 import { LANGUAGES, setLanguage, t, type Language } from '../shared/i18n.ts'
 import { guide, HELLO } from '../shared/harnesses.ts'
 import { eligibleVoters } from '../shared/reducer.ts'
@@ -43,6 +48,7 @@ let hostError: string | null = null
 let pendingLink: string | null = null
 let release: Release | null = null
 const send = (p: Push): void => { if (win && !win.isDestroyed()) win.webContents.send('push', p) }
+const terminals = new Terminals((id, data) => send({ t: 'term', id, data }))
 
 function me(): Me | null {
   if (!engine) return null
@@ -51,6 +57,7 @@ function me(): Me | null {
     id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, port: d.port, hostError,
     harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo }) => ({ id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
     language: d.language ?? 'system', languages: app.getPreferredSystemLanguages(), giphy: !!d.giphyKey,
+    endpoints: (d.endpoints ?? []).map(({ key, ...x }) => ({ ...x, locked: !!key })),
     github: !!d.githubToken, githubApp: !!GITHUB_CLIENT_ID, read: Object.fromEntries(Object.entries(d.spaces).map(([k, v]) => [k, v.read])), version: app.getVersion(), platform: process.platform
   }
 }
@@ -77,6 +84,9 @@ async function startEngine(): Promise<void> {
   speak()
   if (e.data.version !== app.getVersion()) {
     for (const h of e.data.harnesses) try { refresh(machine(), h, base()) } catch { /* its file has a typo: it keeps the checks it has */ }
+    // Two in one repository used to take the seat from each other.
+    const claudes = e.data.harnesses.filter((h) => h.kind === 'claude-code' && h.auto && h.dir)
+    for (const h of claudes) if (claudes.some((x) => x !== h && projectOf(x.dir!) === projectOf(h.dir!))) void wire(h.id).catch(() => {})
     e.data.version = app.getVersion(); vault.save()
   }
   e.start()
@@ -110,24 +120,24 @@ const text = z.string()
 /** Scripts that take pictures run hidden: they must not open terminals or installers on somebody's screen. */
 const openFile = (file: string): Promise<string> => (process.env.AIRFLOW_HIDDEN ? Promise.resolve('') : shell.openPath(file))
 /** Opens a terminal behind the window: whoever is writing here keeps writing here. */
-async function openBehind(file: string): Promise<void> {
+async function openBehind(file: string, front = false): Promise<void> {
   if (process.env.AIRFLOW_HIDDEN) return
-  if (process.platform === 'darwin') await promisify(execFile)('/usr/bin/open', ['-g', file])
-  else if (process.platform === 'win32') await promisify(execFile)('cmd.exe', ['/d', '/c', 'start', '/min', '', file], { windowsHide: true })
+  if (process.platform === 'darwin') await promisify(execFile)('/usr/bin/open', front ? [file] : ['-g', file])
+  else if (process.platform === 'win32') await promisify(execFile)('cmd.exe', ['/d', '/c', 'start', ...(front ? [] : ['/min']), '', file], { windowsHide: true })
   else throw new Error('open it yourself and send it the hello message')
 }
 const base = (): string => `http://127.0.0.1:${E().data.port}`
 const machine = (): Machine => ({ home: process.env.AIRFLOW_HOME ?? homedir(), platform: process.platform, env: process.env, data: app.getPath('userData') })
 async function wire(id: string): Promise<string[]> {
   const h = E().harness(id)
-  const done = await connect(machine(), h, base(), !!h.strict)
+  const done = await connect(machine(), h, base(), !!h.strict, E().data.harnesses)
   h.auto = true; vault.save(); pushMe()
   return done
 }
 const waking = new Map<string, AbortController>()
 /** Opens an agent and tells the window how it goes. Returns true when its hello message has to be pasted by hand. */
 function rouse(id: string, again = false): boolean {
-  const h = E().harness(id), s = starter(machine(), h)
+  const h = E().harness(id), s = starter(machine(), h, extraEnv(h.kind, E().data.endpoints ?? []))
   if (!s || (again && s.pasted)) throw new Error(again ? 'close it and open it again yourself' : 'open it yourself and send it the hello message')
   if (hostError) throw new Error(hostError)
   if (s.pasted) clipboard.writeText(HELLO)
@@ -135,7 +145,7 @@ function rouse(id: string, again = false): boolean {
   waking.get(id)?.abort()
   const stop = new AbortController(); waking.set(id, stop)
   const tell = (step: WakeStep): void => { if (!stop.signal.aborted) send({ t: 'wake', id, step }) }
-  void wakeUp(h, { machine: machine(), base: base(), watch: { seen: (x) => monitor.seen(x), state: (x) => monitor.snapshot(x).state }, script: s, open: openBehind, tell, signal: stop.signal })
+  void wakeUp(h, { machine: machine(), base: base(), watch: { seen: (x) => monitor.seen(x), state: (x) => monitor.snapshot(x).state }, script: s, open: (file) => openBehind(file, s.asks), tell, signal: stop.signal })
     .catch(() => tell('closed')).finally(() => { if (waking.get(id) === stop) waking.delete(id) })
   return s.pasted
 }
@@ -167,6 +177,11 @@ const api: Record<string, (...a: any[]) => unknown> = {
   acceptDirect: (id) => E().join(text.parse(id)),
   leave: (id) => E().leave(text.parse(id)),
   invite: (id, hours, uses) => E().createInvite(text.parse(id), z.number().parse(hours), z.number().parse(uses)),
+  setAccess: (id, channel, access) => E().setAccess(text.parse(id), text.parse(channel), accessSchema.nullable().parse(access)),
+  skillsIn: (repo) => offers(text.parse(repo), E().data.githubToken),
+  findSkills: (query) => search(text.min(2).parse(query)),
+  addSkill: (space, repo, path, agents) => fromGitHub(E(), text.parse(space), text.parse(repo), text.parse(path), z.array(text).nullable().parse(agents), E().data.githubToken),
+  addSkillFolder: async (space, agents) => { const dir = (await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })).filePaths[0]; return dir ? fromFolder(E(), text.parse(space), dir, z.array(text).nullable().parse(agents)) : null },
   removeMember: (id, user) => E().removeMember(text.parse(id), text.parse(user)),
   setRole: (id, user, role) => E().setRole(text.parse(id), text.parse(user), z.enum(['admin', 'moderator', 'member', 'guest']).parse(role)),
   markRead: (id, channel) => { E().markRead(text.parse(id), text.parse(channel)) },
@@ -194,14 +209,58 @@ const api: Record<string, (...a: any[]) => unknown> = {
   startLine: (id) => starter(machine(), E().harness(text.parse(id)))?.line ?? null,
   models: (id) => models(machine(), E().harness(text.parse(id))),
   // A model is chosen when an agent opens. One that is already open keeps its own until it is opened again.
-  setModel: (id, model: string | null) => { E().harness(text.parse(id)).model = z.string().regex(/^[\w.@:/-]{1,120}$/).nullable().parse(model); vault.save(); pushMe() },
+  askModels: (url, key: string | null, id: string | null) => ask(text.parse(url), key?.trim() || (id && E().data.endpoints?.find((x) => x.id === id)?.key) || ''),
+  // Writes it for the agents that should have it and takes it out of the others. What could not be written is told at the end.
+  saveEndpoint: (input) => {
+    const p = z.object({ id: text.nullable(), name: text.trim().min(1).max(60), url: text, key: text.max(4000).regex(/^[\x21-\x7e]*$/, 'that key has odd characters in it').nullable(), models: z.array(text.regex(MODEL_NAME, 'that does not look like the name of a model')).min(1, 'pick at least one model').max(500), kinds: z.array(z.enum(TAKES as [string, ...string[]])) }).parse(input)
+    const all = (E().data.endpoints ??= []), old = all.find((x) => x.id === p.id), wrong: string[] = []
+    const e = { id: old?.id ?? slug(p.name, all.map((x) => x.id)), name: p.name, url: tidyUrl(p.url), key: p.key ?? old?.key ?? '', models: p.models, kinds: [] as string[] }
+    for (const kind of TAKES) { const on = p.kinds.includes(kind); if (on || old?.kinds.includes(kind)) try { put(machine(), kind, e, on); if (on) e.kinds.push(kind) } catch (x) { if (old?.kinds.includes(kind)) e.kinds.push(kind); wrong.push((x as Error).message) } }
+    if (old) Object.assign(old, e); else all.push(e)
+    vault.save(); pushMe()
+    if (wrong.length) throw new Error(wrong[0])
+  },
+  deleteEndpoint: (id) => {
+    const all = E().data.endpoints ?? [], e = all.find((x) => x.id === id)
+    if (!e) return
+    for (const kind of [...e.kinds]) { put(machine(), kind, e, false); e.kinds = e.kinds.filter((k) => k !== kind) }
+    E().data.endpoints = all.filter((x) => x !== e); vault.save(); pushMe()
+  },
+  memories: (id) => memories(machine(), E().harness(text.parse(id))),
+  readMemory: (id, path) => readMemory(machine(), E().harness(text.parse(id)), text.parse(path)),
+  writeMemory: (id, path, next, seen) => writeMemory(machine(), E().harness(text.parse(id)), text.parse(path), text.max(512 * 1024).parse(next), text.parse(seen)),
+  addMemory: (id, name) => addMemory(machine(), E().harness(text.parse(id)), text.parse(name)),
+  dropMemory: (id, path) => { dropMemory(machine(), E().harness(text.parse(id)), text.parse(path)) },
+
+  // Terminals of the side panel. They start in the folder of one of your agents, or in one that you pick.
+  openTerminal: async (id: string | null, pick) => {
+    const dir = id ? E().harness(text.parse(id)).dir : pick ? (await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })).filePaths[0] ?? null : homedir()
+    return dir ? { ...terminals.open(dir), dir: basename(dir) } : null
+  },
+  writeTerminal: (id, data) => { terminals.write(text.parse(id), text.max(1_000_000).parse(data)) },
+  sizeTerminal: (id, cols, rows) => { terminals.size(text.parse(id), z.number().int().min(2).max(1000).parse(cols), z.number().int().min(1).max(1000).parse(rows)) },
+  closeTerminal: (id) => { terminals.close(text.parse(id)) },
+  openLocal: async (url) => { if (!isLocal(text.parse(url))) throw new Error('that page is not on this computer'); if (!process.env.AIRFLOW_HIDDEN) await shell.openExternal(url) },
+  setModel: (id, model: string | null) => { E().harness(text.parse(id)).model = z.string().regex(MODEL_NAME, 'that does not look like the name of a model').nullable().parse(model); vault.save(); pushMe() },
   reopen: (id) => { rouse(text.parse(id), true) },
   halt: (id) => { monitor.halt(E().harness(text.parse(id)).id) },
+  // Same agent, same name, same rules: only the place where it works changes.
+  moveHarness: async (id, dir) => {
+    const h = E().harness(text.parse(id)), to = text.parse(dir), from = h.dir, all = E().data.harnesses
+    if (!existsSync(to)) throw new Error('that folder is not there any more')
+    if (to === from) return
+    const there = seated(machine(), h.kind, to, all.filter((x) => x !== h))
+    if (there) throw new Error(t('{name} already works in that folder. Pick another one', { name: there.name }))
+    if (h.auto) await disconnect(machine(), h, all)
+    h.dir = to
+    try { if (h.auto) await wire(h.id) } catch (e) { h.dir = from; if (h.auto) await wire(h.id).catch(() => {}); throw e }
+    h.repo = null; monitor.moved(h.id); vault.save(); pushMe()
+  },
   attach: (space, id, config) => E().attach(text.parse(space), text.parse(id), harnessConfigSchema.parse(config)),
   deleteHarness: async (id) => {
     const h = E().harness(text.parse(id))
     // Its token stops working in any case, even when its settings file cannot be cleaned.
-    const left = h.auto ? await disconnect(machine(), h).then(() => null, (e: Error) => e.message) : null
+    const left = h.auto ? await disconnect(machine(), h, E().data.harnesses).then(() => null, (e: Error) => e.message) : null
     await E().deleteHarness(h.id)
     waking.get(h.id)?.abort()
     if (left) throw new Error(t('unplugged, but its settings still mention Airflow: {files}', { files: left }))
@@ -211,11 +270,11 @@ const api: Record<string, (...a: any[]) => unknown> = {
   page: (html) => { const id = newKey().replace(/[^A-Za-z0-9]/g, '').toLowerCase(); if (pages.size > 20) pages.delete(pages.keys().next().value!); pages.set(id, z.string().max(26_214_400).parse(html)); return `airflow-page://${id}/` },
   diff: (id, path) => monitor.diff(text.parse(id), text.parse(path)),
   // Shows a changed file, or the project folder, in Finder or Explorer. It never opens the file itself.
-  reveal: (id, path: string | null) => {
+  reveal: async (id, path: string | null) => {
     const h = E().harness(text.parse(id))
     if (!h.dir) throw new Error('it has no project folder')
     if (path !== null && !monitor.snapshot(h.id).files.some((f) => f.path === path)) throw new Error('this file has no changes')
-    shell.showItemInFolder(path === null ? h.dir : join(h.dir, path))
+    shell.showItemInFolder(path === null ? h.dir : await monitor.place(h.id, path))
   },
 
   repo: (repo, force) => github.load(text.parse(repo), force === true),
@@ -278,10 +337,13 @@ function openWindow(): void {
   })
   // The screenshot script runs in the background, without taking the keyboard from whoever is at the computer.
   if (process.env.AIRFLOW_HIDDEN) app.dock?.hide(); else win.once('ready-to-show', () => win?.show())
-  win.on('closed', () => { win = null })
+  win.on('closed', () => { win = null; terminals.stop() })
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) void shell.openExternal(url); return { action: 'deny' } })
   win.webContents.on('will-navigate', (e) => e.preventDefault())
-  win.webContents.on('will-frame-navigate', (e) => { if (!e.url.startsWith('airflow-page://')) e.preventDefault() })
+  // The preview shows pages of agents and what runs on this computer. What such a site embeds is its own business.
+  win.webContents.on('will-frame-navigate', (e) => { const up = e.frame?.parent; if (!e.url.startsWith('airflow-page://') && !isLocal(e.url) && !(up && up !== win?.webContents.mainFrame)) e.preventDefault() })
+  // A page that reloads leaves its terminals behind, with nobody to look at them.
+  win.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) terminals.stop() })
   if (process.env.ELECTRON_RENDERER_URL && !app.isPackaged) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
@@ -291,7 +353,7 @@ app.on('open-url', (e, url) => { e.preventDefault(); takeLink(url) })
 app.on('second-instance', (_e, argv) => { win?.show(); win?.focus(); takeLink(argv.find((a) => a.startsWith('airflow://'))) })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 app.on('activate', () => { if (!win && app.isReady()) openWindow() })
-app.on('before-quit', () => { host?.close(); monitor?.stop(); engine?.stop() })
+app.on('before-quit', () => { terminals.stop(); host?.close(); monitor?.stop(); engine?.stop() })
 
 void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_w, permission, done) => done(permission === 'clipboard-sanitized-write'))

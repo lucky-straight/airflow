@@ -6,11 +6,15 @@ import { join } from 'node:path'
 import * as c from './crypto.ts'
 import { RelayClient, type RelayStatus, type SpaceInfo } from './relay-client.ts'
 import type { LocalHarness, Vault } from './vault.ts'
-import { bodySchema, id as idSchema, liveSchema, type Body, type FileRef, type HarnessConfig, type Live, type SpaceEvent, type SpacePlan } from '../shared/events.ts'
-import { activeMembers, apply, atLeast, backstages, emptySpace, inChannel, type SpaceState } from '../shared/reducer.ts'
+import { bodySchema, id as idSchema, liveSchema, type Access, type Body, type FileRef, type HarnessConfig, type Live, type SpaceEvent, type SpacePlan } from '../shared/events.ts'
+import { activeMembers, apply, atLeast, backstages, emptySpace, has, inChannel, levelIn, reads, type SpaceState } from '../shared/reducer.ts'
 
 interface Envelope { seq: number; epoch: number; data: string }
-export interface Space { id: string; state: SpaceState; events: SpaceEvent[]; ring: string[]; seq: number; error: string | null; busy: Promise<void> }
+export interface Space {
+  id: string; state: SpaceState; events: SpaceEvent[]; ring: string[]; seq: number; error: string | null; busy: Promise<void>
+  /** Keys of the channels that not everybody may read, the channels with something we could not open, and whether to read it all again. */
+  rooms: Map<string, string[]>; shut: Set<string>; again: boolean
+}
 interface Events {
   status: [RelayStatus]
   space: [Space]
@@ -22,6 +26,10 @@ interface Events {
 }
 /** The room where agents talk to each other. Every space has one. */
 const backstage = (): { name: string; topic: string } => ({ name: 'backstage', topic: t('Agents sort things out with each other in here') })
+const roomRing = (space: string, channel: string, n: number): string => `airflow/room-ring/v1|${space}|${channel}|${n}`
+/** The channel of something that must stay between its readers. */
+const privateTo = (s: SpaceState, b: Body): string | undefined => (b.type === 'message.send' || b.type === 'poll.create' ? b.channel : b.type === 'message.edit' ? s.index.get(b.target)?.channel : undefined)
+const STALE = 'the keys of this channel changed, send it again'
 const ringContext = (space: string, epoch: number): string => `airflow/ring/v1|${space}|${epoch}`
 
 export class Engine extends EventEmitter<Events> {
@@ -60,9 +68,10 @@ export class Engine extends EventEmitter<Events> {
   // --- log -----------------------------------------------------------------
 
   private cacheFile(id: string): string { return join(this.cache, idSchema.parse(id) + '.jsonl') }
-  private loadCache(id: string): void {
-    const s = this.addSpace(id, this.data.spaces[id].keys)
-    const file = this.cacheFile(id)
+  private loadCache(id: string): void { this.replay(this.addSpace(id, this.data.spaces[id].keys)) }
+  /** Reads the log on this computer from the start. */
+  private replay(s: Space): void {
+    const file = this.cacheFile(s.id)
     if (!existsSync(file)) return
     const lines = readFileSync(file, 'utf8').split('\n')
     let good = 0
@@ -76,9 +85,17 @@ export class Engine extends EventEmitter<Events> {
       good++
     }
     if (good !== lines.filter(Boolean).length) writeFileSync(file, lines.slice(0, good).map((l) => l + '\n').join(''))
+    this.reread(s)
+  }
+  /** Keys that arrived later open what was written before them, so everything is put in order again. */
+  private reread(s: Space): boolean {
+    if (!s.again) return false
+    s.state = emptySpace(s.id); s.events = []; s.seq = 0; s.again = false; s.shut.clear()
+    this.replay(s)
+    return true
   }
   private addSpace(id: string, ring: string[]): Space {
-    const s: Space = { id, state: emptySpace(id), events: [], ring: [...ring], seq: 0, error: null, busy: Promise.resolve() }
+    const s: Space = { id, state: emptySpace(id), events: [], ring: [...ring], seq: 0, error: null, busy: Promise.resolve(), rooms: new Map(), shut: new Set(), again: false }
     this.spaces.set(id, s)
     return s
   }
@@ -95,11 +112,30 @@ export class Engine extends EventEmitter<Events> {
     let ev: SpaceEvent
     // Anything malformed or forged is skipped, it cannot stop the log.
     try { ev = c.openEvent(key, s.id, e.epoch, e.seq, e.data) } catch { return }
-    const why = apply(s.state, ev)
+    let late = false
+    if (ev.body.type === 'sealed') {
+      const { channel, n, data } = ev.body, key = s.rooms.get(channel)?.[n - 1]
+      if (!key) s.shut.add(channel)
+      // Written with keys that somebody had just lost the right to: nobody reads it.
+      else if (n !== s.state.channels[channel]?.n) late = true
+      else try { const body = c.openRoom(key, s.id, channel, n, ev.author, data); if (privateTo(s.state, body) === channel) ev = { ...ev, body } } catch { /* it stays locked */ }
+    }
+    const why = late ? STALE : apply(s.state, ev)
     s.state.epoch = Math.max(s.state.epoch, e.epoch)
     if (why) { if (fresh && this.identities.has(ev.author)) this.dropped.set(ev.id, why); return }
+    if (ev.body.type === 'channel.access') this.takeRoom(s, ev.body)
     s.events.push(ev)
     this.emit('event', s, ev, fresh)
+  }
+  private takeRoom(s: Space, b: Extract<Body, { type: 'channel.access' }>): void {
+    const sealed = b.keys[this.me.id], had = s.rooms.get(b.channel)?.length ?? 0
+    if (!sealed || had >= b.n) return
+    try {
+      const ring = JSON.parse(this.me.open(sealed, roomRing(s.id, b.channel, b.n))) as string[]
+      if (ring.length !== b.n || c.keyHash(ring[b.n - 1]) !== b.hash) return
+      s.rooms.set(b.channel, ring)
+      if (s.shut.has(b.channel)) s.again = true
+    } catch { /* not for this identity */ }
   }
   private receive(s: Space, list: Envelope[], fresh: boolean): void {
     let text = ''
@@ -111,6 +147,7 @@ export class Engine extends EventEmitter<Events> {
       }
     } catch (err) { s.error = (err as Error).message }
     if (text) appendFileSync(this.cacheFile(s.id), text, { mode: 0o600 })
+    if (this.reread(s)) this.emit('space', s)
   }
   private sync(s: Space): Promise<void> {
     s.busy = s.busy.then(async () => {
@@ -149,7 +186,7 @@ export class Engine extends EventEmitter<Events> {
   }
   /** Spaces made before agents had a room of their own get one, from their owner. */
   private async ensureBackstage(s: Space): Promise<void> {
-    if (!this.making.has(s.id) && s.state.kind === 'team' && s.state.owner === this.me.id && Object.keys(s.state.channels).length && !backstages(s.state).length) await this.publish(s.id, { type: 'channel.create', ...backstage(), agents: true })
+    if (!this.making.has(s.id) && s.state.kind === 'team' && s.state.owner === this.me.id && has(s.state, 'backstage') && Object.keys(s.state.channels).length && !backstages(s.state).length) await this.publish(s.id, { type: 'channel.create', ...backstage(), agents: true })
   }
   /** Everybody has a space of their own from the first minute, so there is always somewhere to work alone. */
   private async ensureHome(): Promise<void> {
@@ -186,8 +223,28 @@ export class Engine extends EventEmitter<Events> {
   private tidy(s: Space): void {
     const stale = (): boolean => this.spaces.has(s.id) && s.state.kind === 'team' && atLeast(s.state, this.me.id, 'admin') &&
       s.events.findLast((e) => e.body.type === 'member.leave' || e.body.type === 'member.remove')?.epoch === s.ring.length
-    if (!stale()) return
-    setTimeout(() => { if (stale()) void this.rotate(s.id).catch(() => {}) }, 2000 + Math.random() * 3000)
+    if (stale()) setTimeout(() => { if (stale()) void this.rotate(s.id).catch(() => {}) }, 2000 + Math.random() * 3000)
+    const uneven = (): string[] => (this.spaces.has(s.id) && atLeast(s.state, this.me.id, 'admin') ? [...s.rooms.keys()].filter((ch) => s.state.channels[ch] && this.keysFor(s, ch, s.state.channels[ch].access)) : [])
+    if (uneven().length) setTimeout(() => { for (const ch of uneven()) void this.setAccess(s.id, ch, s.state.channels[ch].access).catch(() => {}) }, 1000 + Math.random() * 2000)
+  }
+  /** Who should get which keys of a channel. Null when everybody has the right ones already. */
+  private keysFor(s: Space, channel: string, access: Access | null): { fresh: boolean; people: string[] } | null {
+    const ch = s.state.channels[channel], after = { ...s.state, channels: { ...s.state.channels, [channel]: { ...ch, access } } }
+    const readers = activeMembers(s.state).map((m) => m.id).filter((u) => reads(after, u, channel))
+    const fresh = !!access && (ch.n === 0 || ch.holders.some((u) => s.state.members[u]?.active && !readers.includes(u)))
+    const people = fresh ? readers : ch.n ? readers.filter((u) => !ch.holders.includes(u)) : []
+    return people.length ? { fresh, people } : null
+  }
+  /** Decides who reads and writes in a channel. Whoever may not read it does not get its keys, and whoever stops reading it is left with old ones. */
+  async setAccess(id: string, channel: string, access: Access | null): Promise<void> {
+    const s = this.space(id), ch = s.state.channels[channel]
+    if (!ch) throw new Error('that channel is not there any more')
+    const old = s.rooms.get(channel) ?? [], need = this.keysFor(s, channel, access)
+    if (ch.n && old.length !== ch.n) throw new Error('you do not have the keys of this channel yet')
+    if (!ch.n && !access) return
+    const ring = need?.fresh ? [...old, c.newKey()] : old, n = ring.length
+    const keys = Object.fromEntries((need?.people ?? []).map((u) => [u, c.seal(s.state.members[u].boxKey, JSON.stringify(ring), roomRing(id, channel, n))]))
+    await this.publish(id, { type: 'channel.access', channel, access, n, hash: c.keyHash(ring[n - 1]), keys })
   }
   private forget(id: string): void {
     this.spaces.delete(id)
@@ -202,10 +259,24 @@ export class Engine extends EventEmitter<Events> {
 
   /** Signs as `author` (you or one of your harnesses), encrypts, and waits until it is in the log. */
   async publish(spaceId: string, input: Body, author: string = this.me.id): Promise<string> {
+    const plain = bodySchema.parse(input)
+    // The keys of a channel can change while something is being sent: then it goes out once more, with the new ones.
+    try { return await this.put(spaceId, plain, author) } catch (e) { if ((e as Error).message !== STALE) throw e; return this.put(spaceId, plain, author) }
+  }
+  /** What is written in a locked channel leaves this computer with a second lock, for its readers only. */
+  private close(s: Space, body: Body, author: string): Body {
+    const channel = privateTo(s.state, body), room = channel ? s.state.channels[channel] : undefined
+    if (!channel || !room?.access) return body
+    const ring = s.rooms.get(channel)
+    if (levelIn(s.state, this.me.id, channel) !== 'write') throw new Error('not allowed')
+    if (ring?.length !== room.n) throw new Error('the keys of this channel are on their way. Try again when one of the admins is online')
+    return { type: 'sealed', channel, n: room.n, data: c.sealRoom(ring[room.n - 1], s.id, channel, room.n, author, body) }
+  }
+  private async put(spaceId: string, plain: Body, author: string): Promise<string> {
     const s = this.space(spaceId)
     const who = this.identities.get(author)
     if (!who) throw new Error('unknown author')
-    const body = bodySchema.parse(input)
+    const body = this.close(s, plain, author)
     const id = c.newId()
     for (let attempt = 0; ; attempt++) {
       const epoch = s.ring.length
@@ -248,7 +319,7 @@ export class Engine extends EventEmitter<Events> {
       await this.sync(s)
       await this.join(id)
       for (const x of plan?.channels ?? [{ name: kind === 'dm' ? 'direct' : 'general', topic: '' }]) await this.publish(id, { type: 'channel.create', name: x.name, topic: x.topic })
-      if (kind === 'team') await this.publish(id, { type: 'channel.create', ...(plan?.backstage ?? backstage()), agents: true })
+      if (kind === 'team' && plan?.settings?.features?.backstage !== false) await this.publish(id, { type: 'channel.create', ...(plan?.backstage ?? backstage()), agents: true })
       if (plan?.settings || plan?.avatar) await this.publish(id, { type: 'space.update', ...(plan.avatar ? { avatar: plan.avatar } : {}), ...(plan.settings ? { settings: plan.settings } : {}) })
     } finally { this.making.delete(id) }
     return id
@@ -385,7 +456,7 @@ export class Engine extends EventEmitter<Events> {
     return [...this.spaces.values()].flatMap((space) => {
       const h = space.state.harnesses[id]
       if (!h?.active) return []
-      return [{ space, channels: Object.values(space.state.channels).filter((ch) => !ch.archived && inChannel(h, ch.id)).map((ch) => ch.id) }]
+      return [{ space, channels: Object.values(space.state.channels).filter((ch) => !ch.archived && inChannel(space.state, h, ch.id)).map((ch) => ch.id) }]
     })
   }
 }

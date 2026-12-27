@@ -34,7 +34,9 @@ const slides = (): { title: string; text: string; tint: string; stage: ReactNode
 ]
 
 export function Tour({ onDone, last }: { onDone: () => void; last: string }): ReactNode {
-  const [at, setAt] = useState(0), SLIDES = slides()
+  const [at, setAt] = useState(0), [seen, setSeen] = useState(0), SLIDES = slides()
+  // While the page moves nothing else does: the old picture stays as it is and the new one starts when it has arrived.
+  useEffect(() => { if (at === seen) return; const i = setTimeout(() => setSeen(at), 400); return () => clearTimeout(i) }, [at])
   const next = (): void => (at === SLIDES.length - 1 ? onDone() : setAt(at + 1))
   useEffect(() => {
     const key = (e: KeyboardEvent): void => { if (e.key === 'ArrowRight' || (e.key === 'Enter' && document.activeElement === document.body)) next(); if (e.key === 'ArrowLeft') setAt(Math.max(0, at - 1)); if (e.key === 'Escape') onDone() }
@@ -44,7 +46,7 @@ export function Tour({ onDone, last }: { onDone: () => void; last: string }): Re
   return (
     <div className="full tour drag" style={{ '--tint': SLIDES[at].tint } as React.CSSProperties}>
       <button className="button quiet skip" onClick={onDone}>{t('Skip')}</button>
-      <div className="reel" style={{ translate: `${at * -100}% 0` }}>{SLIDES.map((s, i) => <section key={i} inert={i !== at} aria-hidden={i !== at}><div className="stage" style={{ background: s.tint }} aria-hidden>{i === at && s.stage}</div><h1>{s.title}</h1><p>{s.text}</p></section>)}</div>
+      <div className="reel" style={{ translate: `${at * -100}% 0` }}>{SLIDES.map((s, i) => <section key={i} inert={i !== at} aria-hidden={i !== at}><div className="stage" style={{ background: s.tint }} aria-hidden>{i === seen && s.stage}</div><h1>{s.title}</h1><p>{s.text}</p></section>)}</div>
       <footer><button className="icon round" aria-label={t('Back')} disabled={at === 0} onClick={() => setAt(at - 1)}><ArrowLeft size={18} /></button>
         <div className="dots">{SLIDES.map((s, i) => <button key={i} aria-label={s.title} aria-current={i === at} onClick={() => setAt(i)} />)}</div>
         <button className="button primary big" onClick={next}>{at === SLIDES.length - 1 ? last : t('Next')}<ArrowRight size={16} /></button></footer>

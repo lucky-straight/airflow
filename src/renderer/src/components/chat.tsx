@@ -1,19 +1,20 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { AtSign, Bot, CornerUpLeft, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2 } from 'lucide-react'
+import { AtSign, Bot, CornerUpLeft, Eye, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2 } from 'lucide-react'
 import { EMOJI } from '../../../shared/events.ts'
 import { atLeast, eligibleVoters, inChannel, mayInstruct, votesNeeded, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
+import { isCommand, isLocal } from '../../../shared/commands.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, clock, go, isMine, isRequest, liveOf, nameIn, needsMe, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, unread, useStore } from '../store.ts'
+import { act, agentsOf, call, changed, clock, go, isMine, isRequest, levelOf, liveOf, nameIn, needsMe, openSite, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, unread, useStore } from '../store.ts'
 import { Avatar, Button, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
-import { LivePanel } from './harness.tsx'
 import { AtWork, Trace, Typing } from './activity.tsx'
 import { Attachment, sortOf } from './viewer.tsx'
 import { Composer } from './compose.tsx'
+import { Shut } from './people.tsx'
 
 /** Marks @names inside text, leaving code and links alone. */
 const rehypeMentions = (s: SpaceState) => () => (tree: any): void => {
@@ -29,15 +30,16 @@ const rehypeMentions = (s: SpaceState) => () => (tree: any): void => {
 // The highlighter knows many languages and weighs a lot, so it is loaded with the first piece of code.
 let highlight: any = null
 const plain = (n: any): string => (n.type === 'text' ? n.value : (n.children ?? []).map(plain).join(''))
+const langIn = (pre: any): string | null => ([pre.children?.[0]?.properties?.className ?? []].flat().map(String).find((c) => c.startsWith('language-'))?.slice(9) ?? null)
 /** `lang` is there because of the memo: without it the buttons would keep the old language. */
-const Text = memo(function Text({ s, text }: { s: SpaceState; text: string; lang: string }): ReactNode {
+const Text = memo(function Text({ s, text, author }: { s: SpaceState; text: string; lang: string; author: string }): ReactNode {
   const code = text.includes('```')
   const [, ready] = useState(!!highlight)
   useEffect(() => { if (code && !highlight) void import('rehype-highlight').then((m) => { highlight = m.default; ready(true) }) }, [code])
   return (
     <div className="md">
       <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[...(code && highlight ? [[highlight, { detect: false }] as [any, object]] : []), rehypeMentions(s)]}
-        components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>, img: ({ src, alt }) => <a href={String(src)} target="_blank" rel="noreferrer">{alt || t('image')}</a>, pre: ({ children, node }) => <CodeBox text={plain(node).replace(/\n$/, '')}>{children}</CodeBox> }}>{text}</Markdown>
+        components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && isLocal(href)) { e.preventDefault(); openSite(href) } }}>{children}</a>, img: ({ src, alt }) => <a href={String(src)} target="_blank" rel="noreferrer">{alt || t('image')}</a>, pre: ({ children, node }) => <CodeBox text={plain(node).replace(/\n$/, '')} run={isCommand(langIn(node), plain(node)) ? (seen) => import('./terminal.tsx').then((m) => m.runCommand(s, author, plain(node), seen)) : undefined}>{children}</CodeBox> }}>{text}</Markdown>
     </div>
   )
 }, (a, b) => a.text === b.text && a.lang === b.lang)
@@ -59,7 +61,7 @@ export function PollCard({ s, m }: { s: SpaceState; m: Message }): ReactNode {
     <section className={`poll ${p.approval ? 'approval' : ''} ${p.status} ${p.approval && p.result === 2 ? 'denied' : ''}`}>
       <div className="poll-top"><span className="tag">{p.approval ? `${t('Can I?')}${p.capability ? ` (${t(p.capability)})` : ''}` : t('Poll')}</span><Dot state={open ? 'pending' : p.status === 'closed' ? 'offline' : 'done'} /></div>
       <h4>{p.question}</h4>
-      {p.detail && (p.approval ? <CodeBox text={p.detail} copy={false} limit={8} /> : <Text s={s} text={p.detail} lang={language()} />)}
+      {p.detail && (p.approval ? <CodeBox text={p.detail} copy={false} limit={8} /> : <Text s={s} text={p.detail} lang={language()} author={m.author} />)}
       {p.approval
         ? open && allowed
           ? <div className="row">{p.options.map((o, i) => <Button key={o} kind={(i === 0 ? 'primary' : i === 2 ? 'danger' : '') + (p.votes[me] === i ? ' picked' : '')} run={() => call('publish', s.id, { type: 'poll.vote', poll: p.id, option: i })}>{t(o)}<Faces s={s} who={pickers(i)} size={18} /></Button>)}</div>
@@ -97,14 +99,14 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
   const deletable = mine || isMine(h?.owner ?? '') || atLeast(s, me, 'moderator')
   return (
     <article id={'m-' + m.id} onMouseLeave={() => setPicker('')} className={`msg ${mine ? 'mine' : ''} ${h ? 'bot' : ''} ${first ? 'first' : ''}`}>
-      {!mine && <div className="who">{first && <Avatar s={s} id={m.author} size={34} />}</div>}
+      {!mine && <div className={`who ${m.with.length ? 'crowd' : ''}`}>{first && <Avatar s={s} id={m.author} size={34} />}{first && m.with.slice(0, 3).map((x) => <Avatar key={x} s={s} id={x} size={22} />)}</div>}
       <div className="col">
-        {first && !mine && <div className="by"><b>{nameIn(s, m.author)}</b>{h ? <span className="tag">{h.owner === me ? t('your agent') : t('{name}\'s agent', { name: nameIn(s, h.owner) })}</span> : s.kind === 'team' && role && role !== 'member' && <span className={`role ${role}`}>{t(ROLE[role])}</span>}</div>}
+        {first && !mine && <div className="by"><b title={[m.author, ...m.with].map((x) => nameIn(s, x)).join(', ')}>{m.with.length ? t('{a} and {b}', { a: [m.author, ...m.with].slice(0, -1).map((x) => nameIn(s, x)).join(', '), b: nameIn(s, m.with.at(-1)!) }) : nameIn(s, m.author)}</b>{h ? <span className="tag">{m.with.length ? t('worked it out together') : h.owner === me ? t('your agent') : t('{name}\'s agent', { name: nameIn(s, h.owner) })}</span> : s.kind === 'team' && role && role !== 'member' && <span className={`role ${role}`}>{t(ROLE[role])}</span>}</div>}
         {pinned && <span className="pinned"><Pin size={12} />{t('Pinned')}</span>}
         {quoted && !quoted.deleted && <button className="quote" onClick={() => onJump(quoted.id)}><b>{nameIn(s, quoted.author)}</b> {gist(quoted.text) || quoted.files[0]?.name}</button>}
         <div className="line">
           {m.poll ? <PollCard s={s} m={m} /> : editing ? <EditForm s={s} m={m} onDone={() => onEdit(false)} />
-            : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} /></div>}{[true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className="files">{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
+            : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} author={m.author} /></div>}{[true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className="files">{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
           <div className={`meta ${picker ? 'held' : ''}`}><time title={new Date(m.ts).toLocaleString(locale())}>{clock(m.ts)}{m.edited && `, ${t('edited')}`}</time>
             {!editing && <div className="tools">
               <button className="icon" title={t('React')} aria-label={t('React')} aria-expanded={!!picker} onClick={(e) => setPicker(picker ? '' : e.currentTarget.getBoundingClientRect().top < 160 ? 'below' : 'above')}><SmilePlus size={16} /></button>
@@ -112,7 +114,7 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
               {atLeast(s, me, 'member') && <button className="icon" title={pinned ? t('Unpin') : t('Pin')} aria-label={pinned ? t('Unpin') : t('Pin')} aria-pressed={pinned} onClick={() => void publish(s.id, { type: 'message.pin', target: m.id, on: !pinned })}>{pinned ? <PinOff size={15} /> : <Pin size={15} />}</button>}
               {mine && !m.poll && !gif && <button className="icon" title={t('Edit')} aria-label={t('Edit')} onClick={() => onEdit(true)}><Pencil size={15} /></button>}
               {deletable && <button className="icon" title={t('Delete')} aria-label={t('Delete')} onClick={() => void publish(s.id, { type: 'message.delete', target: m.id })}><Trash2 size={15} /></button>}
-              {picker && <div className={`picker ${picker}`}>{EMOJI.map((e) => <button key={e} aria-label={t('React with {emoji}', { emoji: e })} onClick={() => { setPicker(''); void publish(s.id, { type: 'message.react', target: m.id, emoji: e }) }}>{e}</button>)}</div>}
+              {picker && <div className={`picker ${picker}`} onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>{EMOJI.map((e) => <button key={e} aria-label={t('React with {emoji}', { emoji: e })} onClick={() => { setPicker(''); void publish(s.id, { type: 'message.react', target: m.id, emoji: e }) }}>{e}</button>)}</div>}
             </div>}</div>
         </div>
         {m.work && <Trace agent={m.author} w={m.work} />}
@@ -140,7 +142,7 @@ const IDEAS = [
   ['🧹', 'Tidy something up', 'find one messy corner of the code and tell me how you would clean it'], ['🗺️', 'Plan the week', 'look at what is open in this project and put the next steps on the board']
 ] as const
 
-export const Chat = (p: { s: SpaceState; channel: string; quests: ReactNode }): ReactNode => (isRequest(p.s) ? <Request {...p} /> : <Conversation {...p} />)
+export const Chat = (p: { s: SpaceState; channel: string; quests: ReactNode }): ReactNode => (isRequest(p.s) ? <Request {...p} /> : levelOf(p.s, p.channel) === 'none' ? <Shut {...p} /> : <Conversation {...p} />)
 
 function Request({ s, channel }: { s: SpaceState; channel: string }): ReactNode {
   return <div className="page"><Empty art={<Scene name="mail" />} title={t('{name} wants to chat', { name: spaceName(s) })}><p>{t('Here\'s what they wrote. They won\'t know a thing until you accept.')}</p>{s.messages.filter((m) => m.channel === channel && !m.deleted).map((m) => <blockquote key={m.id}>{m.text}</blockquote>)}<div className="row"><Button kind="primary" run={() => call('acceptDirect', s.id)}>{t('Sure, let\'s chat')}</Button><Button run={() => call('leave', s.id)}>{t('Nah')}</Button></div></Empty></div>
@@ -182,26 +184,26 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   }
   useEffect(() => { if (jumpTo && all.some((m) => m.id === jumpTo)) { store.jumpTo = null; jump(jumpTo) } }, [jumpTo])
   const typing = (store.typing[channel] ?? []).filter((x) => Date.now() - x.at < 6000 && !isMine(x.user)).map((x) => x.user)
-  const busy = Object.values(s.harnesses).filter((h) => h.active && inChannel(h, channel)).map((h) => ({ h, l: liveOf(h.id) })).filter((x) => x.l && x.l.state === 'working' && (!x.l.channel || x.l.channel === channel))
+  const busy = Object.values(s.harnesses).filter((h) => h.active && inChannel(s, h, channel)).map((h) => ({ h, l: liveOf(h.id) })).filter((x) => x.l && x.l.state === 'working' && (!x.l.channel || x.l.channel === channel))
   const news = from > 0 ? all.filter((m) => m.seq > from && m.seq <= until && !isMine(m.author)) : [], pinned = s.pins.map((id) => s.index.get(id)!).filter((m) => m && m.channel === channel && !m.deleted).reverse()
   const decisions = all.filter((m) => needsMe(s, m))
   const c = s.channels[channel], home = c.agents ? roomOf(s, null) : undefined
-  const live = pref('live', window.innerWidth > 1180), crew = agentsOf(s).filter((h) => inChannel(h, channel))
+  const live = pref('live', window.innerWidth > 1180), crew = agentsOf(s).filter((h) => inChannel(s, h, channel))
   const rows = useMemo(() => shown.map((m, i) => {
     const p = shown[i - 1]
     const day = !p || new Date(p.ts).toDateString() !== new Date(m.ts).toDateString()
     const fresh = m.seq > from && (!p || p.seq <= from) && from > 0 && !isMine(m.author)
-    return { m, day, fresh, first: day || fresh || p.author !== m.author || m.ts - p.ts > 5 * 60_000 || !!m.replyTo }
+    return { m, day, fresh, first: day || fresh || p.author !== m.author || !!m.with.length || !!p.with.length || m.ts - p.ts > 5 * 60_000 || !!m.replyTo }
   }), [shown.length, shown[0]?.id, last?.id])
   return (
     <div className="with-panel">
       <div className="chat">
-        <header className="top"><h1>{s.kind === 'dm' ? spaceName(s) : <>{c.agents ? <Bot size={17} className="hash" /> : <span className="hash">#</span>}{c.name}</>}</h1>{c.topic && <p>{c.topic}</p>}<span className="grow" />
+        <header className="top"><h1>{s.kind === 'dm' ? spaceName(s) : <button className="room" title={t('Channel settings')} onClick={() => show({ room: { space: s.id, id: channel } })}>{c.agents ? <Bot size={17} className="hash" /> : c.access ? <Lock size={15} className="hash" /> : <span className="hash">#</span>}{c.name}</button>}</h1>{c.topic && <p>{c.topic}</p>}<span className="grow" />
           {decisions.length > 0 && <button className="pill" onClick={() => jump(decisions[0].id)}><Dot state="pending" />{plural(decisions.length, '{n} needs you', '{n} need you')}</button>}
           {pinned.length > 0 && <div className="pins"><button className="icon wide" title={t('Pinned')} aria-label={t('Pinned')} aria-expanded={pins} onClick={() => setPins(!pins)}><Pin size={16} />{pinned.length}</button>
             {pins && <div className="menu" onMouseLeave={() => setPins(false)}>{pinned.map((m) => <button key={m.id} onClick={() => { setPins(false); jump(m.id) }}><Avatar s={s} id={m.author} size={26} /><span><b>{nameIn(s, m.author)}</b><small>{m.poll?.question ?? (gist(m.text) || m.files[0]?.name)}</small></span></button>)}</div>}</div>}
           {s.kind === 'dm' && <button className="icon" title={t('Is it really them?')} aria-label={t('Verify this person')} onClick={() => void act(call<string>('safetyNumber', peerOf(s))).then((n) => { if (n) setNumber(n) })}><ShieldCheck size={17} /></button>}
-          {s.kind === 'team' && !live && <button className="icon" title={t('Show the agents')} aria-label={t('Show the live panel')} onClick={() => setPref('live', true)}><PanelRight size={17} /></button>}</header>
+          {s.kind === 'team' && !live && !store.dock && <button className="icon" title={t('Show the agents')} aria-label={t('Show the live panel')} onClick={() => setPref('live', true)}><PanelRight size={17} /></button>}</header>
         <div className="list" ref={list} onScroll={(e) => {
           // New content also fires scroll events: only moving up means that the reader left the bottom.
           const el = e.currentTarget
@@ -225,11 +227,11 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
         </div>
         <div className="bottom">
           {c.agents ? <div className="agents-only"><Bot size={18} /><p><b>{t('This one is for the agents')}</b>{t('You can read everything. When they need you, they ask in a channel with people.')}</p>{home && <button className="button small" onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: home })}>{t('Go to #{name}', { name: s.channels[home].name })}</button>}</div>
+          : levelOf(s, channel) !== 'write' ? <div className="agents-only"><Eye size={18} /><p><b>{t('You\'re here to read')}</b>{t('Only some people write in this channel. An admin can let you in.')}</p></div>
           : <Composer key={channel} s={s} channel={channel} reply={reply} setReply={setReply} onEditLast={() => { const m = all.findLast((x) => isMine(x.author) && !x.poll && !gifIn(x.text)); if (m) { setEditing(m.id); document.getElementById('m-' + m.id)?.scrollIntoView({ block: 'nearest' }) } }} />}
         </div>
       </div>
       {number && <Dialog title={t('Is it really {name}?', { name: spaceName(s) })} onClose={() => setNumber('')}><p>{t('Read this number to {name} on a call or in person. Same on both screens? Then nobody is listening in.', { name: spaceName(s) })}</p><p className="number">{number}</p></Dialog>}
-      {s.kind === 'team' && <LivePanel s={s} channel={channel} open={live} />}
     </div>
   )
 }

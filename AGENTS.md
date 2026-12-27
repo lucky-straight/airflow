@@ -30,6 +30,9 @@ There is no linter. Follow the style of the file you are in.
 | `src/main/engine.ts`, `crypto.ts`, `vault.ts` | Spaces and keys, cryptography, and the only file with secrets |
 | `src/main/harness-host.ts`, `tools.ts`, `policy.ts` | The local door for harnesses, what they can do, and which permission an action needs |
 | `src/main/connect.ts`, `wake.ts`, `monitor.ts` | Setting up a harness, opening it, following what it does |
+| `src/main/jobs.ts` | Joint answers of several agents, and the cards that the board keeps by itself |
+| `src/main/memory.ts`, `skills.ts`, `endpoints.ts` | The files that an agent starts from, skills from outside, and models of your own |
+| `src/main/terminal.ts`, `src/shared/commands.ts` | The terminal at the side, and what a Run button may run |
 | `src/main/github.ts`, `giphy.ts`, `update.ts` | The outside services |
 | `src/renderer` | The interface, in React |
 | `relay/server.ts` | The relay, one file with its own `package.json` |
@@ -51,7 +54,7 @@ Read before you change them: [security design](docs/security.md), [harness API](
 
 - Text on screen goes through `t()` or `plural()`, and into all four files of `src/shared/lang`, in the same order. A test fails if one is missing.
 - On screen we say agents and Spaces. In the documents, harness.
-- The interface never uses a monospaced font for code. Long lines end with an ellipsis and can always be opened in full.
+- The interface never uses a monospaced font for code. The terminal is the only exception, because programs draw on its grid. Long lines end with an ellipsis and can always be opened in full.
 - No system selectors: use the components in `src/renderer/src/components/ui.tsx`.
 - A new harness tool is added in `src/main/tools.ts`, which serves both MCP and plain HTTP, and in the table of `docs/harness-api.md`.
 - A comment says why, in one or two lines. What the code does should be clear from the code.

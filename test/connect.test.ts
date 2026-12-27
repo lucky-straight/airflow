@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { parse } from 'jsonc-parser'
 import { parse as yaml } from 'yaml'
-import { connect, detect, disconnect, seated, starter, type Machine } from '../src/main/connect.ts'
+import { connect, detect, disconnect, models, projectOf, seated, starter, trusted, type Machine } from '../src/main/connect.ts'
 import type { LocalHarness } from '../src/main/vault.ts'
 import { HARNESS_KINDS, guide } from '../src/shared/harnesses.ts'
 import { tmp } from './helpers.ts'
@@ -90,6 +90,27 @@ test('Claude Code: hooks are merged, the token stays out of git, a chosen status
   assert.equal(execFileSync('git', ['-C', dir, 'status', '--porcelain']).toString(), '')
   await disconnect(m, h)
   assert.deepEqual(parse(get(f)), { ...before, hooks: { Stop: before.hooks.Stop } })
+})
+test('Claude Code: two folders of one repository each keep their own key', { skip: !unix }, async () => {
+  const m = machine(), repo = tmp(), log = join(m.home, 'log'), a = join(repo, 'a'), b = join(repo, "b's $x"); mkdirSync(a); mkdirSync(join(b, 'deep'), { recursive: true })
+  const bin = put(join(m.home, '.local/bin/claude'), `#!/bin/sh\necho "$@" >> '${log}'\n`); execFileSync('chmod', ['+x', bin]); execFileSync('git', ['init', '-q', repo])
+  const one = { ...harness('claude-code', a), id: 'one', token: 'af_one', auto: true }, two = { ...harness('claude-code', b), id: 'two', token: 'af_two', auto: true }, all = [one, two]
+  assert.equal(projectOf(a), projectOf(b)); assert.notEqual(projectOf(a), projectOf(tmp()))
+  await connect(m, one, BASE, false, [one]); await connect(m, two, BASE, false, all)
+  assert.match(get(log), /add-json --scope local airflow .*headersHelper/)
+  const key = (cwd: string): string => execFileSync('/bin/sh', [join(m.data, 'claude-key.sh')], { cwd, encoding: 'utf8' })
+  assert.deepEqual([key(a), key(b), key(join(b, 'deep')), key(tmp())], ['{"Authorization":"Bearer af_one"}', '{"Authorization":"Bearer af_two"}', '{"Authorization":"Bearer af_two"}', '{}'])
+  writeFileSync(log, ''); await disconnect(m, one, all)
+  assert.equal(get(log), '', 'the entry stays for the other one'); assert.deepEqual([key(a), key(b)], ['{}', '{"Authorization":"Bearer af_two"}'])
+  assert.equal(trusted(m, a), false); put(join(m.home, '.claude.json'), JSON.stringify({ projects: { [projectOf(a)]: { hasTrustDialogAccepted: true } } })); assert.equal(trusted(m, a), true)
+})
+test('models: the ones an agent knows, with their provider when it has several', { skip: !unix }, async () => {
+  const m: Machine = { ...machine(), platform: 'darwin' }
+  for (const b of ['hermes', 'goose']) execFileSync('chmod', ['+x', put(join(m.home, '.local/bin', b), '#!/bin/sh\n')])
+  put(join(m.home, '.hermes/config.yaml'), 'model:\n  default: big\n  provider: nous\ncustom_providers:\n  - name: home\n    base_url: http://x\n    model: tiny\n')
+  put(join(m.home, '.hermes/provider_models_cache.json'), JSON.stringify({ nous: { models: ['big', 'org/small', 'no spaces; please'] } }))
+  assert.deepEqual(await models(m, harness('hermes-agent')), ['nous::big', 'custom:home::tiny', 'nous::org/small'])
+  assert.match(starter(m, { ...harness('hermes-agent'), model: 'custom:home::tiny' })!.line, /hermes chat --provider custom:home -m tiny -q/)
 })
 test('the start script survives odd folder names', { skip: !unix }, async () => {
   const m: Machine = { ...machine(), platform: 'darwin' }, dir = join(tmp(), "it's $(touch pwned) here"); mkdirSync(dir)

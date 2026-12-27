@@ -5,7 +5,7 @@ import { COLUMNS, type Column } from '../../../shared/events.ts'
 import { mayInstruct, progress, type SpaceState, type Task } from '../../../shared/reducer.ts'
 import { plural, t } from '../../../shared/i18n.ts'
 import { ago, channelsOf, liveOf, nameIn, openChannel, prefill, roomOf, store } from '../store.ts'
-import { Avatar, Dialog, Empty } from './ui.tsx'
+import { Avatar, Dialog, Empty, Select } from './ui.tsx'
 import { Scene } from './art.tsx'
 
 const TITLE: Record<Column, string> = { backlog: 'Someday', todo: 'Up next', doing: 'Cooking', review: 'Take a look', done: 'Done' }
@@ -24,7 +24,7 @@ export function Board({ s }: { s: SpaceState }): ReactNode {
     <div className="page board">
       <header className="top"><h1>{t('Board')}</h1><p>{t('Your agents keep it up to date on their own')}</p><span className="grow" />
         {people.length > 1 && <div className="who-filter" role="radiogroup" aria-label={t('Who')}>{people.map((x) => <button key={x} role="radio" aria-checked={who === x} title={nameIn(s, x)} onClick={() => setWho(who === x ? '' : x)}><Avatar s={s} id={x} size={26} /></button>)}</div>}
-        {everything.length > 0 && <select aria-label={t('Channel')} value={room} onChange={(e) => setRoom(e.target.value)}><option value="">{t('All channels')}</option>{channelsOf(s).map((c) => <option key={c.id} value={c.id}>#{c.name}</option>)}</select>}</header>
+        {everything.length > 0 && <Select label={t('Channel')} value={room} options={[{ value: '', label: t('All channels') }, ...channelsOf(s).map((c) => ({ value: c.id, label: '#' + c.name }))]} onChange={setRoom} />}</header>
       {everything.length > 0 && <div className="summary"><i><b style={{ width: `${p}%` }} /></i><b>{p}%</b><span>{plural(tasks.filter((x) => x.column === 'doing').length, '{n} card cooking', '{n} cards cooking')}, {plural(tasks.filter((x) => x.column === 'review').length, '{n} to look at', '{n} to look at')}, {t('{n} done', { n: tasks.filter((x) => x.column === 'done').length })}</span></div>}
       {goals.length > 0 && <div className="goals">{goals.map((g) => {
         const own = everything.filter((x) => x.milestone === g.id), done = progress(own), left = own.filter((x) => x.column !== 'done').length

@@ -9,7 +9,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Engine } from '../src/main/engine.ts'
 import { GitHub } from '../src/main/github.ts'
 import { HarnessHost } from '../src/main/harness-host.ts'
-import { codexUsage, Monitor } from '../src/main/monitor.ts'
+import { Monitor } from '../src/main/monitor.ts'
+import { codexUsage } from '../src/main/records.ts'
 import { classifyCommand } from '../src/main/policy.ts'
 import type { LocalHarness } from '../src/main/vault.ts'
 import type { HarnessLive } from '../src/shared/events.ts'
@@ -139,7 +140,7 @@ test('board, polls and settings: a harness follows the rules of the space', asyn
   // The same title changes the card instead of adding another one.
   const after = await call(c, 'update_board', { tasks: [{ title: 'write parser', status: 'done' }] })
   assert.equal(after.milestones[0].progress, 100)
-  assert.equal(after.tasks.length, 1)
+  assert.equal(after.tasks.filter((t: { title: string }) => /parser/i.test(t.title)).length, 1)
   // Its own to-do list ends up on the board, without holding it back.
   await post('/hook', { hook_event_name: 'TaskCreated', task_id: '7', task_subject: 'Draw the map' })
   await post('/hook', { hook_event_name: 'PreToolUse', tool_name: 'TaskUpdate', tool_input: { taskId: '7', status: 'in_progress' } })
@@ -208,6 +209,8 @@ test('files: sent from the working folder only, received on disk', async () => {
 })
 
 test('live state: working tree is measured, privacy switches are respected', async () => {
+  await hook('Write', { file_path: join(dir, 'a.txt') })
+  await hook('Write', { file_path: join(dir, 'shots', 'a.png') })
   writeFileSync(join(dir, 'a.txt'), 'one\ntwo\n')
   const seen: HarnessLive[] = []
   bob.on('live', (_s, _a, l) => { if (l.type === 'harness') seen.push(l) })

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, Copy, Maximize2, Minimize2, X } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { Check, ChevronDown, Copy, Maximize2, Minimize2, Minus, Play, Plus, Search, X } from 'lucide-react'
 import type { SpaceState } from '../../../shared/reducer.ts'
 import type { HarnessLive } from '../../../shared/events.ts'
 import { t } from '../../../shared/i18n.ts'
@@ -90,6 +90,42 @@ export const Field = ({ label, hint, children }: { label: string; hint?: ReactNo
 export function Choice<T extends string>({ value, options, onChange, disabled, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; disabled?: boolean; label: string }): ReactNode {
   return <div className="choice" role="radiogroup" aria-label={label}>{options.map(([v, l]) => <button type="button" role="radio" aria-checked={v === value} disabled={disabled} key={v} className={v === value ? 'on ' + v : ''} onClick={() => onChange(v)}>{l}</button>)}</div>
 }
+export interface Option<T extends string = string> { value: T; label: string; icon?: ReactNode; hint?: string }
+/** A list to pick from, drawn by us: the one of the system looks different on every computer. With `custom`, what is typed can be picked too. */
+export function Select<T extends string>({ value, options, onChange, label, disabled, icon, custom, empty, className = '' }: { value: T; options: Option<T>[]; onChange: (v: T) => void; label: string; disabled?: boolean; icon?: ReactNode; custom?: (typed: string) => string; empty?: string; className?: string }): ReactNode {
+  const id = useId().replace(/\W/g, ''), list = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false), [q, setQ] = useState(''), [at, setAt] = useState(0)
+  const now = options.find((o) => o.value === value), long = options.length > 9 || !!custom, words = q.trim().toLowerCase()
+  const shown = open ? options.filter((o) => !words || `${o.label} ${o.value}`.toLowerCase().includes(words)) : []
+  const extra = !!custom && !!words && !options.some((o) => o.value.toLowerCase() === words), size = shown.length + (extra ? 1 : 0)
+  const pick = (i: number): void => { const v = i < shown.length ? shown[i]?.value : q.trim() as T; list.current?.hidePopover(); if (v !== undefined && v !== value) onChange(v) }
+  useEffect(() => { if (open) box.current?.querySelector(`[data-n='${at}']`)?.scrollIntoView({ block: 'nearest' }) }, [open, at])
+  const key = (e: KeyboardEvent): void => {
+    const to = { ArrowDown: (at + 1) % (size || 1), ArrowUp: (at - 1 + size) % (size || 1), Home: 0, End: size - 1 }[e.key]
+    if (to !== undefined && !(long && (e.key === 'Home' || e.key === 'End'))) { e.preventDefault(); setAt(to) } else if (e.key === 'Enter' || (e.key === ' ' && !long)) { e.preventDefault(); if (size) pick(at) }
+    else if (!long && e.key.length === 1) { const i = shown.findIndex((o, k) => k > at && o.label.toLowerCase().startsWith(e.key.toLowerCase())), j = i < 0 ? shown.findIndex((o) => o.label.toLowerCase().startsWith(e.key.toLowerCase())) : i; if (j >= 0) setAt(j) }
+  }
+  return (
+    <span className={`select ${className}`} style={{ '--anchor': `--s${id}` } as CSSProperties}>
+      <button type="button" disabled={disabled} popoverTarget={id} aria-label={label} aria-haspopup="listbox" aria-expanded={open} title={now?.label ?? value} onKeyDown={(e) => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); list.current?.showPopover() } }}>{now?.icon ?? icon}<span>{now?.label ?? (value || empty)}</span><ChevronDown size={14} /></button>
+      <div id={id} ref={list} popover="auto" className="list-box" tabIndex={-1} onKeyDown={key} onToggle={(e) => { const on = e.newState === 'open'; setOpen(on); if (on) { setQ(''); setAt(Math.max(0, options.findIndex((o) => o.value === value))); if (!long) list.current?.focus() } }}>
+        {long && open && <label className="searchbox"><Search size={14} /><input autoFocus aria-label={t('Search')} placeholder={custom ? t('Search, or type your own') : t('Search')} value={q} onChange={(e) => { setQ(e.target.value); setAt(0) }} /></label>}
+        <div ref={box} role="listbox" aria-label={label}>{shown.map((o, i) => <button type="button" key={o.value} role="option" tabIndex={-1} data-n={i} aria-selected={o.value === value} className={i === at ? 'at' : ''} onMouseMove={() => { if (i !== at) setAt(i) }} onClick={() => pick(i)}>{o.icon}<span>{o.label}{o.hint && <small>{o.hint}</small>}</span>{o.value === value && <Check size={14} strokeWidth={3} />}</button>)}
+          {extra && <button type="button" role="option" tabIndex={-1} data-n={shown.length} aria-selected={false} className={at === shown.length ? 'at' : ''} onMouseMove={() => setAt(shown.length)} onClick={() => pick(shown.length)}><Plus size={14} /><span>{custom!(q.trim())}</span></button>}
+          {open && !size && <p>{t('Nope, nothing')}</p>}</div></div></span>
+  )
+}
+/** A number with its two buttons. */
+export function Stepper({ value, min, max, onChange, label, disabled }: { value: number; min: number; max: number; onChange: (v: number) => void; label: string; disabled?: boolean }): ReactNode {
+  const fit = (n: number): number => Math.min(max, Math.max(min, Math.round(n) || min))
+  return <span className="number-box"><button type="button" aria-label={t('One less')} disabled={disabled || value <= min} onClick={() => onChange(fit(value - 1))}><Minus size={14} /></button><input inputMode="numeric" aria-label={label} disabled={disabled} value={value} onChange={(e) => onChange(fit(Number(e.target.value.replace(/\D/g, ''))))} /><button type="button" aria-label={t('One more')} disabled={disabled || value >= max} onClick={() => onChange(fit(value + 1))}><Plus size={14} /></button></span>
+}
+/** A button that asks twice. The second press is where the first one was, so nobody has to chase it, and a double click does not count. */
+export function Sure({ ask, yes, note, run, kind = 'danger' }: { ask: ReactNode; yes: string; note?: string; run: () => Promise<unknown>; kind?: string }): ReactNode {
+  const [at, setAt] = useState(0)
+  if (!at) return <button type="button" className={`button ${kind}`} onClick={() => setAt(Date.now())}>{ask}</button>
+  return <span className="sure"><Button kind={kind + ' yes'} run={async () => { if (Date.now() - at > 450) await run() }}>{yes}</Button><button type="button" className="button quiet" onClick={() => setAt(0)}>{t('Never mind')}</button>{note && <span className="muted">{note}</span>}</span>
+}
 export const Switch = ({ on, onChange, label, hint, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }): ReactNode => (
   <label className="switch"><span>{label}{hint && <small>{hint}</small>}</span><input type="checkbox" role="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /></label>
 )
@@ -103,7 +139,7 @@ export function Button({ run, children, kind = '', disabled }: { run: () => Prom
   return <button type="button" className={`button ${kind}`} disabled={busy || disabled} onClick={() => { setBusy(true); void act(run()).finally(() => setBusy(false)) }}>{children}</button>
 }
 /** Code stays on its line and ends with an ellipsis. When something is hidden there is always a way to see all of it. */
-export function CodeBox({ text, copy = true, children, limit = 12, open: whole }: { text: string; copy?: boolean; children?: ReactNode; limit?: number; /** Shown in full from the start. */ open?: boolean }): ReactNode {
+export function CodeBox({ text, copy = true, children, limit = 12, open: whole, run }: { /** Runs it in the terminal. It is told whether all of it was in sight. */ run?: (seen: boolean) => Promise<unknown>; text: string; copy?: boolean; children?: ReactNode; limit?: number; /** Shown in full from the start. */ open?: boolean }): ReactNode {
   const ref = useRef<HTMLPreElement>(null)
   const [open, setOpen] = useState(!!whole), [cut, setCut] = useState(false)
   useLayoutEffect(() => {
@@ -115,7 +151,7 @@ export function CodeBox({ text, copy = true, children, limit = 12, open: whole }
   }, [text, open])
   return (
     <div className={`codebox ${open ? 'open' : ''}`}><pre ref={ref} tabIndex={open ? 0 : undefined} style={open ? undefined : { maxHeight: `${limit * 1.55 + 1.6}em` }}>{children ?? text}</pre>
-      {(cut || open || copy) && <div className="codebar">{!whole && (cut || open) && <button type="button" className="ghost" onClick={() => setOpen(!open)}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}{open ? t('Fold it') : t('Show it all')}</button>}{copy && <CopyButton text={text} />}</div>}</div>
+      {(cut || open || copy) && <div className="codebar">{run && <button type="button" className="ghost run" title={t('Run it in the terminal at the side')} onClick={() => void act(run(open || !cut))}><Play size={13} />{t('Run')}</button>}{!whole && (cut || open) && <button type="button" className="ghost" onClick={() => setOpen(!open)}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}{open ? t('Fold it') : t('Show it all')}</button>}{copy && <CopyButton text={text} />}</div>}</div>
   )
 }
 export const CopyLine = ({ text }: { text: string }): ReactNode => <div className="copyline"><code title={text}>{text}</code><CopyButton text={text} /></div>

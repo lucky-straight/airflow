@@ -1,8 +1,11 @@
 appId: it.airflow-net.desktop
 productName: Airflow
-copyright: MIT, tictacguy
+copyright: Copyright (c) 2026 tictacguy, PolyForm Noncommercial 1.0.0
 directories: { output: dist, buildResources: build }
-files: [out/**, package.json]
+files: [out/**, package.json, LICENSE, NOTICE, '!node_modules/node-pty/{src,deps,scripts,third_party,typings,binding.gyp,build}', '!node_modules/node-addon-api', '!**/*.pdb']
+# The terminal is the only native part. It comes ready for every system, and its helper has to be a real file.
+npmRebuild: false
+asarUnpack: ['node_modules/node-pty/**']
 artifactName: Airflow-${os}-${arch}.${ext}
 protocols: [{ name: Airflow, schemes: [airflow] }]
 electronLanguages: [en, it, es, fr, de]
@@ -13,13 +16,14 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
 mac:
+  files: ['!node_modules/node-pty/prebuilds/win32-*']
   category: public.app-category.developer-tools
   target: [{ target: dmg, arch: [arm64, x64] }, { target: zip, arch: [arm64, x64] }]
   # No Apple developer account: the app is signed ad hoc, so macOS asks for a confirmation the first time.
   identity: '-'
   hardenedRuntime: false
   gatekeeperAssess: false
-beforePack: scripts/dmg-hidden.cjs
+beforePack: scripts/before-pack.cjs
 dmg:
   title: Airflow
   # The window takes the size of build/background.png, see scripts/dmg-background.mjs.
@@ -30,5 +34,6 @@ dmg:
     - { x: 170, y: 205 }
     - { x: 490, y: 205, type: link, path: /Applications }
 win:
+  files: ['!node_modules/node-pty/prebuilds/darwin-*', '!node_modules/node-pty/prebuilds/win32-arm64']
   target: [{ target: nsis, arch: [x64] }, { target: zip, arch: [x64] }]
 nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false }

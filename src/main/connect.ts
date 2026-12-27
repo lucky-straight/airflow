@@ -2,7 +2,7 @@
 // It only adds or removes Airflow's entry: comments, order and everything else in the file stay as they are.
 import { t } from '../shared/i18n.ts'
 import { execFile } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, delimiter, dirname, join, relative, resolve } from 'node:path'
 import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser'
 import { parseDocument } from 'yaml'
@@ -13,6 +13,8 @@ export interface Machine { home: string; platform: NodeJS.Platform; env: NodeJS.
 /** `folder` says if it can be set up for one project only: that is what allows several of the same kind. */
 export interface Found { kind: string; auto: boolean; folder: 'must' | 'can' | 'no'; starts: boolean }
 type Path = (string | number)[]
+/** The name of a model goes in a command line, so it has no spaces and no quotes. */
+export const MODEL_NAME = /^[\w.@:/[\]+-]{1,160}$/
 
 // --- finding things on this computer -----------------------------------------
 
@@ -39,10 +41,12 @@ interface Way {
   /** Its settings for one project, when it reads them from there. The first one that exists is used. */
   project?: string[]
   /** How to open it with a first message. Without it, the message goes to the clipboard. */
-  args?: (hello: string) => string[]
+  args?: (hello: string, model: string[]) => string[]
   /** How to open it with a given model. */
   model?: (name: string) => string[]
 }
+/** Agents that work with several providers need to know both: `provider::model`. */
+const pair = (n: string, provider: string, model: string): string[] => { const [p, m] = n.includes('::') ? n.split('::') : [null, n]; return [...(p ? [provider, p] : []), model, m] }
 const inHome = (...p: string[]) => (m: Machine): string[] => p.map((x) => join(m.home, x))
 const firstExisting = (list: string[]): string[] => [list.find(existsSync) ?? list[0]]
 /** Settings of a VS Code extension, in every editor that has it. */
@@ -50,11 +54,11 @@ const extension = (id: string, file: string) => (m: Machine): string[] =>
   ['Code', 'Code - Insiders', 'VSCodium', 'Cursor', 'Windsurf'].map((app) => join(appData(m), app, 'User/globalStorage', id)).filter(existsSync).map((d) => join(d, 'settings', file))
 
 export const WAYS: Record<string, Way> = {
-  'claude-code': { bin: 'claude', traces: () => [], args: (t) => [t], model: (n) => ['--model', n] },
-  codex: { bin: 'codex', traces: inHome('.codex'), files: inHome('.codex/config.toml'), project: ['.codex/config.toml'], args: (t) => [t], model: (n) => ['-m', n] },
-  opencode: { bin: 'opencode', traces: inHome('.config/opencode'), files: (m) => firstExisting(inHome('.config/opencode/opencode.json', '.config/opencode/opencode.jsonc')(m)), project: ['.opencode/opencode.json', '.opencode/opencode.jsonc'], args: (t) => ['--prompt', t], model: (n) => ['-m', n] },
-  'hermes-agent': { bin: 'hermes', traces: inHome('.hermes/config.yaml'), files: inHome('.hermes/config.yaml'), args: (t) => ['chat', '-q', t] },
-  goose: { bin: 'goose', traces: inHome('.config/goose'), files: (m) => [windows(m) ? join(appData(m), 'Block/goose/config/config.yaml') : join(m.home, '.config/goose/config.yaml')], args: (t) => ['run', '-s', '-t', t] },
+  'claude-code': { bin: 'claude', traces: () => [], args: (t, m) => [...m, t], model: (n) => ['--model', n] },
+  codex: { bin: 'codex', traces: inHome('.codex'), files: inHome('.codex/config.toml'), project: ['.codex/config.toml'], args: (t, m) => [...m, t], model: (n) => ['-m', n] },
+  opencode: { bin: 'opencode', traces: inHome('.config/opencode'), files: (m) => firstExisting(inHome('.config/opencode/opencode.json', '.config/opencode/opencode.jsonc')(m)), project: ['.opencode/opencode.json', '.opencode/opencode.jsonc'], args: (t, m) => [...m, '--prompt', t], model: (n) => ['-m', n] },
+  'hermes-agent': { bin: 'hermes', traces: inHome('.hermes/config.yaml'), files: inHome('.hermes/config.yaml'), args: (t, m) => ['chat', ...m, '-q', t], model: (n) => pair(n, '--provider', '-m') },
+  goose: { bin: 'goose', traces: inHome('.config/goose'), files: (m) => [windows(m) ? join(appData(m), 'Block/goose/config/config.yaml') : join(m.home, '.config/goose/config.yaml')], args: (t, m) => ['run', ...m, '-s', '-t', t], model: (n) => pair(n, '--provider', '--model') },
   cursor: { traces: inHome('.cursor'), files: inHome('.cursor/mcp.json'), project: ['.cursor/mcp.json'] },
   windsurf: { traces: inHome('.codeium/windsurf'), files: inHome('.codeium/windsurf/mcp_config.json') },
   zed: { traces: (m) => [windows(m) ? join(appData(m), 'Zed') : join(m.home, '.config/zed')], files: (m) => [windows(m) ? join(appData(m), 'Zed/settings.json') : join(m.home, '.config/zed/settings.json')] },
@@ -71,11 +75,11 @@ export const detect = (m: Machine): Found[] => Object.entries(WAYS).filter(([, w
 
 // --- editing files -----------------------------------------------------------
 
-const read = (file: string): string => (existsSync(file) ? readFileSync(file, 'utf8') : '')
-const name = (m: Machine, file: string): string => (file.startsWith(m.home) ? '~' + file.slice(m.home.length) : file).replaceAll('\\', '/')
+export const read = (file: string): string => (existsSync(file) ? readFileSync(file, 'utf8') : '')
+export const fileName = (m: Machine, file: string): string => (file.startsWith(m.home) ? '~' + file.slice(m.home.length) : file).replaceAll('\\', '/')
 
 /** Keeps a copy of the previous version, then replaces the file in one step. */
-function write(m: Machine, link: string, text: string): void {
+export function write(m: Machine, link: string, text: string): void {
   // Dotfiles are often links into a repository: follow them instead of replacing them.
   const file = existsSync(link) ? realpathSync(link) : link
   if (read(file) === text) return
@@ -90,13 +94,13 @@ function write(m: Machine, link: string, text: string): void {
   const tmp = `${file}.airflow-tmp`
   writeFileSync(tmp, text, { mode }); renameSync(tmp, file)
 }
-function readJson(m: Machine, file: string): { text: string; data: any } {
+export function readJson(m: Machine, file: string): { text: string; data: any } {
   const text = read(file), errors: ParseError[] = []
   const data = text.trim() ? parse(text, errors, { allowTrailingComma: true }) : {}
-  if (errors.length || typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error(t('{file} has a typo in it, so I left it alone. Fix it and try again.', { file: name(m, file) }))
+  if (errors.length || typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error(t('{file} has a typo in it, so I left it alone. Fix it and try again.', { file: fileName(m, file) }))
   return { text: text.trim() ? text : '{}\n', data }
 }
-function setJson(text: string, path: Path, value: unknown): string {
+export function setJson(text: string, path: Path, value: unknown): string {
   const indent = /^\t/m.test(text) ? { insertSpaces: false, tabSize: 1 } : { insertSpaces: true, tabSize: text.match(/^( +)"/m)?.[1].length ?? 2 }
   return applyEdits(text, modify(text, path, value, { formattingOptions: { ...indent, eol: text.includes('\r\n') ? '\r\n' : '\n' } }))
 }
@@ -113,7 +117,7 @@ function edit(m: Machine, kind: string, file: string, entry: ReturnType<typeof e
     write(m, file, entry ? `${rest}${rest ? '\n\n' : ''}${entry.text}\n` : rest + '\n')
   } else if (file.endsWith('.yaml')) {
     const doc = parseDocument(read(file))
-    if (doc.errors.length) throw new Error(t('{file} has a typo in it, so I left it alone. Fix it and try again.', { file: name(m, file) }))
+    if (doc.errors.length) throw new Error(t('{file} has a typo in it, so I left it alone. Fix it and try again.', { file: fileName(m, file) }))
     const spare = kind === 'hermes-agent' ? [path[0], SPARE] : null, had = [path, ...(spare ? [spare] : [])].filter((p) => doc.hasIn(p))
     if (!entry && !had.length) return
     // Hermes only notices that a name is new, so its entry can move between two names.
@@ -155,6 +159,39 @@ function claudeFile(m: Machine, dir: string, base: string, token: string, strict
   if (!on && isOurLine(data.statusLine)) text = setJson(text, ['statusLine'], undefined)
   write(m, file, text)
 }
+/** Claude Code keeps one list of servers per repository, not per folder. This is the folder that its list belongs to. */
+export function projectOf(dir: string): string {
+  let at = existsSync(dir) ? realpathSync(dir) : resolve(dir)
+  const start = at
+  for (;;) {
+    const git = join(at, '.git')
+    if (existsSync(git)) {
+      if (!statSync(git).isFile()) return at
+      const real = resolve(at, read(git).replace(/^gitdir:\s*/, '').trim()), common = read(join(real, 'commondir')).trim()
+      return common ? dirname(resolve(real, common)) : at
+    }
+    const up = dirname(at)
+    if (up === at) return start
+    at = up
+  }
+}
+const siblings = (h: LocalHarness, all: LocalHarness[]): LocalHarness[] => all.filter((x) => x.kind === 'claude-code' && x.id !== h.id && x.dir && h.dir && x.auto && projectOf(x.dir) === projectOf(h.dir))
+/** Two of them in one repository share one entry, so the entry asks this script which key goes with the folder it was opened in. */
+function keyScript(m: Machine, list: LocalHarness[]): string {
+  const file = join(m.data, 'claude-key.sh')
+  const lines = list.flatMap((h) => [...new Set([h.dir!, existsSync(h.dir!) ? realpathSync(h.dir!) : h.dir!])].map((d) => `    ${quote(d)}) printf '%s' '{"Authorization":"Bearer ${h.token}"}'; exit 0 ;;`))
+  mkdirSync(m.data, { recursive: true, mode: 0o700 })
+  writeFileSync(file, `#!/bin/sh\n# Written by Airflow. Tells Claude Code which key belongs to the folder it works in.\nd=$PWD\nwhile :; do\n  case "$d" in\n${lines.join('\n')}\n  esac\n  [ "$d" = / ] && break\n  d=$(dirname "$d")\ndone\nprintf '{}'\n`, { mode: 0o700 })
+  chmodSync(file, 0o700)
+  return file
+}
+/** Claude Code asks once per folder if it can be trusted, and says nothing to us until somebody answers. */
+export function trusted(m: Machine, dir: string): boolean {
+  let projects: Record<string, { hasTrustDialogAccepted?: boolean }>
+  try { projects = JSON.parse(read(join(m.env.CLAUDE_CONFIG_DIR ?? m.home, '.claude.json'))).projects ?? {} } catch { return false }
+  for (const from of [dir, existsSync(dir) ? realpathSync(dir) : dir, projectOf(dir)]) for (let at = from; ; at = dirname(at)) { if (projects[at]?.hasTrustDialogAccepted) return true; if (dirname(at) === at) break }
+  return false
+}
 /** The file holds a private key, so it must never be committed. The list of ignored files is local to the clone. */
 async function keepOutOfGit(m: Machine, dir: string, file: string): Promise<void> {
   let root = realpathSync(dir)
@@ -195,32 +232,39 @@ export const seated = (m: Machine, kind: string, dir: string | null, others: Loc
   return others.find((o) => o.kind === kind && texts.some((x) => x.includes(o.token)))
 }
 /** Returns what was done, in words. */
-export async function connect(m: Machine, h: LocalHarness, base: string, strict: boolean): Promise<string[]> {
+export async function connect(m: Machine, h: LocalHarness, base: string, strict: boolean, all: LocalHarness[] = []): Promise<string[]> {
   const way = WAYS[h.kind]
   if (!way) throw new Error('this one needs a hand from you')
   if (h.kind === 'claude-code') {
     const bin = which(m, 'claude')
     if (!bin) throw new Error('I cannot find the claude command on this computer')
     if (!h.dir || !existsSync(h.dir)) throw new Error('pick a project folder first')
+    const near = siblings(h, all)
+    if (near.length && windows(m)) throw new Error(t('{name} already works in that repository, and on Windows Claude Code has room for one per repository. Pick another one', { name: near[0].name }))
     await keepOutOfGit(m, h.dir, join(h.dir, CLAUDE_FILE))
     claudeFile(m, h.dir, base, h.token, strict, true)
-    await run(m, bin, ['mcp', 'remove', '--scope', 'local', 'airflow'], h.dir).catch(() => {})
-    await run(m, bin, ['mcp', 'add', '--scope', 'local', '--transport', 'http', 'airflow', `${base}/mcp`, '--header', `Authorization: Bearer ${h.token}`], h.dir)
+    const add = near.length ? ['mcp', 'add-json', '--scope', 'local', 'airflow', JSON.stringify({ type: 'http', url: `${base}/mcp`, headersHelper: `/bin/sh ${quote(keyScript(m, [...near, h]))}` })]
+      : ['mcp', 'add', '--scope', 'local', '--transport', 'http', 'airflow', `${base}/mcp`, '--header', `Authorization: Bearer ${h.token}`]
+    // Its command takes a moment to start, so the old entry is taken out only when there is one.
+    await run(m, bin, add, h.dir).catch(async () => { await run(m, bin, ['mcp', 'remove', '--scope', 'local', 'airflow'], h.dir!).catch(() => {}); await run(m, bin, add, h.dir!) })
     return [t('Added Airflow to {place}', { place: `Claude Code (${basename(h.dir)})` }), t('Switched on the permission checks')]
   }
   const files = target(m, h)
   if (!files.length) throw new Error('I cannot find where it keeps its settings')
   if (h.dir && files[0] === projectFile(h.kind, h.dir)) await keepOutOfGit(m, h.dir, files[0])
   for (const f of files) edit(m, h.kind, f, entryFor(h.kind, base, h.token))
-  return files.map((f) => t('Added Airflow to {place}', { place: h.dir && f.startsWith(h.dir) ? join(basename(h.dir), f.slice(h.dir.length)).replaceAll('\\', '/') : name(m, f) }))
+  return files.map((f) => t('Added Airflow to {place}', { place: h.dir && f.startsWith(h.dir) ? join(basename(h.dir), f.slice(h.dir.length)).replaceAll('\\', '/') : fileName(m, f) }))
 }
 /** Takes out only an entry that carries this harness's token. */
-export async function disconnect(m: Machine, h: LocalHarness): Promise<void> {
+export async function disconnect(m: Machine, h: LocalHarness, all: LocalHarness[] = []): Promise<void> {
   const way = WAYS[h.kind]
   if (!way) return
   if (h.kind === 'claude-code') {
     if (!h.dir || !read(join(h.dir, CLAUDE_FILE)).includes(h.token)) return
     claudeFile(m, h.dir, '', h.token, false, false)
+    // The others in this repository still need the entry.
+    const near = siblings(h, all)
+    if (near.length) { keyScript(m, near); return }
     const bin = which(m, 'claude')
     if (bin) await run(m, bin, ['mcp', 'remove', '--scope', 'local', 'airflow'], h.dir).catch(() => {})
     return
@@ -238,32 +282,53 @@ export function newLine(m: Machine, h: LocalHarness, base: string): void { for (
 export function refresh(m: Machine, h: LocalHarness, base: string): void {
   if (h.kind === 'claude-code' && h.auto && h.dir && read(join(h.dir, CLAUDE_FILE)).includes(h.token)) claudeFile(m, h.dir, base, h.token, !!h.strict, true)
 }
-/** Models that this agent can be opened with. Null when Airflow cannot choose one for it. */
+const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'fable', 'opusplan', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2']
+/** A setting of a YAML file that may not be there. */
+const yamlOf = (file: string): any => { try { return parseDocument(read(file)).toJS() ?? {} } catch { return {} } }
+const jsonOf = (file: string): any => { try { return parse(read(file)) ?? {} } catch { return {} } }
+/** Models that this agent can be opened with, the ones it already knows of. Null when Airflow cannot choose one for it. */
 export async function models(m: Machine, h: LocalHarness): Promise<string[] | null> {
   const way = WAYS[h.kind], bin = way?.model && way.bin && which(m, way.bin)
   if (!bin) return null
-  // Names that always mean the latest of each family.
-  if (h.kind === 'claude-code') return ['opus', 'sonnet', 'haiku', 'fable']
+  const tidy = (list: unknown[]): string[] => [...new Set(list.filter((x): x is string => typeof x === 'string' && MODEL_NAME.test(x)))].slice(0, 600)
+  if (h.kind === 'claude-code') {
+    // Short names always mean the latest of each family. It also keeps a list of the ones that an account has on top.
+    const extra = jsonOf(join(m.env.CLAUDE_CONFIG_DIR ?? m.home, '.claude.json')).additionalModelOptionsCache
+    return tidy([...CLAUDE_MODELS, ...(Array.isArray(extra) ? extra.map((x) => x?.value ?? x?.id ?? x) : Object.keys(extra ?? {}))])
+  }
   if (h.kind === 'codex') {
-    try { return (JSON.parse(read(join(m.home, '.codex/models_cache.json'))).models as { slug: string; visibility?: string }[]).filter((x) => x.visibility !== 'hide').map((x) => x.slug).slice(0, 60) } catch { return [] }
+    try { return tidy((JSON.parse(read(join(m.home, '.codex/models_cache.json'))).models as { slug: string; visibility?: string }[]).filter((x) => x.visibility !== 'hide').map((x) => x.slug)) } catch { return [] }
+  }
+  if (h.kind === 'hermes-agent') {
+    const c = yamlOf(join(m.home, '.hermes/config.yaml')), known = jsonOf(join(m.home, '.hermes/provider_models_cache.json')) as Record<string, { models?: unknown }>
+    const names = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : x?.id ?? x?.name)) : Object.keys((v as object) ?? {}))
+    return tidy([
+      ...(c.model?.default ? [c.model.provider ? `${c.model.provider}::${c.model.default}` : c.model.default] : []),
+      ...((c.custom_providers ?? []) as { name: string; model?: string; models?: unknown }[]).flatMap((p) => [...(p.model ? [p.model] : []), ...names(p.models)].map((x) => `custom:${p.name}::${x}`)),
+      ...Object.entries(known).flatMap(([p, v]) => names(v?.models).map((x) => `${p}::${x}`))])
+  }
+  if (h.kind === 'goose') {
+    const c = yamlOf(WAYS.goose.files!(m)[0]), dir = join(dirname(WAYS.goose.files!(m)[0]), 'custom_providers')
+    const own = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => jsonOf(join(dir, f))) : []
+    return tidy([...(c.GOOSE_MODEL ? [c.GOOSE_PROVIDER ? `${c.GOOSE_PROVIDER}::${c.GOOSE_MODEL}` : c.GOOSE_MODEL] : []), ...own.flatMap((p) => ((p.models ?? []) as { name: string }[]).map((x) => `${p.name}::${x.name}`))])
   }
   const cmd = bin.endsWith('.cmd')
-  return new Promise((ok) => execFile(cmd ? `"${bin}"` : bin, ['models'], { cwd: h.dir && existsSync(h.dir) ? h.dir : m.home, timeout: 20_000, env: m.env, shell: cmd, windowsHide: true }, (e, out) => ok(e ? [] : out.split('\n').map((l) => l.trim()).filter((l) => /^[\w.@:/-]+$/.test(l)).slice(0, 200))))
+  return new Promise((ok) => execFile(cmd ? `"${bin}"` : bin, ['models'], { cwd: h.dir && existsSync(h.dir) ? h.dir : m.home, timeout: 20_000, env: m.env, shell: cmd, windowsHide: true }, (e, out) => ok(e ? [] : out.split('\n').map((l) => l.trim()).filter((l) => MODEL_NAME.test(l)).slice(0, 600))))
 }
 const quote = (s: string): string => `'${s.replaceAll("'", "'\\''")}'`
 /** A script that opens the harness in a terminal, and the same thing as a line to paste. It is the harness that runs, in its own window: Airflow only opens the door. */
-export function starter(m: Machine, h: LocalHarness): { file: string; mark: string; pasted: boolean; line: string } | null {
+export function starter(m: Machine, h: LocalHarness, extra: Record<string, string> = {}): { file: string; mark: string; pasted: boolean; line: string; /** Its window has a question that somebody has to answer first. */ asks: boolean } | null {
   const way = WAYS[h.kind], bin = way?.bin && which(m, way.bin)
   if (!way || !bin || (m.platform !== 'darwin' && !windows(m))) return null
-  const args = [...(h.model && way.model ? way.model(h.model) : []), ...(way.args?.(HELLO) ?? [])], dir = h.dir && existsSync(h.dir) ? h.dir : m.home
+  const model = h.model && way.model ? way.model(h.model) : [], args = way.args?.(HELLO, model) ?? model, dir = h.dir && existsSync(h.dir) ? h.dir : m.home
   const folder = join(m.data, 'start'); mkdirSync(folder, { recursive: true, mode: 0o700 })
   // The script notes when it starts and when the agent closes, so that the app can say so.
   const file = join(folder, h.id + (windows(m) ? '.cmd' : '.command')), mark = join(folder, h.id + '.txt')
   // cmd expands % and reads quotes in its own way, so a folder that contains them is refused.
-  if (windows(m) && /["%\r\n]/.test(dir + bin + mark + (h.model ?? ''))) return null
+  if (windows(m) && /["%\r\n]/.test(dir + bin + mark + (h.model ?? '') + Object.values(extra).join(''))) return null
   writeFileSync(file, windows(m)
-    ? `@echo off\r\ncd /d "${dir}"\r\n>"${mark}" echo open\r\ncall "${bin}" ${args.map((a) => `"${a}"`).join(' ')}\r\n>"${mark}" echo closed\r\n`
-    : `#!/bin/sh\ncd ${quote(dir)} || exit 1\nclear\necho open > ${quote(mark)}\n${[bin, ...args].map(quote).join(' ')}\necho closed > ${quote(mark)}\n`, { mode: 0o700 })
+    ? `@echo off\r\ncd /d "${dir}"\r\n>"${mark}" echo open\r\n${Object.entries(extra).map(([k, v]) => `set "${k}=${v}"\r\n`).join('')}call "${bin}" ${args.map((a) => `"${a}"`).join(' ')}\r\n>"${mark}" echo closed\r\n`
+    : `#!/bin/sh\ncd ${quote(dir)} || exit 1\nclear\necho open > ${quote(mark)}\n${Object.entries(extra).map(([k, v]) => `export ${k}=${quote(v)}\n`).join('')}${[bin, ...args].map(quote).join(' ')}\necho closed > ${quote(mark)}\n`, { mode: 0o700 })
   chmodSync(file, 0o700)
-  return { file, mark, pasted: !way.args, line: windows(m) ? `cd /d "${dir}" && ${way.bin} ${args.map((a) => (/^[\w.:/-]+$/.test(a) ? a : `"${a}"`)).join(' ')}` : `cd ${quote(dir)} && ${[way.bin!, ...args].map((a) => (/^[\w.:/-]+$/.test(a) ? a : quote(a))).join(' ')}` }
+  return { file, mark, pasted: !way.args, asks: h.kind === 'claude-code' && !trusted(m, dir), line: windows(m) ? `cd /d "${dir}" && ${way.bin} ${args.map((a) => (/^[\w.:/-]+$/.test(a) ? a : `"${a}"`)).join(' ')}` : `cd ${quote(dir)} && ${[way.bin!, ...args].map((a) => (/^[\w.:/@+-]+$/.test(a) ? a : quote(a))).join(' ')}` }
 }

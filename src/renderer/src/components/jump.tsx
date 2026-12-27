@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, Files, FolderGit2, Hash, Inbox, KanbanSquare, Moon, Plug, ScrollText, Search, Settings, UserPlus, Vote } from 'lucide-react'
 import { t } from '../../../shared/i18n.ts'
 import { act, agentsOf, call, channelsOf, go, moodOf, nameIn, openChannel, peerOf, show, spaceName, store, spacesOf } from '../store.ts'
+import { openAgent } from './agent.tsx'
 import { Avatar, Dot, Logo, TeamMark } from './ui.tsx'
 import { wake } from './harness.tsx'
 
@@ -12,7 +13,7 @@ function spots(): Spot[] {
   return [
     ...teams.flatMap((s) => channelsOf(s).map((c) => ({ key: c.id, icon: c.agents ? <Bot size={18} /> : <Hash size={18} />, title: c.name, where: s.name, go: () => openChannel(s.id, c.id) }))),
     ...[...store.spaces.values()].filter((s) => s.kind === 'dm').map((s) => ({ key: s.id, icon: <Avatar s={s} id={peerOf(s)} size={24} />, title: spaceName(s), where: t('Chat'), go: () => openChannel(s.id, null) })),
-    ...teams.flatMap((s) => agentsOf(s).map((h) => ({ key: s.id + h.id, icon: <Logo kind={h.config.kind} size={24} />, title: h.config.name, where: `${moodOf(h.id).label}, ${h.owner === store.me!.id ? '' : `${nameIn(s, h.owner)}, `}${s.name}`, go: () => go({ at: 'space', space: s.id, tab: 'harnesses', channel: null }) }))),
+    ...teams.flatMap((s) => agentsOf(s).map((h) => ({ key: s.id + h.id, icon: <Logo kind={h.config.kind} size={24} />, title: h.config.name, where: `${moodOf(h.id).label}, ${h.owner === store.me!.id ? '' : `${nameIn(s, h.owner)}, `}${s.name}`, go: () => openAgent(h.id, s.id) }))),
     ...store.me!.harnesses.filter((h) => moodOf(h.id).state === 'offline').map((h) => ({ key: 'wake' + h.id, icon: <Dot state="offline" />, title: t('Wake up {name}', { name: h.name }), where: t('Action'), go: () => void act(wake(h.id, h.kind)) })),
     ...teams.flatMap((s) => [
       { key: s.id + 'board', icon: <KanbanSquare size={18} />, title: t('Board'), where: s.name, go: () => go({ at: 'space' as const, space: s.id, tab: 'board' as const, channel: null }) },

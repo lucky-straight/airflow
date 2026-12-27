@@ -1,14 +1,15 @@
 // What a harness can do in Airflow. The same table serves MCP and the plain HTTP API.
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, extname, join, sep } from 'node:path'
+import { basename, dirname, extname, join, sep } from 'node:path'
 import { z } from 'zod'
 import type { Engine, Space } from './engine.ts'
 import type { GitHub } from './github.ts'
 import type { Monitor } from './monitor.ts'
 import type { LocalHarness } from './vault.ts'
 import { CAPABILITIES, EMOJI, type Body, type FileRef } from '../shared/events.ts'
-import { activeMembers, approved, effectivePolicy, eligibleVoters, inChannel, mayInstruct, progress, votesNeeded, type Message, type SpaceState } from '../shared/reducer.ts'
+import { activeMembers, approved, effectivePolicy, eligibleVoters, has, inChannel, mayInstruct, progress, skillsFor, votesNeeded, type Message, type Skill, type SpaceState } from '../shared/reducer.ts'
+import { crewFor, disband, gather, keepsCards, missing, parts, patience, take, type Crew } from './jobs.ts'
 import { secret } from './policy.ts'
 import { findMentions } from '../shared/mentions.ts'
 
@@ -33,7 +34,7 @@ const nameOf = (s: Space, id: string): string => s.state.harnesses[id]?.config.n
 const people = new Map<string, string>()
 export function withPeople(s: SpaceState, h: { id: string }, channel: string): string {
   if (!s.channels[channel]?.agents) return channel
-  const rooms = Object.values(s.channels).filter((c) => !c.archived && !c.agents && inChannel(s.harnesses[h.id], c.id)), last = people.get(h.id)
+  const rooms = Object.values(s.channels).filter((c) => !c.archived && !c.agents && inChannel(s, s.harnesses[h.id], c.id)), last = people.get(h.id)
   const to = rooms.find((c) => c.id === last) ?? rooms[0]
   if (!to) throw new Error('You are in no channel with people, so nobody can answer.')
   return to.id
@@ -58,6 +59,7 @@ function describe(s: Space, m: Message): Record<string, unknown> {
     from: nameOf(s, m.author), from_role: h ? 'harness' : s.state.members[m.author]?.role ?? 'former member',
     ...(m.deleted ? { deleted: true } : { text: m.text }), ...(m.edited ? { edited: true } : {}),
     ...(m.replyTo ? { reply_to: m.replyTo } : {}),
+    ...(m.with.length ? { together_with: m.with.map((x) => nameOf(s, x)) } : {}),
     ...(m.files.length ? { files: m.files.map((f, index) => ({ index, name: f.name, type: f.mime, bytes: f.size })) } : {}),
     ...(m.poll ? { poll: describePoll(s, m) } : {})
   }
@@ -65,6 +67,8 @@ function describe(s: Space, m: Message): Record<string, unknown> {
 
 /** Polls whose outcome the harness already got as the answer to its own call. */
 export const answered = new Set<string>()
+/** Messages an agent already got in some other way than by waiting. */
+const handed = new Set<string>()
 
 /** What arrived for this harness since its last look: messages addressed to it and answers to its polls. */
 export function pending(engine: Engine, h: LocalHarness): { space: Space; message: Message; decision: boolean }[] {
@@ -75,9 +79,10 @@ export function pending(engine: Engine, h: LocalHarness): { space: Space; messag
     for (let i = s.messages.length - 1; i >= 0; i--) {
       const m = s.messages[i]
       if (m.poll && m.author === h.id && (m.poll.decidedSeq ?? 0) > from && !answered.has(m.id)) mine.unshift({ space, message: m, decision: true })
-      else if (m.seq > from && !m.deleted && !m.poll && inChannel(hs, m.channel) && mayInstruct(s, hs, m.author, s.channels[m.channel].agents)) {
+      else if (m.seq > from && !m.deleted && !m.poll && inChannel(s, hs, m.channel) && mayInstruct(s, hs, m.author, s.channels[m.channel].agents)) {
         const reply = m.replyTo ? s.index.get(m.replyTo)?.author === h.id : false
         const fromPerson = !s.harnesses[m.author]
+        if (handed.has(`${h.id}|${m.id}`)) continue
         if (m.mentions.includes(h.id) || reply || (hs.config.listen === 'all' && fromPerson && !m.mentions.some((x) => s.harnesses[x]))) mine.unshift({ space, message: m, decision: false })
       }
       // Polls stay answerable for a while, so look back a bit further than the cursor.
@@ -145,8 +150,10 @@ async function readable(h: LocalHarness, path: string): Promise<string> {
 
 export async function ask(ctx: Ctx, h: LocalHarness, at: { space: Space; channel: string }, body: Omit<Extract<Body, { type: 'poll.create' }>, 'type' | 'channel'>, seconds: number): Promise<{ space: Space; message: Message }> {
   const id = await ctx.engine.publish(at.space.id, { type: 'poll.create', channel: withPeople(at.space.state, h, at.channel), ...body }, h.id)
-  const message = at.space.state.index.get(id)!
-  if (seconds > 0) await ctx.monitor.during(h.id, 'asks', () => until(ctx, seconds, () => (message.poll!.status === 'open' && ctx.engine.spaces.has(at.space.id) ? null : true)))
+  // The state of a Space can be read again from the start in the meantime, so the poll is looked up every time.
+  const now = (): Message => at.space.state.index.get(id)!
+  if (seconds > 0) await ctx.monitor.during(h.id, 'asks', () => until(ctx, seconds, () => (now().poll!.status === 'open' && ctx.engine.spaces.has(at.space.id) ? null : true)))
+  const message = now()
   if (message.poll!.status !== 'open' && !ctx.signal.aborted) answered.add(id)
   return { space: at.space, message }
 }
@@ -164,14 +171,28 @@ const personId = (s: Space, ref?: string): string | undefined => {
   if (!id) throw new Error(`Nobody here is called ${ref}.`)
   return id
 }
-const board = (s: Space): unknown => ({
+/** Without `all`, only what is still to do: a long history would fill the memory of an agent for nothing. */
+const board = (s: Space, all = true): unknown => ({
   milestones: Object.values(s.state.milestones).map((m) => ({ ...m, progress: progress(Object.values(s.state.tasks).filter((t) => t.milestone === m.id)) })),
-  tasks: Object.values(s.state.tasks).map((t) => ({
+  ...(all ? {} : { finished: Object.values(s.state.tasks).filter((t) => t.column === 'done').length }),
+  tasks: Object.values(s.state.tasks).filter((t) => all || t.column !== 'done').slice(-60).map((t) => ({
     id: t.id, title: t.title, status: t.column, progress: t.progress, assignee: t.assignee && nameOf(s, t.assignee),
     channel: t.channel && channelRef(s, t.channel), milestone: t.milestone && s.state.milestones[t.milestone]?.title, notes: t.notes
   }))
 })
 
+const pageOf = (s: SpaceState, title: string): SpaceState['pages'][string] | undefined => Object.values(s.pages).find((p) => p.title.toLowerCase() === title.trim().toLowerCase())
+/** Puts the files of a skill in a folder of their own. The same version is written only once. */
+async function unpack(engine: Engine, skill: Skill): Promise<string> {
+  const dir = join(tmpdir(), 'airflow-skills', `${skill.id}-${skill.at}`)
+  await Promise.all(skill.files.map(async ({ path, file }) => {
+    const to = join(dir, path)
+    if ((await stat(to).catch(() => null))?.size === file.size) return
+    await mkdir(dirname(to), { recursive: true, mode: 0o700 })
+    await writeFile(to, await engine.download(file), { mode: 0o600 })
+  }))
+  return dir
+}
 type Card = NonNullable<z.infer<typeof cards>>[number]
 /** Adds the cards that are new and changes the others. They all go out together. */
 export async function putCards(engine: Engine, h: LocalHarness, at: { space: Space; channel: string }, list: Card[]): Promise<void> {
@@ -189,8 +210,20 @@ export async function putCards(engine: Engine, h: LocalHarness, at: { space: Spa
 
 /** Agents that already know who and where they are. The others are told together with their first message. */
 export const greeted = new Set<string>()
-function contextOf(h: LocalHarness, engine: Engine): unknown {
-  greeted.add(h.id)
+/** What was told about skills and house rules, to say it again when it changes. */
+const told = new Map<string, string>()
+const lore = (engine: Engine, h: LocalHarness): string => engine.homes(h.id).flatMap(({ space }) => skillsFor(space.state, h.id).map((x) => x.id + x.at)).join()
+/** Contexts are always known. Skills are read when they are needed, so only their name and purpose are here. */
+function loreOf(s: SpaceState, h: LocalHarness): Record<string, unknown> {
+  const mine = skillsFor(s, h.id), skills = mine.filter((x) => x.kind === 'skill'), contexts = mine.filter((x) => x.kind === 'context')
+  let room = 40_000
+  return {
+    ...(contexts.length ? { always_keep_in_mind: contexts.map((x) => ((room -= x.text.length) >= 0 ? { name: x.name, text: x.text } : { name: x.name, about: x.description, read_with: 'use_skill' })) } : {}),
+    ...(skills.length ? { skills: skills.map((x) => ({ name: x.name, use_it_for: x.description })) } : {})
+  }
+}
+function contextOf(h: LocalHarness, { engine, monitor }: Pick<Ctx, 'engine' | 'monitor'>): unknown {
+  greeted.add(h.id); told.set(h.id, lore(engine, h))
   return {
     you: h.name, working_folder: h.dir,
     chats: engine.homes(h.id).map(({ space: s, channels }) => {
@@ -199,14 +232,27 @@ function contextOf(h: LocalHarness, engine: Engine): unknown {
         name: s.state.kind === 'dm' ? 'direct chat' : s.state.name,
         channels: channels.map((id) => ({ id, name: s.state.channels[id].name, topic: s.state.channels[id].topic, ...(s.state.channels[id].agents ? { agents_only: true } : {}) })),
         people: activeMembers(s.state).map((m) => ({ name: m.name, role: m.role, can_instruct_you: mayInstruct(s.state, me, m.id), your_owner: m.id === me.owner })),
-        other_harnesses: Object.values(s.state.harnesses).filter((x) => x.active && x.id !== h.id).map((x) => ({ name: x.config.name, kind: x.config.kind, owner: nameOf(s, x.owner) })),
+        other_harnesses: Object.values(s.state.harnesses).filter((x) => x.active && x.id !== h.id).map((x) => ({ name: x.config.name, kind: x.config.kind, owner: nameOf(s, x.owner), here_now: monitor.awake(x.id), ...(x.repo ? { repository: x.repo } : {}) })),
         permissions: effectivePolicy(s.state, me),
         polls: s.state.settings.polls, approvals: me.config.teamApprovals ? s.state.settings.approvals : 'your owner decides',
-        repositories: s.state.repos, board: board(s)
+        repositories: s.state.repos, ...(has(s.state, 'board') ? { board: board(s, false) } : {}),
+        ...(has(s.state, 'wiki') && Object.keys(s.state.pages).length ? { wiki: Object.values(s.state.pages).sort((a, b) => b.at - a.at).slice(0, 80).map((p) => ({ title: p.title, about: p.summary })) } : {}), ...loreOf(s.state, h)
       }
     }),
     permissions_help: 'allow: go ahead. ask: call request_approval and act only if approved. deny: do not do it.'
   }
+}
+const sharing = (s: Space, h: LocalHarness, c: Crew): unknown => {
+  const names = c.all.filter((x) => x !== h.id).map((x) => '@' + nameOf(s, x)), room = `#${s.state.channels[c.room].name}`
+  return c.lead === h.id
+    ? { others: names, room: c.room, what_to_do: `You were all asked, and one answer is expected. You write it. First talk with ${names.join(', ')} in ${room}: share out the work or compare what you found. Then put everything together in this channel, saying who did what where it matters. If they have not said anything yet, send_message waits for them a little and shows you what they wrote.` }
+    : { others: names, room: c.room, what_to_do: `You were all asked, and one answer is expected. @${nameOf(s, c.lead)} writes it. Do your part with your usual care, then send it to @${nameOf(s, c.lead)} in ${room}, not in this channel.` }
+}
+/** Two agents on the same files get in each other's way, so they are told before they start. */
+function headsUp({ monitor }: Ctx, h: LocalHarness, s: Space): Record<string, unknown> {
+  const mine = s.state.harnesses[h.id].repo ?? h.repo
+  const same = mine ? Object.values(s.state.harnesses).filter((x) => x.active && x.id !== h.id && x.repo === mine && monitor.whereabouts(x.id)?.state === 'working') : []
+  return same.length ? { heads_up: same.map((x) => { const l = monitor.whereabouts(x.id)!; return `@${x.config.name} is working in the same repository right now${l.branch ? `, on branch ${l.branch}` : ''}${l.files.length ? `, and changed ${l.files.slice(0, 5).map((f) => f.path).join(', ')}` : ''}. If you need the same files, agree with it in an agents_only channel first.` }) } : {}
 }
 /** Parks the call until there is something to read. */
 async function listen(h: LocalHarness, ctx: Ctx, seconds?: number): Promise<Record<string, unknown>> {
@@ -220,11 +266,15 @@ async function listen(h: LocalHarness, ctx: Ctx, seconds?: number): Promise<Reco
   markDelivered(ctx.engine, h)
   const last = found.at(-1)!
   focus.set(h.id, { space: last.space.id, channel: last.message.channel })
+  const asked = found.findLast((x) => !x.decision && !x.space.state.harnesses[x.message.author])
+  const crew = asked ? gather(ctx.engine, ctx.monitor, h, asked.space, asked.message) : null
+  if (asked) take(h, asked.space, asked.message, crew)
   if (!last.space.state.channels[last.message.channel].agents) people.set(h.id, last.message.channel)
   ctx.monitor.begin(h.id, last.message.channel)
   return {
-    ...(greeted.has(h.id) ? {} : { context: contextOf(h, ctx.engine) }),
-    messages: found.map(({ space, message, decision }) => ({ ...(decision ? { event: 'your poll was decided' } : {}), ...describe(space, message) })),
+    ...(!greeted.has(h.id) ? { context: contextOf(h, ctx) } : told.get(h.id) !== lore(ctx.engine, h) ? { changed_here: (told.set(h.id, lore(ctx.engine, h)), ctx.engine.homes(h.id).map(({ space }) => ({ chat: space.state.name, ...loreOf(space.state, h) }))) } : {}),
+    messages: found.map(({ space, message, decision }) => ({ ...(decision ? { event: 'your poll was decided' } : {}), ...describe(space, message), ...(crew?.request === message.id ? { shared_with: sharing(space, h, crew) } : {}) })),
+    ...headsUp(ctx, h, last.space),
     note: 'Answer in the same channel with send_message and wait: true, which also brings you the next message.'
   }
 }
@@ -237,7 +287,7 @@ const chatter = new Map<string, number[]>()
 
 export const TOOLS: Tool[] = [
   tool('wait_for_messages', 'Waits until somebody writes to you or a poll of yours is decided, then returns it. The first time it also tells you who and where you are. Call it whenever you are free: it is how people reach you. If it returns nothing, call it again.', false, { timeout_seconds: wait }, async (h, a, ctx) => ({ data: await listen(h, ctx, a.timeout_seconds) })),
-  tool('get_context', 'Who you are, the chats you are in, who may instruct you, which actions need approval, and the board. wait_for_messages already includes it the first time.', true, {}, async (h, _a, { engine }) => ({ data: contextOf(h, engine) })),
+  tool('get_context', 'Who you are, the chats you are in, who may instruct you, which actions need approval, and the board. wait_for_messages already includes it the first time.', true, {}, async (h, _a, ctx) => ({ data: contextOf(h, ctx) })),
   tool('read_messages', 'Earlier messages of a channel, oldest first.', true, { channel, limit: z.number().int().min(1).max(100).optional(), before: z.string().optional().describe('Message id: return what came before it') }, async (h, a, { engine }) => {
     const { space, channel } = findChannel(engine, h, a.channel)
     const until = a.before ? space.state.index.get(a.before)?.seq ?? Infinity : Infinity
@@ -253,7 +303,24 @@ export const TOOLS: Tool[] = [
     tasks: cards, wait: z.boolean().optional().describe('true: after sending, stay on the line and return the next messages, like wait_for_messages. Use it for your last answer, it saves a step.')
   }, async (h, a, ctx) => {
     const { engine } = ctx
-    const at = a.reply_to && !a.channel ? (() => { const f = findMessage(engine, h, a.reply_to!); return { space: f.space, channel: f.message.channel } })() : findChannel(engine, h, a.channel)
+    let at = a.reply_to && !a.channel ? (() => { const f = findMessage(engine, h, a.reply_to!); return { space: f.space, channel: f.message.channel } })() : findChannel(engine, h, a.channel)
+    let crew = crewFor(engine, ctx.monitor, h, at.channel), text = a.text, moved = ''
+    if (crew && crew.lead !== h.id) {
+      // One answer was asked of all of them, so this part goes to the one that writes it.
+      const leadId = crew.lead, lead = nameOf(at.space, leadId)
+      moved = `Sent to @${lead} in #${at.space.state.channels[crew.room].name} instead: it answers for all of you.`
+      at = { space: at.space, channel: crew.room }; crew = null
+      if (!findMentions(at.space.state, text).includes(leadId)) text = `@${lead} ${text}`
+    } else if (crew) {
+      const c = crew
+      if (missing(ctx.monitor, at.space.state, c)) await until(ctx, patience(c), () => (missing(ctx.monitor, at.space.state, c) ? null : true))
+      const fresh = parts(at.space.state, c).filter((m) => m.seq > (h.cursors[at.space.id] ?? 0) && !c.seen.has(m.id))
+      if (fresh.length) {
+        for (const m of fresh) { c.seen.add(m.id); handed.add(`${h.id}|${m.id}`) }
+        return { data: { sent: false, from_the_others: fresh.map((m) => describe(at.space, m)), note: 'Not sent yet: this is what the others wrote. Put it together with yours and call send_message again.' } }
+      }
+    }
+    const together = crew ? [...new Set(parts(at.space.state, crew).map((m) => m.author))] : []
     const agents = at.space.state.channels[at.channel].agents
     if (agents) {
       // Two agents that thank each other forever cost real money to whoever pays for them.
@@ -266,9 +333,11 @@ export const TOOLS: Tool[] = [
       ctx.monitor.takeWork(h.id)
     ])
     // The board follows on its own: a card that cannot be written must not hold back the answer.
+    if (a.tasks) keepsCards(h)
     if (a.tasks) void putCards(engine, h, at, a.tasks).catch(() => {})
-    const id = await engine.publish(at.space.id, { type: 'message.send', channel: at.channel, text: a.text, replyTo: a.reply_to ?? null, mentions: findMentions(at.space.state, a.text), files, ...(work && at.space.state.harnesses[h.id].config.shareActivity ? { work } : {}) }, h.id)
-    return { data: { id, sent_to: channelRef(at.space, at.channel), ...(a.wait ? await listen(h, ctx) : {}) } }
+    const id = await engine.publish(at.space.id, { type: 'message.send', channel: at.channel, text, replyTo: moved ? null : a.reply_to ?? null, mentions: findMentions(at.space.state, text), files, ...(together.length ? { with: together } : {}), ...(work && at.space.state.harnesses[h.id].config.shareActivity ? { work } : {}) }, h.id)
+    if (crew) disband(h)
+    return { data: { id, sent_to: channelRef(at.space, at.channel), ...(moved ? { note: moved } : {}), ...(a.wait ? await listen(h, ctx) : {}) } }
   }),
   tool('edit_message', 'Rewrites one of your messages. Useful for a progress update that stays in place.', false, { message: z.string(), text: z.string().min(1).max(20_000) }, async (h, a, { engine }) => {
     const { space } = findMessage(engine, h, a.message)
@@ -319,8 +388,35 @@ export const TOOLS: Tool[] = [
   }),
   tool('update_board', 'Changes several cards in one call, or returns the board when called with nothing. People only look at the board: keeping it true is your job. A card with the title of an existing one updates it.', false, { tasks: cards, channel }, async (h, a, { engine }) => {
     const at = findChannel(engine, h, a.channel)
-    if (a.tasks) await putCards(engine, h, at, a.tasks)
+    if (a.tasks) { keepsCards(h); await putCards(engine, h, at, a.tasks) }
     return { data: board(at.space) }
+  }),
+  tool('read_wiki', 'The shared memory of a Space. With a title it returns that page, with a query the pages that mention it, with neither the list of all pages.', true, { title: z.string().max(120).optional(), query: z.string().min(2).max(200).optional(), channel }, async (h, a, { engine }) => {
+    const { space } = findChannel(engine, h, a.channel), s = space.state
+    if (!has(s, 'wiki')) throw new Error('This Space has no wiki.')
+    const pages = Object.values(s.pages), short = (p: (typeof pages)[number]): unknown => ({ title: p.title, about: p.summary, by: nameOf(space, p.by), at: new Date(p.at).toISOString() })
+    if (a.title) {
+      const p = pageOf(s, a.title)
+      if (!p) throw new Error('No page has that title. Call read_wiki with nothing to see them all.')
+      return { data: { title: p.title, about: p.summary, text: p.text, version: p.rev, written_by: nameOf(space, p.by), at: new Date(p.at).toISOString(), linked_from: pages.filter((x) => x.text.toLowerCase().includes(`[[${p.title.toLowerCase()}`)).map((x) => x.title) } }
+    }
+    const q = a.query?.toLowerCase()
+    if (!q) return { data: { pages: pages.map(short) } }
+    return { data: { pages: pages.filter((p) => `${p.title} ${p.summary} ${p.text}`.toLowerCase().includes(q)).slice(0, 20).map((p) => { const i = p.text.toLowerCase().indexOf(q); return { ...(short(p) as object), ...(i < 0 ? {} : { excerpt: p.text.slice(Math.max(0, i - 120), i + 240) }) } }) } }
+  }),
+  tool('write_wiki', 'Writes a page of the wiki, for things that will still be true and useful next month: how something works, a decision and its reasons, how to run or release it. Not for news or results of one job. One subject per page, in markdown, with [[Title]] to link other pages. To change a page read it first and pass its version.', false, {
+    title: z.string().min(1).max(120), text: z.string().min(1).max(100_000), summary: z.string().max(300).describe('One line that says what the page is about'), version: z.string().optional().describe('From read_wiki, when the page is already there'), channel
+  }, async (h, a, { engine }) => {
+    const { space } = findChannel(engine, h, a.channel), old = pageOf(space.state, a.title)
+    if (!has(space.state, 'wiki') || space.state.settings.harness.wiki === false) throw new Error('Agents cannot write in the wiki of this Space.')
+    if (old && a.version !== old.rev) throw new Error('That page is already there, or it changed since you read it. Read it with read_wiki, keep what is still true, and pass its version.')
+    const id = await engine.publish(space.id, { type: 'page.write', page: old?.id ?? null, base: old?.rev ?? null, title: a.title, summary: a.summary, text: a.text }, h.id)
+    return { data: { ok: true, version: id } }
+  }),
+  tool('use_skill', 'Opens one of the skills listed in your context: its instructions, and its files saved on this machine. Do it before starting a job the skill is made for.', true, { name: z.string().max(80), channel }, async (h, a, { engine }) => {
+    const skill = engine.homes(h.id).flatMap(({ space }) => skillsFor(space.state, h.id)).find((x) => x.name.toLowerCase() === a.name.trim().toLowerCase())
+    if (!skill) throw new Error('You have no skill with that name.')
+    return { data: { name: skill.name, instructions: skill.text, ...(skill.files.length ? { folder: await unpack(engine, skill), files: skill.files.map((f) => f.path) } : {}) } }
   }),
   tool('get_repository', 'Pull requests, issues, workflow runs and releases of a repository linked to the chat.', true, { repository: z.string().describe('owner/name') }, async (h, a, { engine, github }) => {
     if (!engine.homes(h.id).some(({ space }) => space.state.repos.includes(a.repository) || Object.values(space.state.harnesses).some((x) => x.active && x.repo === a.repository))) throw new Error('That repository is not linked to any of your chats.')
