@@ -7,7 +7,7 @@ export const unb64 = (s: string): Buffer => Buffer.from(s, 'base64url')
 export const newId = (): string => b64(randomBytes(16))
 export const newKey = (): string => b64(randomBytes(32))
 export const sha256 = (b: Uint8Array | string): string => createHash('sha256').update(b).digest('base64url')
-const derive = (secret: Uint8Array, info: string, salt: Uint8Array = Buffer.alloc(0)): Buffer => Buffer.from(hkdfSync('sha256', secret, salt, info, 32))
+export const derive = (secret: Uint8Array, info: string, salt: Uint8Array = Buffer.alloc(0)): Buffer => Buffer.from(hkdfSync('sha256', secret, salt, info, 32))
 
 const PKCS8 = { ed25519: Buffer.from('302e020100300506032b657004220420', 'hex'), x25519: Buffer.from('302e020100300506032b656e04220420', 'hex') }
 const SPKI = { ed25519: Buffer.from('302a300506032b6570032100', 'hex'), x25519: Buffer.from('302a300506032b656e032100', 'hex') }
