@@ -75,11 +75,11 @@ export const detect = (m: Machine): Found[] => Object.entries(WAYS).filter(([, w
 
 // --- editing files -----------------------------------------------------------
 
-const read = (file: string): string => (existsSync(file) ? readFileSync(file, 'utf8') : '')
-const name = (m: Machine, file: string): string => (file.startsWith(m.home) ? '~' + file.slice(m.home.length) : file).replaceAll('\\', '/')
+export const read = (file: string): string => (existsSync(file) ? readFileSync(file, 'utf8') : '')
+export const fileName = (m: Machine, file: string): string => (file.startsWith(m.home) ? '~' + file.slice(m.home.length) : file).replaceAll('\\', '/')
 
 /** Keeps a copy of the previous version, then replaces the file in one step. */
-function write(m: Machine, link: string, text: string): void {
+export function write(m: Machine, link: string, text: string): void {
   // Dotfiles are often links into a repository: follow them instead of replacing them.
   const file = existsSync(link) ? realpathSync(link) : link
   if (read(file) === text) return
@@ -94,13 +94,13 @@ function write(m: Machine, link: string, text: string): void {
   const tmp = `${file}.airflow-tmp`
   writeFileSync(tmp, text, { mode }); renameSync(tmp, file)
 }
-function readJson(m: Machine, file: string): { text: string; data: any } {
+export function readJson(m: Machine, file: string): { text: string; data: any } {
   const text = read(file), errors: ParseError[] = []
   const data = text.trim() ? parse(text, errors, { allowTrailingComma: true }) : {}
-  if (errors.length || typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error(t('{file} has a typo in it, so I left it alone. Fix it and try again.', { file: name(m, file) }))
+  if (errors.length || typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error(t('{file} has a typo in it, so I left it alone. Fix it and try again.', { file: fileName(m, file) }))
   return { text: text.trim() ? text : '{}\n', data }
 }
-function setJson(text: string, path: Path, value: unknown): string {
+export function setJson(text: string, path: Path, value: unknown): string {
   const indent = /^\t/m.test(text) ? { insertSpaces: false, tabSize: 1 } : { insertSpaces: true, tabSize: text.match(/^( +)"/m)?.[1].length ?? 2 }
   return applyEdits(text, modify(text, path, value, { formattingOptions: { ...indent, eol: text.includes('\r\n') ? '\r\n' : '\n' } }))
 }
@@ -117,7 +117,7 @@ function edit(m: Machine, kind: string, file: string, entry: ReturnType<typeof e
     write(m, file, entry ? `${rest}${rest ? '\n\n' : ''}${entry.text}\n` : rest + '\n')
   } else if (file.endsWith('.yaml')) {
     const doc = parseDocument(read(file))
-    if (doc.errors.length) throw new Error(t('{file} has a typo in it, so I left it alone. Fix it and try again.', { file: name(m, file) }))
+    if (doc.errors.length) throw new Error(t('{file} has a typo in it, so I left it alone. Fix it and try again.', { file: fileName(m, file) }))
     const spare = kind === 'hermes-agent' ? [path[0], SPARE] : null, had = [path, ...(spare ? [spare] : [])].filter((p) => doc.hasIn(p))
     if (!entry && !had.length) return
     // Hermes only notices that a name is new, so its entry can move between two names.
@@ -253,7 +253,7 @@ export async function connect(m: Machine, h: LocalHarness, base: string, strict:
   if (!files.length) throw new Error('I cannot find where it keeps its settings')
   if (h.dir && files[0] === projectFile(h.kind, h.dir)) await keepOutOfGit(m, h.dir, files[0])
   for (const f of files) edit(m, h.kind, f, entryFor(h.kind, base, h.token))
-  return files.map((f) => t('Added Airflow to {place}', { place: h.dir && f.startsWith(h.dir) ? join(basename(h.dir), f.slice(h.dir.length)).replaceAll('\\', '/') : name(m, f) }))
+  return files.map((f) => t('Added Airflow to {place}', { place: h.dir && f.startsWith(h.dir) ? join(basename(h.dir), f.slice(h.dir.length)).replaceAll('\\', '/') : fileName(m, f) }))
 }
 /** Takes out only an entry that carries this harness's token. */
 export async function disconnect(m: Machine, h: LocalHarness, all: LocalHarness[] = []): Promise<void> {
@@ -317,7 +317,7 @@ export async function models(m: Machine, h: LocalHarness): Promise<string[] | nu
 }
 const quote = (s: string): string => `'${s.replaceAll("'", "'\\''")}'`
 /** A script that opens the harness in a terminal, and the same thing as a line to paste. It is the harness that runs, in its own window: Airflow only opens the door. */
-export function starter(m: Machine, h: LocalHarness): { file: string; mark: string; pasted: boolean; line: string; /** Its window has a question that somebody has to answer first. */ asks: boolean } | null {
+export function starter(m: Machine, h: LocalHarness, extra: Record<string, string> = {}): { file: string; mark: string; pasted: boolean; line: string; /** Its window has a question that somebody has to answer first. */ asks: boolean } | null {
   const way = WAYS[h.kind], bin = way?.bin && which(m, way.bin)
   if (!way || !bin || (m.platform !== 'darwin' && !windows(m))) return null
   const model = h.model && way.model ? way.model(h.model) : [], args = way.args?.(HELLO, model) ?? model, dir = h.dir && existsSync(h.dir) ? h.dir : m.home
@@ -325,10 +325,10 @@ export function starter(m: Machine, h: LocalHarness): { file: string; mark: stri
   // The script notes when it starts and when the agent closes, so that the app can say so.
   const file = join(folder, h.id + (windows(m) ? '.cmd' : '.command')), mark = join(folder, h.id + '.txt')
   // cmd expands % and reads quotes in its own way, so a folder that contains them is refused.
-  if (windows(m) && /["%\r\n]/.test(dir + bin + mark + (h.model ?? ''))) return null
+  if (windows(m) && /["%\r\n]/.test(dir + bin + mark + (h.model ?? '') + Object.values(extra).join(''))) return null
   writeFileSync(file, windows(m)
-    ? `@echo off\r\ncd /d "${dir}"\r\n>"${mark}" echo open\r\ncall "${bin}" ${args.map((a) => `"${a}"`).join(' ')}\r\n>"${mark}" echo closed\r\n`
-    : `#!/bin/sh\ncd ${quote(dir)} || exit 1\nclear\necho open > ${quote(mark)}\n${[bin, ...args].map(quote).join(' ')}\necho closed > ${quote(mark)}\n`, { mode: 0o700 })
+    ? `@echo off\r\ncd /d "${dir}"\r\n>"${mark}" echo open\r\n${Object.entries(extra).map(([k, v]) => `set "${k}=${v}"\r\n`).join('')}call "${bin}" ${args.map((a) => `"${a}"`).join(' ')}\r\n>"${mark}" echo closed\r\n`
+    : `#!/bin/sh\ncd ${quote(dir)} || exit 1\nclear\necho open > ${quote(mark)}\n${Object.entries(extra).map(([k, v]) => `export ${k}=${quote(v)}\n`).join('')}${[bin, ...args].map(quote).join(' ')}\necho closed > ${quote(mark)}\n`, { mode: 0o700 })
   chmodSync(file, 0o700)
   return { file, mark, pasted: !way.args, asks: h.kind === 'claude-code' && !trusted(m, dir), line: windows(m) ? `cd /d "${dir}" && ${way.bin} ${args.map((a) => (/^[\w.:/-]+$/.test(a) ? a : `"${a}"`)).join(' ')}` : `cd ${quote(dir)} && ${[way.bin!, ...args].map((a) => (/^[\w.:/@+-]+$/.test(a) ? a : quote(a))).join(' ')}` }
 }

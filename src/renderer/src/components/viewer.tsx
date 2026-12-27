@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm'
 import { Download, FolderOpen } from 'lucide-react'
 import type { FileRef } from '../../../shared/events.ts'
 import { t } from '../../../shared/i18n.ts'
-import { act, bytes, call, show, store } from '../store.ts'
+import { act, bytes, call, setDock, show, store } from '../store.ts'
 import { Code } from './code.tsx'
 import { Button, Choice, Dialog } from './ui.tsx'
 
@@ -38,8 +38,10 @@ export function usePicture(f: FileRef): { src: string | undefined; failed: boole
 export const keepPicture = (f: FileRef, url: string): void => { urls.set(f.blob, url) }
 
 export type Viewing = { name: string; ref: FileRef } | { name: string; agent: string; path: string }
-export const viewFile = (ref: FileRef): void => { if (sortOf(ref.name) === 'other') void act(call('saveFile', ref)); else show({ viewer: { name: ref.name, ref } }) }
-export const viewLocal = (agent: string, path: string): void => show({ viewer: { name: path.split('/').at(-1)!, agent, path } })
+/** Pages, documents and code open at the side, so that the chat stays in sight. */
+const beside = (v: Viewing): void => { store.look = { v }; setDock('preview') }
+export const viewFile = (ref: FileRef): void => { if (sortOf(ref.name) === 'other') void act(call('saveFile', ref)); else if (sortOf(ref.name) === 'image') show({ viewer: { name: ref.name, ref } }); else beside({ name: ref.name, ref }) }
+export const viewLocal = (agent: string, path: string): void => beside({ name: path.split('/').at(-1)!, agent, path })
 
 /** Splits a table made of text. Quotes may hold commas and new lines. */
 export function cells(text: string, by: string): string[][] {
@@ -62,28 +64,24 @@ function Page({ html }: { html: string }): ReactNode {
 }
 /** A document, on paper. */
 export const Doc = ({ text, small, onLink }: { text: string; small?: boolean; /** Takes over the links it knows. */ onLink?: (href: string) => boolean }): ReactNode => <article className={`md ${small ? 'note-doc' : 'paper-doc'}`}><Markdown remarkPlugins={[remarkGfm]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && onLink?.(href)) e.preventDefault() }}>{children}</a>, img: ({ alt }) => <em>{alt}</em>, pre: ({ children }) => <pre className="plain-pre">{children}</pre> }}>{text.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<\/?(?:p|div|img|a|br|h[1-6]|picture|source|sub|sup|details|summary|kbd|table|tr|td|th|tbody|thead|b|i|em|strong|span|center)\b[^>]*>/gi, '')}</Markdown></article>
-export function Viewer({ v, onClose }: { v: Viewing; onClose: () => void }): ReactNode {
-  const sort = sortOf(v.name), ref = 'ref' in v ? v.ref : null
+const reading = (v: Viewing): Promise<string> => ('ref' in v ? bytesOf(v.ref).then((d) => new TextDecoder().decode(d)) : call<string>('peek', v.agent, v.path))
+/** What is in a file, shown the way it wants to be shown. */
+export function Look({ v, side }: { v: Viewing; side?: boolean }): ReactNode {
+  const sort = sortOf(v.name), picture = 'ref' in v && sort === 'image' ? v.ref : null, both = sort === 'page' || sort === 'doc' || sort === 'table'
   const [text, setText] = useState<string | null>(null), [problem, setProblem] = useState(''), [source, setSource] = useState(false)
-  const picture = ref && sort === 'image'
-  useEffect(() => {
-    if (picture) return
-    const got = ref ? bytesOf(ref).then((d) => new TextDecoder().decode(d)) : call<string>('peek', (v as { agent: string }).agent, (v as { path: string }).path)
-    got.then(setText, (e: Error) => setProblem(e.message))
-  }, [])
-  const both = sort === 'page' || sort === 'doc' || sort === 'table'
-  const foot = <>{both && <Choice label={t('Show')} value={source ? 'source' : 'nice'} options={[['nice', t('Preview')], ['source', t('Source')]]} onChange={(x) => setSource(x === 'source')} />}<span className="muted cut-line">{ref ? bytes(ref.size) : (v as { path: string }).path}</span><span className="grow" />
-    {ref ? <Button run={() => call('saveFile', ref)}><Download size={14} />{t('Save')}</Button> : <Button run={() => call('reveal', (v as { agent: string }).agent, (v as { path: string }).path)}><FolderOpen size={14} />{t('Show in folder')}</Button>}</>
+  useEffect(() => { if (!picture) reading(v).then(setText, (e: Error) => setProblem(e.message)) }, [])
   return (
-    <Dialog title={v.name} size="view" onClose={onClose} foot={foot}>
-      {problem ? <p className="alert">{t(problem)}</p> : picture ? <Picture f={ref} /> : text === null ? <span className="loading center" />
+    <>{both && <div className="look-bar"><Choice label={t('Show')} value={source ? 'source' : 'nice'} options={[['nice', t('Preview')], ['source', t('Source')]]} onChange={(x) => setSource(x === 'source')} /></div>}
+      {problem ? <p className="alert">{t(problem)}</p> : picture ? <Picture f={picture} /> : text === null ? <span className="loading center" />
         : source || !both ? <Code text={text} path={v.name} />
           : sort === 'page' ? <Page html={text} />
-            : sort === 'doc' ? <Doc text={text} />
-              : <div className="table-wrap"><table>{cells(text, extOf(v.name) === 'tsv' ? '\t' : text.split('\n')[0].includes(';') && !text.split('\n')[0].includes(',') ? ';' : ',').map((r, i) => <tr key={i}>{r.map((c, k) => (i ? <td key={k}>{c}</td> : <th key={k}>{c}</th>))}</tr>)}</table></div>}
-    </Dialog>
+            : sort === 'doc' ? <Doc text={text} small={side} />
+              : <div className="table-wrap"><table>{cells(text, extOf(v.name) === 'tsv' ? '\t' : text.split('\n')[0].includes(';') && !text.split('\n')[0].includes(',') ? ';' : ',').map((r, i) => <tr key={i}>{r.map((c, k) => (i ? <td key={k}>{c}</td> : <th key={k}>{c}</th>))}</tr>)}</table></div>}</>
   )
 }
+export const LookTools = ({ v }: { v: Viewing }): ReactNode => <><span className="muted cut-line" title={'ref' in v ? undefined : v.path}>{'ref' in v ? bytes(v.ref.size) : v.path}</span><span className="grow" />
+  {'ref' in v ? <Button run={() => call('saveFile', v.ref)}><Download size={14} />{t('Save')}</Button> : <Button run={() => call('reveal', v.agent, v.path)}><FolderOpen size={14} />{t('Show in folder')}</Button>}</>
+export const Viewer = ({ v, onClose }: { v: Viewing; onClose: () => void }): ReactNode => <Dialog title={v.name} size="view" onClose={onClose} foot={<LookTools v={v} />}><Look v={v} /></Dialog>
 function Picture({ f }: { f: FileRef }): ReactNode {
   const { src, failed } = usePicture(f)
   return failed ? <p className="alert">{t('This one is gone')}</p> : src ? <img className="full" src={src} alt={f.name} /> : <span className="loading center" />

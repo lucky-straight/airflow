@@ -21,11 +21,13 @@ export const store = {
   view: { at: 'inbox', filter: 'all', open: null } as View, link: null as string | null, toast: null as { text: string; bad: boolean } | null,
   device: null as { userCode: string; url: string } | null,
   /** Windows that can be opened from many places. */
-  connect: null as { space: string | null; kind?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'github' | 'gifs', tour: false, jump: false,
+  connect: null as { space: string | null; kind?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'github' | 'gifs' | 'models', tour: false, jump: false,
   /** Messages from somewhere else, shown for a moment. */
   cards: [] as { space: string; message: string }[],
-  agent: null as { id: string; space: string | null; tab?: 'now' | 'rules' | 'home' | 'limits' } | null,
+  agent: null as { id: string; space: string | null; tab?: 'now' | 'rules' | 'memory' | 'home' | 'limits' } | null,
   person: null as { space: string; id: string } | null, room: null as { space: string; id: string } | null,
+  /** What the side panel shows: a tab of it, or the agents of the channel when null. */
+  dock: null as 'preview' | 'terminal' | null, look: null as { v: Viewing } | { url: string } | null,
   viewer: null as Viewing | null, diff: null as { agent: string; path: string } | null, jumpTo: null as string | null,
   /** Models that each of your agents can be opened with. Null when Airflow cannot choose. */
   models: {} as Record<string, string[] | null>,
@@ -68,6 +70,9 @@ export async function act<T>(work: Promise<T>): Promise<T | undefined> {
 }
 export const publish = (space: string, body: Body): Promise<string | undefined> => act(call<string>('publish', space, body))
 export const show = (patch: Partial<Pick<typeof store, 'connect' | 'agent' | 'person' | 'room' | 'add' | 'settings' | 'tour' | 'fresh' | 'jump' | 'update' | 'viewer' | 'diff' | 'waker' | 'building'>>): void => { Object.assign(store, patch); changed() }
+export function setDock(tab: typeof store.dock): void { store.dock = tab; changed() }
+/** Shows a page of this computer at the side. */
+export function openSite(url: string): void { store.look = { url }; setDock('preview') }
 /** Small choices about how the window looks. They stay on this computer. */
 export const pref = (key: string, fallback: boolean): boolean => { const v = localStorage.getItem(key); return v === null ? fallback : v === '1' }
 export const prefText = <T extends string>(key: string, fallback: T): T => (localStorage.getItem(key) as T | null) ?? fallback
@@ -139,6 +144,8 @@ export async function start(): Promise<void> {
       // People who stopped writing disappear on time, not at the next round.
       if (p.live.type === 'typing') setTimeout(changed, 6100)
     } else if (p.t === 'wake') { const w = (store.waking[p.id] ??= { steps: [], pasted: false }); w.steps = [...w.steps, { step: p.step, at: Date.now() }] } else if (p.t === 'link') store.link = p.link
+    // Its window is loaded with the first terminal, so there is somebody to listen by the time one speaks.
+    else if (p.t === 'term') { void import('./components/terminal.tsx').then((m) => m.terminalSaid(p.id, p.data)); return }
     else if (p.t === 'device') store.device = p
     else if (p.t === 'show') openChannel(p.space, p.channel)
     else if (p.t === 'update') { if (store.update) store.update = { ...store.update, percent: p.percent } }

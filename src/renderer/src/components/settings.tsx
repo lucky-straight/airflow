@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Bell, Blocks, BookOpen, Bot, Cable, Camera, Clapperboard, ExternalLink, FolderGit2, Hash, Image, KanbanSquare, KeyRound, Lock, Palette, Play, ScrollText, Settings2, SlidersHorizontal, UserRound, Users, Vote, WandSparkles } from 'lucide-react'
+import { Bell, Blocks, BookOpen, Bot, Boxes, Cable, Camera, Clapperboard, ExternalLink, FolderGit2, Hash, Image, KanbanSquare, KeyRound, Lock, Palette, Play, ScrollText, Settings2, SlidersHorizontal, UserRound, Users, Vote, WandSparkles } from 'lucide-react'
 import { LANGUAGES, plural, t, type Language } from '../../../shared/i18n.ts'
 import { CAPABILITIES, type DecisionRule, type Feature, type Policy, type Settings } from '../../../shared/events.ts'
 import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, votesNeeded, type SpaceState } from '../../../shared/reducer.ts'
@@ -7,6 +7,7 @@ import { act, call, channelsOf, isMine, show, store, toast, useStore, prefText, 
 import { PolicyEditor } from './connect.tsx'
 import { below, PERM_TEXT, ROLES } from './people.tsx'
 import { Scene } from './art.tsx'
+import { Endpoints } from './endpoints.tsx'
 import { Avatar, Button, Choice, CopyLine, Dialog, Empty, Face, Field, GitHubMark, PicturePick, ROLE, Select, Stepper, Switch, Tabs, TeamMark } from './ui.tsx'
 
 export function Rule({ title, value, onChange, people, approval, disabled }: { title: string; value: DecisionRule; onChange: (r: DecisionRule) => void; people: number; approval?: boolean; disabled: boolean }): ReactNode {
@@ -80,7 +81,7 @@ export function Invite({ s, onClose }: { s: SpaceState; onClose: () => void }): 
   )
 }
 
-const APP_TABS = [['me', 'Me', <UserRound size={16} />], ['look', 'Look', <Palette size={16} />], ['pings', 'Pings', <Bell size={16} />], ['github', 'GitHub', <GitHubMark size={16} />], ['gifs', 'GIFs', <Clapperboard size={16} />], ['wires', 'Connection', <Cable size={16} />], ['key', 'Recovery key', <KeyRound size={16} />]] as const
+const APP_TABS = [['me', 'Me', <UserRound size={16} />], ['look', 'Look', <Palette size={16} />], ['pings', 'Pings', <Bell size={16} />], ['models', 'Your models', <Boxes size={16} />], ['github', 'GitHub', <GitHubMark size={16} />], ['gifs', 'GIFs', <Clapperboard size={16} />], ['wires', 'Connection', <Cable size={16} />], ['key', 'Recovery key', <KeyRound size={16} />]] as const
 export function AppSettings({ onClose }: { onClose: () => void }): ReactNode {
   const { me: m, device, settings } = useStore()
   const me = m!
@@ -109,6 +110,7 @@ export function AppSettings({ onClose }: { onClose: () => void }): ReactNode {
         <p className="muted">{t('GIFs come from Giphy. It wants a key, which is free and yours. When you send a GIF, everybody in the chat downloads it from Giphy, not from Airflow.')}</p>
         <ol className="steps"><li><i>1</i><div><b>{t('Get a key from Giphy')}</b><p>{t('Sign up, press Create an App, choose API and copy the key.')}</p><a className="button" href="https://developers.giphy.com/dashboard/" target="_blank" rel="noreferrer">{t('Open Giphy')}<ExternalLink size={13} /></a></div></li>
           <li><i>2</i><div><b>{t('Paste it here')}</b><form className="inline" onSubmit={(e) => e.preventDefault()}><input type="password" autoComplete="off" aria-label={t('Giphy key')} value={gif} onChange={(e) => setGif(e.target.value)} /><Button kind="primary" disabled={!gif.trim()} run={() => call('giphyKey', gif).then(() => { setGif(''); toast('GIFs are on') })}>{t('Turn on GIFs')}</Button></form></div></li></ol></>)}
+      {tab === 'models' && <Endpoints />}
       {tab === 'wires' && <>{me.hostError && <p className="alert">{t('Agents can\'t get in.')} {t(me.hostError)}</p>}<Field label={t('Port for your agents')} hint={t('Change it only if something else is using it. Agents that Airflow set up get the new one on their own.')}><input inputMode="numeric" maxLength={5} value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))} /></Field>
         <Field label={t('Relay')} hint={t('It passes your messages along and can\'t read them')}><CopyLine text={me.relay} /></Field></>}
       {tab === 'key' && <><Empty small art={<Scene name="sky" width={200} />} title={t('This key is you')}><p>{t('Save it somewhere safe. It opens your account on another computer, and there\'s no password reset if you lose it. Never share it.')}</p>{!key && <Button kind="primary" run={async () => setKey(await call('recoveryKey'))}>{t('Show me the key')}</Button>}</Empty>{key && <CopyLine text={key} />}</>}

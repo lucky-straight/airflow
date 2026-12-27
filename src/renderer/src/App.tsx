@@ -13,6 +13,7 @@ import { Chat } from './components/chat.tsx'
 import { AgentWindow, openAgent } from './components/agent.tsx'
 import { Diff, MyHarnesses, SpaceHarnesses } from './components/harness.tsx'
 import { Viewer } from './components/viewer.tsx'
+import { Dock } from './components/dock.tsx'
 import { WakeWindow } from './components/waking.tsx'
 import { gist } from '../../shared/gif.ts'
 import type { Access } from '../../shared/events.ts'
@@ -69,6 +70,8 @@ export function App(): ReactNode {
   if (!ready) return <Splash />
   if (!me || fresh) return <Suspense fallback={<Splash />}>{me ? <FirstAgent /> : <Welcome />}<Toast t={toast} /></Suspense>
   const space = view.at === 'space' ? spaces.get(view.space) : undefined
+  const talk = view.at === 'inbox' ? spaces.get(view.open?.space ?? '') : view.at === 'space' && view.tab === 'chat' ? space : undefined, at = talk?.kind === 'team' ? roomOf(talk, view.at === 'inbox' ? view.open!.channel : view.at === 'space' ? view.channel : null) : undefined
+  const room0 = talk && at ? { s: talk, channel: at } : null
   const openInvite = (s: SpaceState): void => setInvite(s.id), openTeam = (s: SpaceState, tab: SpaceTab = 'look'): void => setTeam({ id: s.id, tab })
   const quests = <Quests onInvite={openInvite} onPicture={(s) => openTeam(s)} />
   return (
@@ -85,6 +88,7 @@ export function App(): ReactNode {
           {space ? <SpaceView s={space} quests={quests} /> : view.at === 'harnesses' ? <MyHarnesses /> : <InboxView list={waiting} quests={quests} />}
         </Suspense>
       </main>
+      <Dock s={room0?.s ?? null} channel={room0?.channel ?? null} />
       <Suspense>
         {settings && <AppSettings onClose={() => show({ settings: false })} />}
         {connect && <Connect key={connect.kind} s={spaces.get(connect.space ?? '') ?? null} kind={connect.kind} onClose={() => show({ connect: null })} />}

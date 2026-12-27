@@ -1,5 +1,6 @@
 // The only file with secrets: identity seed, space keys, harness tokens.
 // It is encrypted with a key held by the OS (Keychain on macOS, DPAPI on Windows).
+import type { Endpoint } from './endpoints.ts'
 import type { Language } from '../shared/i18n.ts'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -9,7 +10,7 @@ export interface LocalHarness { id: string; seed: string; token: string; name: s
 export interface SpaceKeys { keys: string[]; read: Record<string, number> }
 export interface VaultData {
   seed: string; name: string; avatar: string | null; relay: string; port: number; theme: 'system' | 'light' | 'dark'; notifications: boolean
-  githubToken: string | null; giphyKey?: string | null; language?: Language; version?: string; spaces: Record<string, SpaceKeys>; harnesses: LocalHarness[]
+  endpoints?: Endpoint[]; githubToken: string | null; giphyKey?: string | null; language?: Language; version?: string; spaces: Record<string, SpaceKeys>; harnesses: LocalHarness[]
 }
 export const DEFAULT_RELAY = 'wss://airflow-net.it'
 

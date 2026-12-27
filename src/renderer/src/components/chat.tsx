@@ -6,11 +6,11 @@ import { EMOJI } from '../../../shared/events.ts'
 import { atLeast, eligibleVoters, inChannel, mayInstruct, votesNeeded, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
+import { isCommand, isLocal } from '../../../shared/commands.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, clock, go, isMine, isRequest, levelOf, liveOf, nameIn, needsMe, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, unread, useStore } from '../store.ts'
+import { act, agentsOf, call, changed, clock, go, isMine, isRequest, levelOf, liveOf, nameIn, needsMe, openSite, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, unread, useStore } from '../store.ts'
 import { Avatar, Button, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
-import { LivePanel } from './harness.tsx'
 import { AtWork, Trace, Typing } from './activity.tsx'
 import { Attachment, sortOf } from './viewer.tsx'
 import { Composer } from './compose.tsx'
@@ -30,15 +30,16 @@ const rehypeMentions = (s: SpaceState) => () => (tree: any): void => {
 // The highlighter knows many languages and weighs a lot, so it is loaded with the first piece of code.
 let highlight: any = null
 const plain = (n: any): string => (n.type === 'text' ? n.value : (n.children ?? []).map(plain).join(''))
+const langIn = (pre: any): string | null => ([pre.children?.[0]?.properties?.className ?? []].flat().map(String).find((c) => c.startsWith('language-'))?.slice(9) ?? null)
 /** `lang` is there because of the memo: without it the buttons would keep the old language. */
-const Text = memo(function Text({ s, text }: { s: SpaceState; text: string; lang: string }): ReactNode {
+const Text = memo(function Text({ s, text, author }: { s: SpaceState; text: string; lang: string; author: string }): ReactNode {
   const code = text.includes('```')
   const [, ready] = useState(!!highlight)
   useEffect(() => { if (code && !highlight) void import('rehype-highlight').then((m) => { highlight = m.default; ready(true) }) }, [code])
   return (
     <div className="md">
       <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[...(code && highlight ? [[highlight, { detect: false }] as [any, object]] : []), rehypeMentions(s)]}
-        components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>, img: ({ src, alt }) => <a href={String(src)} target="_blank" rel="noreferrer">{alt || t('image')}</a>, pre: ({ children, node }) => <CodeBox text={plain(node).replace(/\n$/, '')}>{children}</CodeBox> }}>{text}</Markdown>
+        components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && isLocal(href)) { e.preventDefault(); openSite(href) } }}>{children}</a>, img: ({ src, alt }) => <a href={String(src)} target="_blank" rel="noreferrer">{alt || t('image')}</a>, pre: ({ children, node }) => <CodeBox text={plain(node).replace(/\n$/, '')} run={isCommand(langIn(node), plain(node)) ? (seen) => import('./terminal.tsx').then((m) => m.runCommand(s, author, plain(node), seen)) : undefined}>{children}</CodeBox> }}>{text}</Markdown>
     </div>
   )
 }, (a, b) => a.text === b.text && a.lang === b.lang)
@@ -60,7 +61,7 @@ export function PollCard({ s, m }: { s: SpaceState; m: Message }): ReactNode {
     <section className={`poll ${p.approval ? 'approval' : ''} ${p.status} ${p.approval && p.result === 2 ? 'denied' : ''}`}>
       <div className="poll-top"><span className="tag">{p.approval ? `${t('Can I?')}${p.capability ? ` (${t(p.capability)})` : ''}` : t('Poll')}</span><Dot state={open ? 'pending' : p.status === 'closed' ? 'offline' : 'done'} /></div>
       <h4>{p.question}</h4>
-      {p.detail && (p.approval ? <CodeBox text={p.detail} copy={false} limit={8} /> : <Text s={s} text={p.detail} lang={language()} />)}
+      {p.detail && (p.approval ? <CodeBox text={p.detail} copy={false} limit={8} /> : <Text s={s} text={p.detail} lang={language()} author={m.author} />)}
       {p.approval
         ? open && allowed
           ? <div className="row">{p.options.map((o, i) => <Button key={o} kind={(i === 0 ? 'primary' : i === 2 ? 'danger' : '') + (p.votes[me] === i ? ' picked' : '')} run={() => call('publish', s.id, { type: 'poll.vote', poll: p.id, option: i })}>{t(o)}<Faces s={s} who={pickers(i)} size={18} /></Button>)}</div>
@@ -105,7 +106,7 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
         {quoted && !quoted.deleted && <button className="quote" onClick={() => onJump(quoted.id)}><b>{nameIn(s, quoted.author)}</b> {gist(quoted.text) || quoted.files[0]?.name}</button>}
         <div className="line">
           {m.poll ? <PollCard s={s} m={m} /> : editing ? <EditForm s={s} m={m} onDone={() => onEdit(false)} />
-            : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} /></div>}{[true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className="files">{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
+            : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} author={m.author} /></div>}{[true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className="files">{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
           <div className={`meta ${picker ? 'held' : ''}`}><time title={new Date(m.ts).toLocaleString(locale())}>{clock(m.ts)}{m.edited && `, ${t('edited')}`}</time>
             {!editing && <div className="tools">
               <button className="icon" title={t('React')} aria-label={t('React')} aria-expanded={!!picker} onClick={(e) => setPicker(picker ? '' : e.currentTarget.getBoundingClientRect().top < 160 ? 'below' : 'above')}><SmilePlus size={16} /></button>
@@ -202,7 +203,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
           {pinned.length > 0 && <div className="pins"><button className="icon wide" title={t('Pinned')} aria-label={t('Pinned')} aria-expanded={pins} onClick={() => setPins(!pins)}><Pin size={16} />{pinned.length}</button>
             {pins && <div className="menu" onMouseLeave={() => setPins(false)}>{pinned.map((m) => <button key={m.id} onClick={() => { setPins(false); jump(m.id) }}><Avatar s={s} id={m.author} size={26} /><span><b>{nameIn(s, m.author)}</b><small>{m.poll?.question ?? (gist(m.text) || m.files[0]?.name)}</small></span></button>)}</div>}</div>}
           {s.kind === 'dm' && <button className="icon" title={t('Is it really them?')} aria-label={t('Verify this person')} onClick={() => void act(call<string>('safetyNumber', peerOf(s))).then((n) => { if (n) setNumber(n) })}><ShieldCheck size={17} /></button>}
-          {s.kind === 'team' && !live && <button className="icon" title={t('Show the agents')} aria-label={t('Show the live panel')} onClick={() => setPref('live', true)}><PanelRight size={17} /></button>}</header>
+          {s.kind === 'team' && !live && !store.dock && <button className="icon" title={t('Show the agents')} aria-label={t('Show the live panel')} onClick={() => setPref('live', true)}><PanelRight size={17} /></button>}</header>
         <div className="list" ref={list} onScroll={(e) => {
           // New content also fires scroll events: only moving up means that the reader left the bottom.
           const el = e.currentTarget
@@ -231,7 +232,6 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
         </div>
       </div>
       {number && <Dialog title={t('Is it really {name}?', { name: spaceName(s) })} onClose={() => setNumber('')}><p>{t('Read this number to {name} on a call or in person. Same on both screens? Then nobody is listening in.', { name: spaceName(s) })}</p><p className="number">{number}</p></Dialog>}
-      {s.kind === 'team' && <LivePanel s={s} channel={channel} open={live} />}
     </div>
   )
 }

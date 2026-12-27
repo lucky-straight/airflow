@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Brain, ChevronDown, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, PanelRightClose, Plug, Plus, RotateCw, Settings2, Sun } from 'lucide-react'
+import { Brain, ChevronDown, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, Plug, Plus, RotateCw, Settings2, Sun } from 'lucide-react'
 import type { HarnessLive } from '../../../shared/events.ts'
 import { inChannel, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { HELLO, kindLabel } from '../../../shared/harnesses.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, findModels, compact, folderName, isMine, liveOf, moodOf, nameIn, setPref, show, store, spacesOf, toast, useStore } from '../store.ts'
+import { act, agentsOf, call, changed, findModels, compact, folderName, isMine, liveOf, moodOf, nameIn, show, store, spacesOf, toast, useStore } from '../store.ts'
 import { say, Stop } from './activity.tsx'
 import { openAgent } from './agent.tsx'
 import { sortOf, viewLocal } from './viewer.tsx'
@@ -111,15 +111,14 @@ export function Profile({ s, h, onEdit }: { s: SpaceState | null; h: { id: strin
   )
 }
 
-export function LivePanel({ s, channel, open }: { s: SpaceState; channel: string; open: boolean }): ReactNode {
+/** The agents of a channel, live. */
+export function LivePanel({ s, channel }: { s: SpaceState; channel: string }): ReactNode {
   const list = agentsOf(s).filter((h) => inChannel(s, h, channel))
   return (
-    <aside className={`panel ${open ? 'open' : ''}`} inert={!open} aria-label={t('Agents in this channel')}><div className="panel-in">
-      <header className="top"><h2>{t('Live')}{list.length > 0 && <em>{list.length}</em>}</h2><span className="grow" /><button className="icon" title={t('Hide this')} aria-label={t('Hide the live panel')} onClick={() => setPref('live', false)}><PanelRightClose size={17} /></button></header>
-      <div className="panel-body">
-        {list.map((h) => <HarnessCard key={h.id} s={s} h={asCard(h)} onEdit={() => openAgent(h.id, s.id)} />)}
-        {!list.length && <Empty small art={<Scene name="plug" width={200} />} title={t('It\'s quiet in here')}><p>{t('Plug in an agent and watch it work live, right in this spot.')}</p><button className="button" onClick={() => show({ connect: { space: s.id } })}><Plug size={15} />{t('Plug in an agent')}</button></Empty>}
-      </div></div></aside>
+    <div className="panel-body">
+      {list.map((h) => <HarnessCard key={h.id} s={s} h={asCard(h)} onEdit={() => openAgent(h.id, s.id)} />)}
+      {!list.length && <Empty small art={<Scene name="plug" width={200} />} title={t('It\'s quiet in here')}><p>{t('Plug in an agent and watch it work live, right in this spot.')}</p><button className="button" onClick={() => show({ connect: { space: s.id } })}><Plug size={15} />{t('Plug in an agent')}</button></Empty>}
+    </div>
   )
 }
 export function SpaceHarnesses({ s }: { s: SpaceState }): ReactNode {

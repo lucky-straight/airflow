@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, Copy, Maximize2, Minimize2, Minus, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronDown, Copy, Maximize2, Minimize2, Minus, Play, Plus, Search, X } from 'lucide-react'
 import type { SpaceState } from '../../../shared/reducer.ts'
 import type { HarnessLive } from '../../../shared/events.ts'
 import { t } from '../../../shared/i18n.ts'
@@ -139,7 +139,7 @@ export function Button({ run, children, kind = '', disabled }: { run: () => Prom
   return <button type="button" className={`button ${kind}`} disabled={busy || disabled} onClick={() => { setBusy(true); void act(run()).finally(() => setBusy(false)) }}>{children}</button>
 }
 /** Code stays on its line and ends with an ellipsis. When something is hidden there is always a way to see all of it. */
-export function CodeBox({ text, copy = true, children, limit = 12, open: whole }: { text: string; copy?: boolean; children?: ReactNode; limit?: number; /** Shown in full from the start. */ open?: boolean }): ReactNode {
+export function CodeBox({ text, copy = true, children, limit = 12, open: whole, run }: { /** Runs it in the terminal. It is told whether all of it was in sight. */ run?: (seen: boolean) => Promise<unknown>; text: string; copy?: boolean; children?: ReactNode; limit?: number; /** Shown in full from the start. */ open?: boolean }): ReactNode {
   const ref = useRef<HTMLPreElement>(null)
   const [open, setOpen] = useState(!!whole), [cut, setCut] = useState(false)
   useLayoutEffect(() => {
@@ -151,7 +151,7 @@ export function CodeBox({ text, copy = true, children, limit = 12, open: whole }
   }, [text, open])
   return (
     <div className={`codebox ${open ? 'open' : ''}`}><pre ref={ref} tabIndex={open ? 0 : undefined} style={open ? undefined : { maxHeight: `${limit * 1.55 + 1.6}em` }}>{children ?? text}</pre>
-      {(cut || open || copy) && <div className="codebar">{!whole && (cut || open) && <button type="button" className="ghost" onClick={() => setOpen(!open)}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}{open ? t('Fold it') : t('Show it all')}</button>}{copy && <CopyButton text={text} />}</div>}</div>
+      {(cut || open || copy) && <div className="codebar">{run && <button type="button" className="ghost run" title={t('Run it in the terminal at the side')} onClick={() => void act(run(open || !cut))}><Play size={13} />{t('Run')}</button>}{!whole && (cut || open) && <button type="button" className="ghost" onClick={() => setOpen(!open)}>{open ? <Minimize2 size={13} /> : <Maximize2 size={13} />}{open ? t('Fold it') : t('Show it all')}</button>}{copy && <CopyButton text={text} />}</div>}</div>
   )
 }
 export const CopyLine = ({ text }: { text: string }): ReactNode => <div className="copyline"><code title={text}>{text}</code><CopyButton text={text} /></div>

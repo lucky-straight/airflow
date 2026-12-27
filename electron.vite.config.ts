@@ -7,7 +7,7 @@ const devCsp = { name: 'dev-csp', apply: 'serve' as const, transformIndexHtml: (
 export default defineConfig({
   main: {
     define: { 'process.env.AIRFLOW_GITHUB_CLIENT_ID': JSON.stringify(process.env.AIRFLOW_GITHUB_CLIENT_ID ?? '') },
-    build: { externalizeDeps: false, rollupOptions: { input: 'src/main/index.ts', external: ['electron', 'bufferutil', 'utf-8-validate'], output: { format: 'es', entryFileNames: 'index.js' } } }
+    build: { externalizeDeps: false, rollupOptions: { input: 'src/main/index.ts', external: ['electron', 'bufferutil', 'utf-8-validate', 'node-pty'], output: { format: 'es', entryFileNames: 'index.js' } } }
   },
   preload: { build: { externalizeDeps: false, rollupOptions: { input: 'src/preload/index.ts', output: { format: 'cjs', entryFileNames: 'index.cjs' } } } },
   renderer: { root: 'src/renderer', plugins: [react(), devCsp], build: { rollupOptions: { input: 'src/renderer/index.html' }, assetsInlineLimit: 0, minify: true } }
