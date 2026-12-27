@@ -4,10 +4,10 @@
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { _electron, type ElectronApplication, type Page } from 'playwright-core'
+import { _electron, chromium, type ElectronApplication, type Page } from 'playwright-core'
 import electron from 'electron'
 import { startRelay } from '../relay/server.ts'
 
@@ -16,7 +16,7 @@ const out = process.argv[2] ?? 'docs/images'
 const quick = !!process.env.QUICK
 // SHOW=it takes the pictures in another language. LANE=1 lets a second run work next to the first.
 const show = process.env.SHOW, lane = Number(process.env.LANE ?? 0)
-const published = ['chat', 'permissions', 'diff', 'board', 'viewer', 'files', 'agents'], full = !!process.argv[2]
+const published = ['chat', 'permissions', 'diff', 'board', 'viewer', 'files', 'agents', 'web', 'phone'], full = !!process.argv[2]
 mkdirSync(out, { recursive: true })
 const PORT = 47990 + lane, relayDir = mkdtempSync(join(tmpdir(), 'airflow-relay-'))
 const relay = await startRelay({ port: PORT, dataDir: relayDir, origin: `ws://localhost:${PORT}` })
@@ -196,6 +196,21 @@ try {
   await a.getByRole('button', { name: 'Approve', exact: true }).waitFor()
   await a.locator('.hcard .changes li').first().waitFor({ timeout: 12_000 })
   await shot(a, 'chat')
+  // The same account in a browser and on a phone. Needs the web app built for this relay, and a Chromium:
+  // AIRFLOW_WEB_RELAY=ws://localhost:47990 npm run build:web, then CHROME=<path>
+  if (process.env.CHROME && existsSync('out/web/index.html')) {
+    const kinds: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', woff2: 'font/woff2', webp: 'image/webp', png: 'image/png' }
+    const web = createServer((q, r) => { const f = join('out/web', q.url === '/' ? 'index.html' : new URL(q.url!, 'http://x').pathname); if (existsSync(f)) r.writeHead(200, { 'content-type': kinds[f.split('.').at(-1)!] ?? 'application/octet-stream' }).end(readFileSync(f)); else r.writeHead(404).end() }).listen(0, '127.0.0.1')
+    await new Promise((r) => web.once('listening', r)); await call(a, 'setPassword', 'marta', 'correct horse battery')
+    const browser = await chromium.launch({ executablePath: process.env.CHROME })
+    for (const [name, width, height, phone] of [['web', 1200, 800, false], ['phone', 390, 844, true]] as const) {
+      const p = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 3 : 2, isMobile: phone, hasTouch: phone, locale: 'en-US', colorScheme: 'light' })).newPage()
+      await p.goto(`http://localhost:${(web.address() as AddressInfo).port}/`); await p.locator('input[name=username]').fill('marta'); await p.locator('input[name=password]').fill('correct horse battery'); await p.getByRole('button', { name: 'Let me in' }).click()
+      await p.locator('.app').waitFor(); await p.locator('.rail .pic', { hasText: '💎' }).or(p.getByRole('button', { name: 'Tidepool' })).first().click(); await p.locator('.side .item', { hasText: 'backend' }).click(); await p.locator('.bubble').first().waitFor(); await sleep(900)
+      await p.getByText('I am adding a refresh').first().evaluate((x) => x.closest('.msg')!.scrollIntoView({ block: 'start' })); await shot(p, name)
+    }
+    await browser.close(); web.close()
+  }
   await call(a, 'settings', { theme: 'dark' }); await shot(a, 'chat-dark'); await call(a, 'settings', { theme: 'light' })
   if (process.argv[2]) {
     await a.locator('.msg', { hasText: 'nice catch' }).hover(); await shot(a, 'hover-message')
