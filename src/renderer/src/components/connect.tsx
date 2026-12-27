@@ -2,10 +2,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, Check, ChevronDown, ChevronLeft, ExternalLink, FolderOpen, FolderPlus, Leaf, Lock, RotateCw, Search, ShieldCheck, X, Zap } from 'lucide-react'
 import { CAPABILITIES, type Capability, type HarnessConfig, type Policy, type Verdict } from '../../../shared/events.ts'
-import { DEFAULT_POLICY, inChannel, type SpaceState } from '../../../shared/reducer.ts'
+import { DEFAULT_POLICY, effectivePolicy, has, inChannel, instructors, type SpaceState } from '../../../shared/reducer.ts'
 import { enforces, HARNESS_KINDS, kindLabel, type SetupStep } from '../../../shared/harnesses.ts'
 import type { Found } from '../../../main/connect.ts'
-import { t } from '../../../shared/i18n.ts'
+import { plural, t } from '../../../shared/i18n.ts'
 import { act, agentsOf, call, celebrate, channelsOf, folderName, moodOf, openChannel, openRooms, publish, scan, store, spacesOf, useStore } from '../store.ts'
 import { Scene } from './art.tsx'
 import { WakeButton } from './harness.tsx'
@@ -40,7 +40,7 @@ export const configFrom = (s: SpaceState, name: string, kind: string): HarnessCo
   return { name: free, kind, instruct: 'owner', fromHarnesses: false, listen: 'mentions', channels: null, policy: DEFAULT_POLICY, teamApprovals: false, shareActivity: true, shareUsage: false }
 }
 const nickname = (k: string): string => kindLabel(k).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^claude-code$/, 'claude')
-type FormProps = { s: SpaceState; value: HarnessConfig; onChange: (c: HarnessConfig) => void }
+type FormProps = { s: SpaceState; /** An agent that is already there. */ id?: string; value: HarnessConfig; onChange: (c: HarnessConfig) => void }
 /** The choices everybody has to make. */
 function Basics({ s, value: c, onChange }: FormProps): ReactNode {
   return (
@@ -54,19 +54,27 @@ function Basics({ s, value: c, onChange }: FormProps): ReactNode {
     </>
   )
 }
-function Details({ s, value: c, onChange }: FormProps): ReactNode {
-  const rooms = channelsOf(s)
+/** Everywhere, or only in some channels. */
+export function Rooms({ s, value, onChange }: { s: SpaceState; value: string[] | null; onChange: (v: string[] | null) => void }): ReactNode {
+  const rooms = channelsOf(s).filter((c) => !c.agents || has(s, 'backstage'))
+  return <><Switch on={value === null} onChange={(v) => onChange(v ? null : rooms.map((r) => r.id))} label={t('All channels')} hint={value ? t('It only sees the channels you tick here.') : t('It can read and write in every channel, new ones included.')} />
+    {value && <div className="checks">{rooms.map((r) => <label key={r.id}><input type="checkbox" checked={value.includes(r.id)} onChange={(e) => onChange(e.target.checked ? [...value, r.id] : value.filter((x) => x !== r.id))} />{r.agents ? <Bot size={14} /> : r.access ? <Lock size={13} /> : '#'}{r.name}</label>)}</div>}</>
+}
+function Details({ s, id, value: c, onChange }: FormProps): ReactNode {
+  const mine = id ? s.harnesses[id] : undefined, limits = mine?.limits
+  // The strictest of the rules of the Space and what the admins decided for this one.
+  const floor = mine ? effectivePolicy(s, { ...mine, config: { ...mine.config, policy: all('allow') } }) : s.settings.harness.policy
   return (
     <>
+      {limits && <p className="alert">{t('The admins set limits for this one: it listens to {who}, {where}.', { who: t({ owner: 'its owner', admins: 'admins', moderators: 'moderators', members: 'members' }[instructors(mine!)]), where: limits.channels ? plural(limits.channels.length, 'in {n} channel', 'in {n} channels') : t('in every channel') })}</p>}
       <h3>{t('One by one')}</h3>
-      <PolicyEditor value={c.policy} floor={s.settings.harness.policy} onChange={(policy) => onChange({ ...c, policy })} />
+      <PolicyEditor value={c.policy} floor={floor} onChange={(policy) => onChange({ ...c, policy })} />
       <h3>{t('Manners')}</h3>
       <Switch on={c.fromHarnesses} onChange={(fromHarnesses) => onChange({ ...c, fromHarnesses })} label={t('Other agents can call it')} hint={t('They can hand it work anywhere. Off, other agents reach it only in the agents-only channels, as a colleague and not as a boss.')} />
       <Switch on={c.listen === 'all'} onChange={(v) => onChange({ ...c, listen: v ? 'all' : 'mentions' })} label={t('Jump in without being called')} hint={t('It reads every message from the people who can boss it around and answers when it has something to say. Off, it waits for its @name.')} />
       <Switch on={c.teamApprovals} onChange={(teamApprovals) => onChange({ ...c, teamApprovals })} label={t('The others can say yes for me')} hint={s.settings.approvals.voters === 'harness-owner' ? t('When it asks permission, others can approve it too. In this Space each owner decides for their own agents, so nothing changes for now.') : t('When it asks permission, the Space votes and you don\'t have to be there. Off, only you can approve.')} />
       <h3>{t('Where it hangs out')}</h3>
-      <Switch on={c.channels === null} onChange={(v) => onChange({ ...c, channels: v ? null : rooms.map((r) => r.id) })} label={t('All channels')} hint={c.channels ? t('It only sees the channels you tick here.') : t('It can read and write in every channel, new ones included.')} />
-      {c.channels && <div className="checks">{rooms.map((r) => <label key={r.id}><input type="checkbox" checked={c.channels!.includes(r.id)} onChange={(e) => onChange({ ...c, channels: e.target.checked ? [...c.channels!, r.id] : c.channels!.filter((x) => x !== r.id) })} />{r.agents ? <Bot size={14} /> : '#'}{r.name}</label>)}</div>}
+      <Rooms s={s} value={c.channels} onChange={(channels) => onChange({ ...c, channels })} />
       <h3>{t('What the others see')}</h3>
       <Switch on={c.shareActivity} onChange={(shareActivity) => onChange({ ...c, shareActivity })} label={t('What it\'s up to')} hint={t('Status, branch and names of the files it changed. Never what\'s inside them.')} />
       <Switch on={c.shareUsage} onChange={(shareUsage) => onChange({ ...c, shareUsage })} label={t('Its usage and limits')} hint={t('How much of your plan is left, the model and the tokens it used. Handy if you share the work.')} />
@@ -75,7 +83,7 @@ function Details({ s, value: c, onChange }: FormProps): ReactNode {
 }
 /** Everything an agent may and may not do in a Space. */
 export const Rules = (p: FormProps): ReactNode => <><Basics {...p} /><Details {...p} /></>
-const Fold = ({ label, children }: { label: string; children: ReactNode }): ReactNode => {
+export const Fold = ({ label, children }: { label: string; children: ReactNode }): ReactNode => {
   const [open, setOpen] = useState(false)
   return <><button type="button" className="fold" aria-expanded={open} onClick={() => setOpen(!open)}><ChevronDown size={15} />{label}</button>{open && children}</>
 }
@@ -114,7 +122,7 @@ export function SoundCheck({ s, id, onPass }: { s: SpaceState; id: string; onPas
   const clean = (): void => { for (const m of trash.current.splice(0)) if (!store.spaces.get(s.id)?.index.get(m)?.deleted) void call('publish', s.id, { type: 'message.delete', target: m }).catch(() => {}) }
   const ask = async (): Promise<void> => {
     setLate(false)
-    const room = openRooms(s).find((c) => inChannel(h, c.id))
+    const room = openRooms(s).find((c) => inChannel(s, h, c.id))
     const m = room && await publish(s.id, { type: 'message.send', channel: room.id, text: `@${name} ${line}`, replyTo: null, mentions: [id], files: [] })
     if (m) { trash.current.push(m); setSent(m) } else setLate(true)
   }

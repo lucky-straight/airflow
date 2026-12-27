@@ -5,7 +5,7 @@ import type { Change, FileRef, SpaceEvent } from '../../../shared/events.ts'
 import type { Message, SpaceState } from '../../../shared/reducer.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
 import { gist } from '../../../shared/gif.ts'
-import { ago, bytes, clock, isMine, jumpTo, nameIn, store } from '../store.ts'
+import { ago, bytes, clock, isMine, levelOf, jumpTo, nameIn, store } from '../store.ts'
 import { Touched } from './activity.tsx'
 import { Scene } from './art.tsx'
 import { PollCard } from './chat.tsx'
@@ -97,11 +97,21 @@ function tell(s: SpaceState, e: SpaceEvent): { kind: Kind; text: string; more?: 
     case 'milestone.delete': return { kind: 'board', text: t('removed a goal') }
     case 'repo.add': return { kind: 'rules', text: t('added the repo {repo}', { repo: b.repo }) }
     case 'repo.remove': return { kind: 'rules', text: t('removed the repo {repo}', { repo: b.repo }) }
+    case 'member.perms': return { kind: 'people', text: t('changed the permissions of {name}', { name: n(b.user) }) }
+    case 'harness.limits': return { kind: 'agents', text: b.limits ? t('set limits for {name}', { name: n(b.harness) }) : t('removed the limits of {name}', { name: n(b.harness) }) }
+    case 'channel.access': return { kind: 'rules', text: t('changed who gets in #{name}', { name: s.channels[b.channel]?.name ?? '' }) }
+    case 'sealed': return { kind: talk, text: t('wrote in a locked channel') }
+    case 'page.write': return { kind: 'board', text: b.page ? t('changed a page of the wiki') : t('wrote a page of the wiki'), more: b.title }
+    case 'page.delete': return { kind: 'board', text: t('deleted a page of the wiki') }
+    case 'skill.put': return { kind: 'agents', text: b.skill ? t('changed what agents learn') : t('taught something new'), more: b.name }
+    case 'skill.delete': return { kind: 'agents', text: t('removed something agents had learnt') }
   }
 }
+/** What happened in a channel that you may not read stays there. */
+const hidden = (s: SpaceState, e: SpaceEvent): boolean => { const b = e.body, c = 'channel' in b && (b.type === 'message.send' || b.type === 'poll.create') ? b.channel : null; return !!c && levelOf(s, c) === 'none' }
 export function Log({ s }: { s: SpaceState }): ReactNode {
   const [kind, setKind] = useState<Kind | ''>(''), [who, setWho] = useState(''), [q, setQ] = useState(''), [limit, setLimit] = useState(150)
-  const words = q.trim().toLowerCase(), events = store.logs.get(s.id) ?? []
+  const words = q.trim().toLowerCase(), events = (store.logs.get(s.id) ?? []).filter((e) => !hidden(s, e))
   const all = events.filter((e) => !who || e.author === who).map((e) => ({ e, x: tell(s, e) })).filter(({ e, x }) => (!kind || x.kind === kind) && (!words || `${nameIn(s, e.author)} ${x.text} ${x.more ?? ''}`.toLowerCase().includes(words))).reverse()
   const shown = all.slice(0, limit)
   const save = (): void => {

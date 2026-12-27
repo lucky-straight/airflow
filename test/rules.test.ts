@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import { Engine } from '../src/main/engine.ts'
+import { Vault } from '../src/main/vault.ts'
+import { DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, levelIn, mayInstruct } from '../src/shared/reducer.ts'
+import { findMentions } from '../src/shared/mentions.ts'
+import { readSkill, repoName, untar } from '../src/main/skills.ts'
+import { config, plain, say, team, until, world } from './helpers.ts'
+
+let w: Awaited<ReturnType<typeof world>>
+before(async () => { w = await world() })
+after(() => w.close())
+const write = (e: Engine, id: string, channel: string, text: string, author?: string): Promise<string> => e.publish(id, { type: 'message.send', channel, text, mentions: [], replyTo: null, files: [] }, author)
+const texts = (e: Engine, id: string, channel: string): string[] => e.space(id).state.messages.filter((m) => m.channel === channel).map((m) => m.text)
+
+test('a locked channel: its name is there, its messages cannot be opened, and keys follow the people', async () => {
+  const [ann, bob, cat] = [await w.user('Ann'), await w.user('Bob'), await w.user('Cat')]
+  const id = await team(ann, bob, cat), room = await ann.publish(id, { type: 'channel.create', name: 'money', topic: '' })
+  await until(() => bob.space(id).state.channels[room] && cat.space(id).state.channels[room], 'the channel')
+  await assert.rejects(bob.setAccess(id, room, { everyone: 'none', people: {} }), /not allowed/)
+  await ann.setAccess(id, room, { everyone: 'none', people: { [bob.me.id]: 'write' } })
+  await until(() => bob.space(id).rooms.get(room), 'bob has the key')
+  await write(bob, id, room, 'salaries')
+  const secret = await write(ann, id, room, 'the budget')
+  await ann.publish(id, { type: 'message.edit', target: secret, text: 'the new budget' })
+  await until(() => texts(bob, id, room).includes('the new budget'), 'bob reads')
+  await until(() => cat.space(id).seq === ann.space(id).seq, 'cat is up to date')
+  assert.equal(cat.space(id).state.channels[room].name, 'money')
+  assert.equal(levelIn(cat.space(id).state, cat.me.id, room), 'none')
+  assert.deepEqual([texts(cat, id, room), cat.space(id).rooms.size], [[], 0])
+  await assert.rejects(write(cat, id, room, 'let me in'), /not allowed/)
+  // The content did reach her computer, closed: she has it as a sealed event and no way to open it.
+  assert.ok(!readFileSync(join(cat.vault.dir, 'spaces', id + '.jsonl'), 'utf8').includes('budget'))
+  // She is let in to read: what was written before opens too, but she still cannot write.
+  await ann.setAccess(id, room, { everyone: 'none', people: { [bob.me.id]: 'write', [cat.me.id]: 'read' } })
+  await until(() => texts(cat, id, room).includes('the new budget'), 'cat reads the past')
+  assert.deepEqual(texts(cat, id, room), texts(ann, id, room))
+  await assert.rejects(write(cat, id, room, 'hi'), /not allowed/)
+  // Bob is out: new keys, and nothing new for him.
+  await ann.setAccess(id, room, { everyone: 'none', people: { [cat.me.id]: 'read' } })
+  assert.equal(ann.space(id).state.channels[room].n, 2)
+  await write(ann, id, room, 'after bob')
+  await until(() => texts(cat, id, room).includes('after bob'), 'cat goes on')
+  assert.ok(!texts(bob, id, room).includes('after bob') && bob.space(id).rooms.get(room)!.length === 1)
+  // Everything opens again after a restart.
+  const again = new Engine(new Vault(cat.vault.dir, plain))
+  assert.deepEqual(texts(again, id, room), texts(ann, id, room))
+  // Open for everybody: the past opens for bob as well.
+  await ann.setAccess(id, room, null)
+  await until(() => texts(bob, id, room).includes('after bob'), 'bob is back')
+  // Whoever joins later gets the keys from an admin, without anybody asking.
+  const dan = await w.user('Dan')
+  await dan.openLink(await ann.createInvite(id, 1, 1))
+  await until(() => texts(dan, id, room).includes('after bob'), 'dan reads')
+})
+
+test('one person can have more or less than the role', async () => {
+  const [ann, bob] = [await w.user('Ann'), await w.user('Bob')]
+  const id = await team(ann, bob)
+  await assert.rejects(bob.publish(id, { type: 'member.perms', user: bob.me.id, perms: { invite: true } }), /not allowed/)
+  await assert.rejects(bob.publish(id, { type: 'channel.create', name: 'x', topic: '' }), /not allowed/)
+  await ann.publish(id, { type: 'member.perms', user: bob.me.id, perms: { createChannels: true, addHarness: false } })
+  await until(() => bob.space(id).state.members[bob.me.id].perms.createChannels, 'the exception')
+  await bob.publish(id, { type: 'channel.create', name: 'x', topic: '' })
+  const h = bob.createHarness('codex', 'codex', null)
+  await assert.rejects(bob.attach(id, h.id, config('codex')), /not allowed/)
+})
+
+test('admins limit an agent, its owner cannot undo it', async () => {
+  const [ann, bob] = [await w.user('Ann'), await w.user('Bob')]
+  const id = await team(ann, bob), general = Object.keys(ann.space(id).state.channels)[0], side = await ann.publish(id, { type: 'channel.create', name: 'side', topic: '' })
+  const h = bob.createHarness('codex', 'codex', null)
+  await until(() => bob.space(id).state.channels[side], 'side')
+  await bob.attach(id, h.id, config('codex', { instruct: 'members' }))
+  await until(() => ann.space(id).state.harnesses[h.id], 'codex')
+  await assert.rejects(bob.publish(id, { type: 'harness.limits', harness: h.id, limits: null }), /not allowed/)
+  await ann.publish(id, { type: 'harness.limits', harness: h.id, limits: { instruct: 'admins', channels: [side], policy: { ...DEFAULT_POLICY, network: 'deny' } } })
+  await bob.attach(id, h.id, config('codex', { instruct: 'members', channels: null }))
+  await until(() => ann.space(id).state.seq === bob.space(id).state.seq, 'same page')
+  const s = ann.space(id).state, x = s.harnesses[h.id]
+  assert.deepEqual([inChannel(s, x, general), inChannel(s, x, side)], [false, true])
+  assert.equal(effectivePolicy(s, x).network, 'deny')
+  assert.ok(mayInstruct(s, x, ann.me.id) && mayInstruct(s, x, bob.me.id))
+  await assert.rejects(write(bob, id, general, 'hello', h.id), /not allowed/)
+  await write(bob, id, side, 'hello', h.id)
+  assert.deepEqual(findMentions(s, '@tutti come va?', side), [h.id])
+  assert.deepEqual(findMentions(s, '@tutti come va?', general), [])
+})
+
+test('parts of a Space can be off', async () => {
+  const ann = await w.user('Ann')
+  const id = await ann.createSpace('Quiet', { name: 'Quiet', avatar: null, channels: [{ name: 'general', topic: '' }], backstage: { name: 'backstage', topic: '' }, settings: { ...DEFAULT_SETTINGS, features: { backstage: false, board: false, files: false, polls: false, wiki: false } } })
+  const s = ann.space(id).state, channel = Object.keys(s.channels)[0]
+  assert.equal(Object.values(s.channels).filter((c) => c.agents).length, 0)
+  await assert.rejects(ann.publish(id, { type: 'task.create', title: 'x', notes: '', column: 'todo', channel: null, assignee: null, milestone: null, progress: 0 }), /not allowed/)
+  await assert.rejects(ann.publish(id, { type: 'poll.create', channel, question: 'x', options: ['a', 'b'], detail: '', capability: null, approval: false }), /not allowed/)
+  await assert.rejects(ann.publish(id, { type: 'page.write', page: null, base: null, title: 'x', summary: '', text: '' }), /not allowed/)
+  await say(ann, id, 'still a chat')
+})
+
+test('wiki: versions, no lost changes, one page per title', async () => {
+  const [ann, bob] = [await w.user('Ann'), await w.user('Bob')]
+  const id = await team(ann, bob), page = (title: string, text: string, page: string | null = null, base: string | null = null) => ({ type: 'page.write' as const, page, base, title, summary: '', text })
+  const first = await ann.publish(id, page('Release', 'one'))
+  await assert.rejects(ann.publish(id, page('release', 'two')), /already a page/)
+  await until(() => bob.space(id).state.pages[first], 'the page')
+  const second = await bob.publish(id, page('Release', 'two', first, first))
+  await until(() => ann.space(id).state.pages[first].rev === second, 'the new version')
+  await assert.rejects(ann.publish(id, page('Release', 'three', first, first)), /in the meantime/)
+  assert.deepEqual([ann.space(id).state.pages[first].text, ann.space(id).state.pages[first].past[0].text], ['two', 'one'])
+})
+
+test('skills: the head of a SKILL.md, addresses, and archives that try to get out', () => {
+  assert.deepEqual(readSkill('---\nname: my skill!\ndescription: >\n  Two\n  lines\n---\n\n# Do it\n', 'x'), { name: 'my skill-', description: 'Two lines', text: '# Do it' })
+  assert.equal(readSkill('no head', 'folder').name, 'folder')
+  assert.equal(repoName('https://github.com/a/b/tree/main/skills'), 'a/b')
+  assert.throws(() => repoName('nope'), /owner\/name/)
+  const entry = (name: string, body: string, kind = '0'): Buffer => { const h = Buffer.alloc(512); h.write(name); h.write(body.length.toString(8).padStart(11, '0'), 124); h.write(kind, 156); return Buffer.concat([h, Buffer.from(body), Buffer.alloc((512 - (body.length % 512)) % 512)]) }
+  const tar = Buffer.concat([entry('repo/a/SKILL.md', 'hello'), entry('repo/../../evil', 'x'), entry('repo/link', '', '2'), Buffer.alloc(1024)])
+  assert.deepEqual([...untar(tar)].map(([p, b]) => [p, b.toString()]), [['a/SKILL.md', 'hello']])
+})

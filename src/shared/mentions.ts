@@ -1,4 +1,8 @@
-import type { SpaceState } from './reducer.ts'
+import { inChannel, type SpaceState } from './reducer.ts'
+
+/** The words that call every agent of a channel, in all the languages of the app. */
+export const ALL = ['tutti', 'everyone', 'all', 'todos', 'tous', 'alle']
+export const EVERY = '*'
 
 export function mentionables(s: SpaceState): { id: string; name: string; harness: boolean }[] {
   return [
@@ -8,7 +12,7 @@ export function mentionables(s: SpaceState): { id: string; name: string; harness
 }
 /** Longest names first, so "@Ann Lee" is not read as "@Ann". */
 export function splitMentions(s: SpaceState, text: string): (string | { id: string; name: string; harness: boolean })[] {
-  const people = mentionables(s).sort((a, b) => b.name.length - a.name.length)
+  const people = [...mentionables(s), ...ALL.map((name) => ({ id: EVERY, name, harness: true }))].sort((a, b) => b.name.length - a.name.length)
   const out: (string | { id: string; name: string; harness: boolean })[] = []
   let plain = ''
   for (let i = 0; i < text.length; ) {
@@ -20,5 +24,6 @@ export function splitMentions(s: SpaceState, text: string): (string | { id: stri
   if (plain) out.push(plain)
   return out
 }
-export const findMentions = (s: SpaceState, text: string): string[] =>
-  [...new Set(splitMentions(s, text).flatMap((p) => (typeof p === 'string' ? [] : [p.id])))]
+/** Who is called by a text. With a channel, "@all" stands for the agents that are in it. */
+export const findMentions = (s: SpaceState, text: string, channel?: string): string[] =>
+  [...new Set(splitMentions(s, text).flatMap((p) => (typeof p === 'string' ? [] : p.id !== EVERY ? [p.id] : channel ? Object.values(s.harnesses).filter((h) => h.active && inChannel(s, h, channel)).map((h) => h.id) : [])))].slice(0, 50)

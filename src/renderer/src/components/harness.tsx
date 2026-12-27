@@ -112,7 +112,7 @@ export function Profile({ s, h, onEdit }: { s: SpaceState | null; h: { id: strin
 }
 
 export function LivePanel({ s, channel, open }: { s: SpaceState; channel: string; open: boolean }): ReactNode {
-  const list = agentsOf(s).filter((h) => inChannel(h, channel))
+  const list = agentsOf(s).filter((h) => inChannel(s, h, channel))
   return (
     <aside className={`panel ${open ? 'open' : ''}`} inert={!open} aria-label={t('Agents in this channel')}><div className="panel-in">
       <header className="top"><h2>{t('Live')}{list.length > 0 && <em>{list.length}</em>}</h2><span className="grow" /><button className="icon" title={t('Hide this')} aria-label={t('Hide the live panel')} onClick={() => setPref('live', false)}><PanelRightClose size={17} /></button></header>

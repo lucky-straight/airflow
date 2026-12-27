@@ -140,7 +140,7 @@ test('board, polls and settings: a harness follows the rules of the space', asyn
   // The same title changes the card instead of adding another one.
   const after = await call(c, 'update_board', { tasks: [{ title: 'write parser', status: 'done' }] })
   assert.equal(after.milestones[0].progress, 100)
-  assert.equal(after.tasks.length, 1)
+  assert.equal(after.tasks.filter((t: { title: string }) => /parser/i.test(t.title)).length, 1)
   // Its own to-do list ends up on the board, without holding it back.
   await post('/hook', { hook_event_name: 'TaskCreated', task_id: '7', task_subject: 'Draw the map' })
   await post('/hook', { hook_event_name: 'PreToolUse', tool_name: 'TaskUpdate', tool_input: { taskId: '7', status: 'in_progress' } })

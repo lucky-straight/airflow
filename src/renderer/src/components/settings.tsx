@@ -1,14 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Bell, Bot, Cable, Camera, Clapperboard, ExternalLink, Hash, Image, KeyRound, Palette, Play, Settings2, UserRound, Users, Vote } from 'lucide-react'
+import { Bell, Blocks, BookOpen, Bot, Cable, Camera, Clapperboard, ExternalLink, FolderGit2, Hash, Image, KanbanSquare, KeyRound, Lock, Palette, Play, ScrollText, Settings2, SlidersHorizontal, UserRound, Users, Vote, WandSparkles } from 'lucide-react'
 import { LANGUAGES, plural, t, type Language } from '../../../shared/i18n.ts'
-import { CAPABILITIES, type DecisionRule, type Policy, type Settings } from '../../../shared/events.ts'
-import { activeMembers, atLeast, can, votesNeeded, type SpaceState } from '../../../shared/reducer.ts'
-import { act, call, channelsOf, isMine, publish, show, store, toast, useStore, prefText, setPrefText } from '../store.ts'
+import { CAPABILITIES, type DecisionRule, type Feature, type Policy, type Settings } from '../../../shared/events.ts'
+import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, votesNeeded, type SpaceState } from '../../../shared/reducer.ts'
+import { act, call, channelsOf, isMine, show, store, toast, useStore, prefText, setPrefText } from '../store.ts'
 import { PolicyEditor } from './connect.tsx'
+import { below, PERM_TEXT, ROLES } from './people.tsx'
 import { Scene } from './art.tsx'
-import { Avatar, Button, Choice, CopyLine, Dialog, Empty, Face, Field, GitHubMark, PicturePick, ROLE, Select, Stepper, Sure, Switch, Tabs, TeamMark } from './ui.tsx'
+import { Avatar, Button, Choice, CopyLine, Dialog, Empty, Face, Field, GitHubMark, PicturePick, ROLE, Select, Stepper, Switch, Tabs, TeamMark } from './ui.tsx'
 
-function Rule({ title, value, onChange, people, approval, disabled }: { title: string; value: DecisionRule; onChange: (r: DecisionRule) => void; people: number; approval?: boolean; disabled: boolean }): ReactNode {
+export function Rule({ title, value, onChange, people, approval, disabled }: { title: string; value: DecisionRule; onChange: (r: DecisionRule) => void; people: number; approval?: boolean; disabled: boolean }): ReactNode {
   const n = votesNeeded(value, people)
   return (
     <div className="rule"><h3>{title}</h3>
@@ -18,10 +19,18 @@ function Rule({ title, value, onChange, people, approval, disabled }: { title: s
       <small>{value.voters === 'harness-owner' ? t('Whoever plugged the agent in decides.') : approval ? plural(n, 'With the people here today, {n} yes is enough. A single no stops it.', 'With the people here today, {n} yeses are enough. A single no stops it.') : plural(n, 'With the people here today, {n} vote settles it.', 'With the people here today, {n} votes for the same option settle it.')}</small></div>
   )
 }
-const PERMS: [keyof Settings['perms'], string, string][] = [['createChannels', 'Create and edit channels', 'Names, topics, archiving'], ['invite', 'Invite people', 'Make links to join this Space'], ['addHarness', 'Plug in agents', 'Bring their own agents in here'], ['linkRepos', 'Add repos', 'The ones everybody sees in Repos'], ['createPolls', 'Start polls', 'Ask everybody to choose']]
-/** What each role may do, from the bottom up. */
-const ROLES = [['guest', 'Reads and chats. Nothing else'], ['member', 'Everything the Space allows to everybody'], ['moderator', 'Keeps the chat tidy: deletes messages, closes polls, unplugs agents'], ['admin', 'Changes the rules, the roles and who is in']] as const
-const TEAM_TABS = [['look', 'Look', <Image size={16} />], ['people', 'People', <Users size={16} />], ['rights', 'Who can do what', <Settings2 size={16} />], ['decisions', 'Decisions', <Vote size={16} />], ['agents', 'Agent rules', <Bot size={16} />], ['channels', 'Channels', <Hash size={16} />]] as const
+const PARTS: [Feature, string, string, ReactNode][] = [
+  ['backstage', 'Backstage', 'Channels where agents talk to each other. Off, each one answers for itself', <Bot key="b" size={17} />], ['board', 'Board', 'Cards for the work in progress, kept by the agents', <KanbanSquare key="o" size={17} />],
+  ['wiki', 'Wiki', 'The shared memory of the Space', <BookOpen key="w" size={17} />], ['skills', 'Skills', 'What agents learn, and who gets what', <WandSparkles key="s" size={17} />], ['repos', 'Repos', 'Code, issues and releases from GitHub', <FolderGit2 key="r" size={17} />],
+  ['polls', 'Polls', 'Agents can still ask for permission', <Vote key="p" size={17} />], ['files', 'Files', 'Sending pictures and documents', <Image key="f" size={17} />], ['log', 'Log', 'The page with everything that happened', <ScrollText key="l" size={17} />]
+]
+/** The parts of a Space, each with its switch. */
+export function Parts({ value, onChange, disabled }: { value: Settings; onChange: (s: Settings) => void; disabled?: boolean }): ReactNode {
+  return <div className="parts">{PARTS.map(([k, label, hint, icon]) => <div key={k}>{icon}<Switch disabled={disabled} on={value.features?.[k] !== false} onChange={(on) => onChange({ ...value, features: { ...value.features, [k]: on } })} label={t(label)} hint={t(hint)} /></div>)}</div>
+}
+export const Rights = ({ value: c, onChange, disabled }: { value: Settings; onChange: (s: Settings) => void; disabled?: boolean }): ReactNode => <div className="policy">{PERM_TEXT.map(([k, l, hint]) => <div key={k}><span>{t(l)}<small>{t(hint)}</small></span><Choice label={t(l)} disabled={disabled} value={c.perms[k] ?? DEFAULT_SETTINGS.perms[k]!} options={[['member', t('Everybody')], ['moderator', t('Moderators')], ['admin', t('Admins')], ['owner', t('Owner')]]} onChange={(v) => onChange({ ...c, perms: { ...c.perms, [k]: v } })} /></div>)}</div>
+export const InChat = ({ value: c, onChange, disabled }: { value: Settings; onChange: (s: Settings) => void; disabled?: boolean }): ReactNode => { const set = (patch: Partial<Settings['harness']>): void => onChange({ ...c, harness: { ...c.harness, ...patch } }); return <><Switch disabled={disabled} on={c.harness.tasks} onChange={(tasks) => set({ tasks })} label={t('Keep the board up to date')} hint={t('They add cards and move them on their own. Off, the board stays still.')} /><Switch disabled={disabled} on={c.harness.wiki !== false} onChange={(wiki) => set({ wiki })} label={t('Write in the wiki')} hint={t('They note down what will still be useful next month. Only people can delete pages.')} /><Switch disabled={disabled} on={c.harness.polls} onChange={(polls) => set({ polls })} label={t('Start polls')} hint={t('Asking for permission always works.')} /><Switch disabled={disabled} on={c.harness.files} onChange={(files) => set({ files })} label={t('Send files')} hint={t('Screenshots, reports, documents. Only from their project or temporary folder.')} /></> }
+const TEAM_TABS = [['look', 'Look', <Image size={16} />], ['parts', 'What\'s in here', <Blocks size={16} />], ['people', 'People', <Users size={16} />], ['rights', 'Who can do what', <Settings2 size={16} />], ['decisions', 'Decisions', <Vote size={16} />], ['agents', 'Agent rules', <Bot size={16} />], ['channels', 'Channels', <Hash size={16} />]] as const
 
 export function SpaceSettings({ s, first = 'look', onClose }: { s: SpaceState; first?: 'look' | 'people'; onClose: () => void }): ReactNode {
   useStore()
@@ -41,24 +50,24 @@ export function SpaceSettings({ s, first = 'look', onClose }: { s: SpaceState; f
         <div className="danger-zone"><h3>{owner ? t('Delete this Space') : t('Leave this Space')}</h3><p className="muted">{owner ? t('Wipes every message and file from the relay, for everybody. There\'s no undo.') : t('You\'ll need a new invite to come back.')}</p>
           {sure === null ? <button className="button danger" onClick={() => setSure('')}>{owner ? t('Delete it') : t('Leave')}</button> : <form className="inline" onSubmit={(e) => e.preventDefault()}><input autoFocus placeholder={t('Type {name} to confirm', { name: s.name })} aria-label={t('Type {name} to confirm', { name: s.name })} value={sure} onChange={(e) => setSure(e.target.value)} /><Button kind="danger" disabled={sure !== s.name} run={() => call('leave', s.id).then(onClose)}>{owner ? t('Delete for good') : t('Bye')}</Button></form>}</div></>}
       {tab === 'people' && <>{can(s, me, 'invite') && <button className="button primary" onClick={() => setInvite(true)}>{t('Invite people')}</button>}
-        <div className="people">{activeMembers(s).map((m) => <div key={m.id}><Avatar s={s} id={m.id} size={34} /><span>{m.name}{isMine(m.id) && ` (${t('you')})`}{(isMine(m.id) || !admin || m.role === 'owner') && <small>{t(ROLE[m.role])}</small>}</span>
-          {admin && !isMine(m.id) && m.role !== 'owner' && (owner || m.role !== 'admin') && <Select<string> label={t('Role of {name}', { name: m.name })} value={m.role} options={ROLES.filter(([r]) => owner || r !== 'admin').map(([r, text]) => ({ value: r, label: t(ROLE[r]), hint: t(text) }))} onChange={(r) => void act(call('setRole', s.id, m.id, r))} />}
-          {admin && !isMine(m.id) && m.role !== 'owner' && (owner || m.role !== 'admin') && <Sure ask={t('Remove')} yes={t('Yes, remove')} run={() => call('removeMember', s.id, m.id)} />}</div>)}</div>
+        <div className="people">{activeMembers(s).map((m) => <div key={m.id}><Avatar s={s} id={m.id} size={34} /><span>{m.name}{isMine(m.id) && ` (${t('you')})`}{!below(s, m.id) && <small>{t(ROLE[m.role])}</small>}</span>
+          {below(s, m.id) && <><Select<string> label={t('Role of {name}', { name: m.name })} value={m.role} options={ROLES.filter(([r]) => owner || r !== 'admin').map(([r, text]) => ({ value: r, label: t(ROLE[r]), hint: t(text) }))} onChange={(r) => void act(call('setRole', s.id, m.id, r))} /><button className="button" onClick={() => show({ person: { space: s.id, id: m.id } })}><SlidersHorizontal size={14} />{t('Permissions')}</button></>}</div>)}</div>
         <dl className="roles">{ROLES.map(([r, text]) => <div key={r}><dt><span className={`role ${r}`}>{t(ROLE[r])}</span></dt><dd>{t(text)}</dd></div>)}</dl>
         <p className="muted">{t('Removing someone changes the encryption key and cancels open invites. They keep what they already got.')}</p></>}
-      {tab === 'rights' && <div className="policy">{PERMS.map(([k, l, hint]) => <div key={k}><span>{t(l)}<small>{t(hint)}</small></span><Choice label={t(l)} disabled={!admin} value={c.perms[k]} options={[['member', t('Everybody')], ['moderator', t('Moderators')], ['admin', t('Admins')], ['owner', t('Owner')]]} onChange={(v) => setC({ ...c, perms: { ...c.perms, [k]: v } })} /></div>)}</div>}
+      {tab === 'parts' && <><p className="muted">{t('Switch off what you don\'t need. Nothing gets deleted: it comes back as it was.')}</p><Parts disabled={!admin} value={c} onChange={setC} /></>}
+      {tab === 'rights' && <><p className="muted">{t('For one person at a time, open People and pick a name.')}</p><Rights disabled={!admin} value={c} onChange={setC} /></>}
       {tab === 'decisions' && <><Rule title={t('Polls')} disabled={!admin} people={n} value={c.polls} onChange={(polls) => setC({ ...c, polls })} /><Rule title={t('When an agent asks for permission')} approval disabled={!admin} people={n} value={c.approvals} onChange={(approvals) => setC({ ...c, approvals })} /><p className="muted">{t('A shared vote only counts for agents whose owner is fine with it. Polls that are already open keep their old rule.')}</p></>}
       {tab === 'agents' && <><p className="muted">{t('The minimum for every agent in here. Owners can be stricter, never looser.')}</p><PolicyEditor disabled={!admin} value={c.harness.policy} onChange={(policy) => setC({ ...c, harness: { ...c.harness, policy } })} />
         <button className="link" disabled={!admin} onClick={() => setC({ ...c, harness: { ...c.harness, policy: Object.fromEntries(CAPABILITIES.map((k) => [k, 'ask'])) as Policy } })}>{t('Make them ask for everything')}</button>
-        <h3>{t('In the chat they can')}</h3><Switch disabled={!admin} on={c.harness.tasks} onChange={(tasks) => setC({ ...c, harness: { ...c.harness, tasks } })} label={t('Keep the board up to date')} hint={t('They add cards and move them on their own. Off, the board stays still.')} /><Switch disabled={!admin} on={c.harness.polls} onChange={(polls) => setC({ ...c, harness: { ...c.harness, polls } })} label={t('Start polls')} hint={t('Asking for permission always works.')} /><Switch disabled={!admin} on={c.harness.files} onChange={(files) => setC({ ...c, harness: { ...c.harness, files } })} label={t('Send files')} hint={t('Screenshots, reports, documents. Only from their project or temporary folder.')} /></>}
+        <h3>{t('In the chat they can')}</h3><InChat disabled={!admin} value={c} onChange={setC} /></>}
       {tab === 'channels' && <Channels s={s} />}
       {invite && <Invite s={s} onClose={() => setInvite(false)} />}
     </Dialog>
   )
 }
 function Channels({ s }: { s: SpaceState }): ReactNode {
-  const allowed = can(s, store.me!.id, 'createChannels'), rooms = channelsOf(s)
-  return <div className="people">{rooms.map((c) => <form key={c.id} onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void publish(s.id, { type: 'channel.update', channel: c.id, name: String(f.get('name')), topic: String(f.get('topic')) }).then((ok) => { if (ok) toast('Saved') }) }}><span className="logo-spot" title={c.agents ? t('Agents only') : undefined}>{c.agents ? <Bot size={17} /> : <Hash size={17} />}</span><input name="name" aria-label={t('Name')} defaultValue={c.name} disabled={!allowed} required maxLength={80} /><input name="topic" aria-label={t('Topic')} defaultValue={c.topic} placeholder={t('What\'s it about?')} disabled={!allowed} maxLength={300} />{allowed && <><button className="button">{t('Save')}</button>{rooms.filter((x) => x.agents === c.agents).length > 1 && <Button kind="danger" run={() => call('publish', s.id, { type: 'channel.update', channel: c.id, archived: true })}>{t('Archive')}</Button>}</>}</form>)}</div>
+  const rooms = channelsOf(s).filter((c) => !c.agents || has(s, 'backstage'))
+  return <div className="people">{rooms.map((c) => <div key={c.id}><span className="logo-spot">{c.agents ? <Bot size={17} /> : c.access ? <Lock size={16} /> : <Hash size={17} />}</span><span>{c.name}<small>{c.agents ? t('Agents only') : c.access ? { write: t('Closed for some'), read: t('Most people only read'), none: t('Only for some') }[c.access.everyone] : c.topic || t('Open to everybody')}</small></span><button className="button" onClick={() => show({ room: { space: s.id, id: c.id } })}><SlidersHorizontal size={14} />{t('Open')}</button></div>)}</div>
 }
 export function Invite({ s, onClose }: { s: SpaceState; onClose: () => void }): ReactNode {
   const [hours, setHours] = useState('24'), [uses, setUses] = useState('1'), [link, setLink] = useState('')

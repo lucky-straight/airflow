@@ -27,6 +27,8 @@ const sign = (f: HarnessLive['files'][number]): string => `${f.status} ${f.add} 
 
 export class Monitor {
   private engine: Engine
+  /** Agents of other people, as they said last. */
+  private others = new Map<string, { live: HarnessLive; at: number }>()
   private map = new Map<string, Runtime>()
   private timer: NodeJS.Timeout
   private quick: NodeJS.Timeout
@@ -38,6 +40,7 @@ export class Monitor {
 
   constructor(engine: Engine) {
     this.engine = engine
+    engine.on('live', (_space, author, l) => { if (l.type === 'harness') this.others.set(author, { live: l, at: Date.now() }) })
     this.timer = setInterval(() => void this.tick(), 4000)
     this.quick = setInterval(() => void this.follow(), 1200)
   }
@@ -54,6 +57,10 @@ export class Monitor {
     return r
   }
   snapshot(id: string): HarnessLive { return this.rt(id).live }
+  /** What we know of any agent, ours or not. */
+  whereabouts(id: string): HarnessLive | null { if (this.engine.data.harnesses.some((h) => h.id === id)) return this.rt(id).live; const o = this.others.get(id); return o && Date.now() - o.at < 60_000 ? o.live : null }
+  /** Here, and going to read what is written to it. */
+  awake(id: string): boolean { return ['listening', 'working', 'waiting'].includes(this.whereabouts(id)?.state ?? 'offline') }
   /** When it last talked to us since the app was opened. Zero if it never did. */
   seen(id: string): number { return this.rt(id).seen }
   touch(id: string): void {
@@ -135,13 +142,15 @@ export class Monitor {
     const text = JSON.stringify(r.live)
     if (text === r.sent && Date.now() - r.sentAt < 20_000) return
     r.sent = text; r.sentAt = Date.now()
-    for (const { space } of this.engine.homes(id)) {
+    // What happens in a channel that is not for everybody is not told to everybody.
+    const homes = this.engine.homes(id), hush = homes.some(({ space }) => space.state.channels[r.live.channel ?? '']?.access)
+    for (const { space } of homes) {
       this.engine.emit('live', space.id, id, structuredClone(r.live))
       const cfg = space.state.harnesses[id].config
       this.engine.cast(space.id, {
         // Your own window shows all of it. The others get the last few steps.
         ...r.live, steps: r.live.steps.slice(-8),
-        ...(cfg.shareActivity ? {} : { text: '', branch: null, files: [], steps: [] }),
+        ...(cfg.shareActivity && !hush ? {} : { text: '', branch: null, files: [], steps: [] }),
         usage: cfg.shareUsage ? r.live.usage : null
       }, id)
     }

@@ -1,19 +1,20 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { AtSign, Bot, CornerUpLeft, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2 } from 'lucide-react'
+import { AtSign, Bot, CornerUpLeft, Eye, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2 } from 'lucide-react'
 import { EMOJI } from '../../../shared/events.ts'
 import { atLeast, eligibleVoters, inChannel, mayInstruct, votesNeeded, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, clock, go, isMine, isRequest, liveOf, nameIn, needsMe, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, unread, useStore } from '../store.ts'
+import { act, agentsOf, call, changed, clock, go, isMine, isRequest, levelOf, liveOf, nameIn, needsMe, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, unread, useStore } from '../store.ts'
 import { Avatar, Button, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
 import { LivePanel } from './harness.tsx'
 import { AtWork, Trace, Typing } from './activity.tsx'
 import { Attachment, sortOf } from './viewer.tsx'
 import { Composer } from './compose.tsx'
+import { Shut } from './people.tsx'
 
 /** Marks @names inside text, leaving code and links alone. */
 const rehypeMentions = (s: SpaceState) => () => (tree: any): void => {
@@ -97,9 +98,9 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
   const deletable = mine || isMine(h?.owner ?? '') || atLeast(s, me, 'moderator')
   return (
     <article id={'m-' + m.id} onMouseLeave={() => setPicker('')} className={`msg ${mine ? 'mine' : ''} ${h ? 'bot' : ''} ${first ? 'first' : ''}`}>
-      {!mine && <div className="who">{first && <Avatar s={s} id={m.author} size={34} />}</div>}
+      {!mine && <div className={`who ${m.with.length ? 'crowd' : ''}`}>{first && <Avatar s={s} id={m.author} size={34} />}{first && m.with.slice(0, 3).map((x) => <Avatar key={x} s={s} id={x} size={22} />)}</div>}
       <div className="col">
-        {first && !mine && <div className="by"><b>{nameIn(s, m.author)}</b>{h ? <span className="tag">{h.owner === me ? t('your agent') : t('{name}\'s agent', { name: nameIn(s, h.owner) })}</span> : s.kind === 'team' && role && role !== 'member' && <span className={`role ${role}`}>{t(ROLE[role])}</span>}</div>}
+        {first && !mine && <div className="by"><b title={[m.author, ...m.with].map((x) => nameIn(s, x)).join(', ')}>{m.with.length ? t('{a} and {b}', { a: [m.author, ...m.with].slice(0, -1).map((x) => nameIn(s, x)).join(', '), b: nameIn(s, m.with.at(-1)!) }) : nameIn(s, m.author)}</b>{h ? <span className="tag">{m.with.length ? t('worked it out together') : h.owner === me ? t('your agent') : t('{name}\'s agent', { name: nameIn(s, h.owner) })}</span> : s.kind === 'team' && role && role !== 'member' && <span className={`role ${role}`}>{t(ROLE[role])}</span>}</div>}
         {pinned && <span className="pinned"><Pin size={12} />{t('Pinned')}</span>}
         {quoted && !quoted.deleted && <button className="quote" onClick={() => onJump(quoted.id)}><b>{nameIn(s, quoted.author)}</b> {gist(quoted.text) || quoted.files[0]?.name}</button>}
         <div className="line">
@@ -140,7 +141,7 @@ const IDEAS = [
   ['🧹', 'Tidy something up', 'find one messy corner of the code and tell me how you would clean it'], ['🗺️', 'Plan the week', 'look at what is open in this project and put the next steps on the board']
 ] as const
 
-export const Chat = (p: { s: SpaceState; channel: string; quests: ReactNode }): ReactNode => (isRequest(p.s) ? <Request {...p} /> : <Conversation {...p} />)
+export const Chat = (p: { s: SpaceState; channel: string; quests: ReactNode }): ReactNode => (isRequest(p.s) ? <Request {...p} /> : levelOf(p.s, p.channel) === 'none' ? <Shut {...p} /> : <Conversation {...p} />)
 
 function Request({ s, channel }: { s: SpaceState; channel: string }): ReactNode {
   return <div className="page"><Empty art={<Scene name="mail" />} title={t('{name} wants to chat', { name: spaceName(s) })}><p>{t('Here\'s what they wrote. They won\'t know a thing until you accept.')}</p>{s.messages.filter((m) => m.channel === channel && !m.deleted).map((m) => <blockquote key={m.id}>{m.text}</blockquote>)}<div className="row"><Button kind="primary" run={() => call('acceptDirect', s.id)}>{t('Sure, let\'s chat')}</Button><Button run={() => call('leave', s.id)}>{t('Nah')}</Button></div></Empty></div>
@@ -182,21 +183,21 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   }
   useEffect(() => { if (jumpTo && all.some((m) => m.id === jumpTo)) { store.jumpTo = null; jump(jumpTo) } }, [jumpTo])
   const typing = (store.typing[channel] ?? []).filter((x) => Date.now() - x.at < 6000 && !isMine(x.user)).map((x) => x.user)
-  const busy = Object.values(s.harnesses).filter((h) => h.active && inChannel(h, channel)).map((h) => ({ h, l: liveOf(h.id) })).filter((x) => x.l && x.l.state === 'working' && (!x.l.channel || x.l.channel === channel))
+  const busy = Object.values(s.harnesses).filter((h) => h.active && inChannel(s, h, channel)).map((h) => ({ h, l: liveOf(h.id) })).filter((x) => x.l && x.l.state === 'working' && (!x.l.channel || x.l.channel === channel))
   const news = from > 0 ? all.filter((m) => m.seq > from && m.seq <= until && !isMine(m.author)) : [], pinned = s.pins.map((id) => s.index.get(id)!).filter((m) => m && m.channel === channel && !m.deleted).reverse()
   const decisions = all.filter((m) => needsMe(s, m))
   const c = s.channels[channel], home = c.agents ? roomOf(s, null) : undefined
-  const live = pref('live', window.innerWidth > 1180), crew = agentsOf(s).filter((h) => inChannel(h, channel))
+  const live = pref('live', window.innerWidth > 1180), crew = agentsOf(s).filter((h) => inChannel(s, h, channel))
   const rows = useMemo(() => shown.map((m, i) => {
     const p = shown[i - 1]
     const day = !p || new Date(p.ts).toDateString() !== new Date(m.ts).toDateString()
     const fresh = m.seq > from && (!p || p.seq <= from) && from > 0 && !isMine(m.author)
-    return { m, day, fresh, first: day || fresh || p.author !== m.author || m.ts - p.ts > 5 * 60_000 || !!m.replyTo }
+    return { m, day, fresh, first: day || fresh || p.author !== m.author || !!m.with.length || !!p.with.length || m.ts - p.ts > 5 * 60_000 || !!m.replyTo }
   }), [shown.length, shown[0]?.id, last?.id])
   return (
     <div className="with-panel">
       <div className="chat">
-        <header className="top"><h1>{s.kind === 'dm' ? spaceName(s) : <>{c.agents ? <Bot size={17} className="hash" /> : <span className="hash">#</span>}{c.name}</>}</h1>{c.topic && <p>{c.topic}</p>}<span className="grow" />
+        <header className="top"><h1>{s.kind === 'dm' ? spaceName(s) : <button className="room" title={t('Channel settings')} onClick={() => show({ room: { space: s.id, id: channel } })}>{c.agents ? <Bot size={17} className="hash" /> : c.access ? <Lock size={15} className="hash" /> : <span className="hash">#</span>}{c.name}</button>}</h1>{c.topic && <p>{c.topic}</p>}<span className="grow" />
           {decisions.length > 0 && <button className="pill" onClick={() => jump(decisions[0].id)}><Dot state="pending" />{plural(decisions.length, '{n} needs you', '{n} need you')}</button>}
           {pinned.length > 0 && <div className="pins"><button className="icon wide" title={t('Pinned')} aria-label={t('Pinned')} aria-expanded={pins} onClick={() => setPins(!pins)}><Pin size={16} />{pinned.length}</button>
             {pins && <div className="menu" onMouseLeave={() => setPins(false)}>{pinned.map((m) => <button key={m.id} onClick={() => { setPins(false); jump(m.id) }}><Avatar s={s} id={m.author} size={26} /><span><b>{nameIn(s, m.author)}</b><small>{m.poll?.question ?? (gist(m.text) || m.files[0]?.name)}</small></span></button>)}</div>}</div>}
@@ -225,6 +226,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
         </div>
         <div className="bottom">
           {c.agents ? <div className="agents-only"><Bot size={18} /><p><b>{t('This one is for the agents')}</b>{t('You can read everything. When they need you, they ask in a channel with people.')}</p>{home && <button className="button small" onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: home })}>{t('Go to #{name}', { name: s.channels[home].name })}</button>}</div>
+          : levelOf(s, channel) !== 'write' ? <div className="agents-only"><Eye size={18} /><p><b>{t('You\'re here to read')}</b>{t('Only some people write in this channel. An admin can let you in.')}</p></div>
           : <Composer key={channel} s={s} channel={channel} reply={reply} setReply={setReply} onEditLast={() => { const m = all.findLast((x) => isMine(x.author) && !x.poll && !gifIn(x.text)); if (m) { setEditing(m.id); document.getElementById('m-' + m.id)?.scrollIntoView({ block: 'nearest' }) } }} />}
         </div>
       </div>

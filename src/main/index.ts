@@ -16,9 +16,10 @@ import { mimeOf } from './tools.ts'
 import { DEFAULT_RELAY, Vault } from './vault.ts'
 import { gifs } from './giphy.ts'
 import { connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, which, type Machine } from './connect.ts'
+import { fromFolder, fromGitHub, offers, search } from './skills.ts'
 import { download, look, type Release } from './update.ts'
 import { wakeUp } from './wake.ts'
-import { bodySchema, fileSchema, harnessConfigSchema, spacePlanSchema } from '../shared/events.ts'
+import { accessSchema, bodySchema, fileSchema, harnessConfigSchema, spacePlanSchema } from '../shared/events.ts'
 import { LANGUAGES, setLanguage, t, type Language } from '../shared/i18n.ts'
 import { guide, HELLO } from '../shared/harnesses.ts'
 import { eligibleVoters } from '../shared/reducer.ts'
@@ -170,6 +171,11 @@ const api: Record<string, (...a: any[]) => unknown> = {
   acceptDirect: (id) => E().join(text.parse(id)),
   leave: (id) => E().leave(text.parse(id)),
   invite: (id, hours, uses) => E().createInvite(text.parse(id), z.number().parse(hours), z.number().parse(uses)),
+  setAccess: (id, channel, access) => E().setAccess(text.parse(id), text.parse(channel), accessSchema.nullable().parse(access)),
+  skillsIn: (repo) => offers(text.parse(repo), E().data.githubToken),
+  findSkills: (query) => search(text.min(2).parse(query)),
+  addSkill: (space, repo, path, agents) => fromGitHub(E(), text.parse(space), text.parse(repo), text.parse(path), z.array(text).nullable().parse(agents), E().data.githubToken),
+  addSkillFolder: async (space, agents) => { const dir = (await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })).filePaths[0]; return dir ? fromFolder(E(), text.parse(space), dir, z.array(text).nullable().parse(agents)) : null },
   removeMember: (id, user) => E().removeMember(text.parse(id), text.parse(user)),
   setRole: (id, user, role) => E().setRole(text.parse(id), text.parse(user), z.enum(['admin', 'moderator', 'member', 'guest']).parse(role)),
   markRead: (id, channel) => { E().markRead(text.parse(id), text.parse(channel)) },

@@ -1,29 +1,34 @@
 // Turns the event log of a space into its current state.
 // This is where authorization lives: the relay cannot read events, so every client applies
 // the same rules to the same ordered log and drops whatever the author was not allowed to do.
-import type { Body, Capability, Column, DecisionRule, FileRef, HarnessConfig, Policy, Role, Settings, SpaceEvent, Verdict, Work } from './events.ts'
+import type { Access, Body, Capability, Column, DecisionRule, Feature, FileRef, HarnessConfig, Level, Limits, Perm, Policy, Role, Settings, SpaceEvent, Verdict, Work } from './events.ts'
 
-export interface Member { id: string; name: string; avatar: string | null; boxKey: string; role: Role; active: boolean }
-export interface Channel { id: string; name: string; topic: string; archived: boolean; /** A room where only agents write, so that they do not fill the chats of people. */ agents: boolean }
-export interface Harness { id: string; owner: string; config: HarnessConfig; active: boolean; /** The repository it works on, as it says itself. */ repo: string | null }
+export interface Member { id: string; name: string; avatar: string | null; boxKey: string; role: Role; active: boolean; /** Exceptions to what the role may do, for this person only. */ perms: Partial<Record<Perm, boolean>> }
+export interface Channel { id: string; name: string; topic: string; archived: boolean; /** A room where only agents write, so that they do not fill the chats of people. */ agents: boolean
+  /** Null: everybody reads and writes. Otherwise what is written there is locked with keys of its own: `n` counts them, `holders` have the newest. */
+  access: Access | null; n: number; hash: string; holders: string[] }
+export interface Harness { id: string; owner: string; config: HarnessConfig; active: boolean; /** The repository it works on, as it says itself. */ repo: string | null; /** What the admins decided for it. */ limits: Limits | null }
 export interface Poll {
-  id: string; question: string; options: string[]; detail: string; capability: Capability | null; approval: boolean
+  id: string; channel: string; question: string; options: string[]; detail: string; capability: Capability | null; approval: boolean
   rule: DecisionRule; votes: Record<string, number>; status: 'open' | 'decided' | 'closed'; result: number | null; decidedSeq: number | null
 }
 export interface Message {
   id: string; seq: number; ts: number; author: string; channel: string; text: string; replyTo: string | null
-  mentions: string[]; files: FileRef[]; edited: boolean; deleted: boolean; reactions: Record<string, string[]>; poll: Poll | null; work: Work | null
+  mentions: string[]; files: FileRef[]; edited: boolean; deleted: boolean; reactions: Record<string, string[]>; poll: Poll | null; work: Work | null; /** Agents that had a part in it. */ with: string[]
 }
 export interface Task {
   id: string; title: string; notes: string; column: Column; channel: string | null; assignee: string | null
   milestone: string | null; progress: number; createdBy: string; updatedBy: string; updatedAt: number
 }
+/** A page of the wiki. `rev` names the version, `past` keeps the older ones, newest first. */
+export interface Page { id: string; title: string; summary: string; text: string; by: string; at: number; rev: string; past: { rev: string; title: string; text: string; by: string; at: number }[] }
+export interface Skill { id: string; name: string; kind: 'skill' | 'context'; description: string; text: string; files: { path: string; file: FileRef }[]; agents: string[] | null; source: string | null; by: string; at: number }
 export interface Milestone { id: string; title: string; due: string | null }
 export interface SpaceState {
   id: string; kind: 'team' | 'dm'; name: string; avatar: string | null; owner: string; peers: string[]; settings: Settings; seq: number; epoch: number
   rotations: Record<number, string[]>
   members: Record<string, Member>; channels: Record<string, Channel>; harnesses: Record<string, Harness>
-  messages: Message[]; index: Map<string, Message>; tasks: Record<string, Task>; milestones: Record<string, Milestone>
+  messages: Message[]; index: Map<string, Message>; tasks: Record<string, Task>; milestones: Record<string, Milestone>; pages: Record<string, Page>; skills: Record<string, Skill>
   repos: string[]; /** Taken off the list on purpose, even if an agent works there. */ hidden: string[]; /** Newest last. */ pins: string[]; seen: Set<string>
 }
 
@@ -32,8 +37,8 @@ const STRICT: Record<Verdict, number> = { allow: 0, ask: 1, deny: 2 }
 
 export const DEFAULT_POLICY: Policy = { edit: 'allow', shell: 'allow', network: 'allow', git: 'allow', push: 'ask', destructive: 'ask', deploy: 'ask' }
 export const DEFAULT_SETTINGS: Settings = {
-  perms: { createChannels: 'admin', invite: 'admin', addHarness: 'member', manageTasks: 'member', linkRepos: 'admin', createPolls: 'member' },
-  harness: { tasks: true, polls: true, files: true, policy: DEFAULT_POLICY },
+  perms: { createChannels: 'admin', invite: 'admin', addHarness: 'member', manageTasks: 'member', linkRepos: 'admin', createPolls: 'member', writeWiki: 'member', manageSkills: 'admin' },
+  harness: { tasks: true, polls: true, files: true, wiki: true, policy: DEFAULT_POLICY },
   polls: { mode: 'first', quorum: 2, voters: 'member' },
   approvals: { mode: 'first', quorum: 1, voters: 'harness-owner' }
 }
@@ -43,7 +48,7 @@ export const OWNER_APPROVES: DecisionRule = { mode: 'first', quorum: 1, voters: 
 export function emptySpace(id: string): SpaceState {
   return {
     id, kind: 'team', name: '', avatar: null, owner: '', peers: [], settings: DEFAULT_SETTINGS, seq: 0, epoch: 1, rotations: {},
-    members: {}, channels: {}, harnesses: {}, messages: [], index: new Map(), tasks: {}, milestones: {}, repos: [], hidden: [], pins: [], seen: new Set()
+    members: {}, channels: {}, harnesses: {}, messages: [], index: new Map(), tasks: {}, milestones: {}, pages: {}, skills: {}, repos: [], hidden: [], pins: [], seen: new Set()
   }
 }
 
@@ -51,37 +56,58 @@ export const atLeast = (s: SpaceState, user: string, role: Role): boolean => {
   const m = s.members[user]
   return !!m?.active && RANK[m.role] >= RANK[role]
 }
-export const can = (s: SpaceState, user: string, perm: keyof Settings['perms']): boolean => atLeast(s, user, s.settings.perms[perm])
+/** What the role allows, unless somebody decided otherwise for this person. */
+export const can = (s: SpaceState, user: string, perm: Perm): boolean => s.members[user]?.active === true && (s.members[user].perms[perm] ?? atLeast(s, user, s.settings.perms[perm] ?? DEFAULT_SETTINGS.perms[perm]!))
+/** Whether a part of the Space is switched on. */
+export const has = (s: SpaceState, f: Feature): boolean => s.settings.features?.[f] !== false
+/** What a person can do in a channel. Admins are never locked out: they hold the keys. */
+export function levelIn(s: SpaceState, user: string, channel: string): Level {
+  const c = s.channels[channel], m = s.members[user]
+  if (!c || !m?.active) return 'none'
+  return !c.access || RANK[m.role] >= RANK.admin ? 'write' : c.access.people[user] ?? c.access.everyone
+}
+export const reads = (s: SpaceState, user: string, channel: string): boolean => levelIn(s, user, channel) !== 'none'
 export const activeMembers = (s: SpaceState): Member[] => Object.values(s.members).filter((m) => m.active)
 
 /** The stricter of what the harness owner chose and what the space requires. */
 export function effectivePolicy(s: SpaceState, h: Harness): Policy {
   const out = { ...h.config.policy }
   for (const k of Object.keys(out) as Capability[]) {
-    const required = s.settings.harness.policy[k]
-    if (STRICT[required] > STRICT[out[k]]) out[k] = required
+    for (const required of [s.settings.harness.policy[k], h.limits?.policy[k] ?? 'allow'] as const) if (STRICT[required] > STRICT[out[k]]) out[k] = required
   }
   return out
 }
 
+const CLOSED = ['members', 'moderators', 'admins', 'owner'] as const
+/** Who may ask it for things: the stricter of what its owner and the admins chose. */
+export const instructors = (h: Harness): HarnessConfig['instruct'] => CLOSED[Math.max(CLOSED.indexOf(h.config.instruct), CLOSED.indexOf(h.limits?.instruct ?? 'members'))]
 /** Whether a message from `author` may be delivered to the harness. In the rooms of the agents (`backstage`) they can always reach each other. */
 export function mayInstruct(s: SpaceState, h: Harness, author: string, backstage = false): boolean {
   if (!h.active || author === h.id) return false
   const other = s.harnesses[author]
   if (other) return other.active && (h.config.fromHarnesses || backstage)
   if (author === h.owner) return true
-  if (h.config.instruct === 'owner') return false
-  return atLeast(s, author, ({ admins: 'admin', moderators: 'moderator', members: 'member' } as const)[h.config.instruct])
+  const who = instructors(h)
+  return who !== 'owner' && atLeast(s, author, ({ admins: 'admin', moderators: 'moderator', members: 'member' } as const)[who])
 }
 /** The rooms of the agents, those still open. */
-export const backstages = (s: SpaceState): Channel[] => Object.values(s.channels).filter((c) => c.agents && !c.archived)
-export const inChannel = (h: Harness, channel: string): boolean => h.config.channels === null || h.config.channels.includes(channel)
+export const backstages = (s: SpaceState): Channel[] => Object.values(s.channels).filter((c) => c.agents && !c.archived && has(s, 'backstage'))
+/** An agent is where its owner put it, unless the admins said no or its owner cannot write there. */
+export const inChannel = (s: SpaceState, h: Harness, channel: string): boolean =>
+  (h.config.channels === null || h.config.channels.includes(channel)) && (!h.limits?.channels || h.limits.channels.includes(channel)) && levelIn(s, h.owner, channel) === 'write' && (!s.channels[channel].agents || has(s, 'backstage'))
+/** Agents that are asked the same thing by one person, in the order in which they were called. The first one answers for all of them. */
+export function crewOf(s: SpaceState, m: Pick<Message, 'author' | 'channel' | 'mentions'>): string[] {
+  if (s.harnesses[m.author] || s.channels[m.channel]?.agents) return []
+  const list = m.mentions.filter((x) => { const h = s.harnesses[x]; return h && inChannel(s, h, m.channel) && mayInstruct(s, h, m.author) })
+  return list.length > 1 && backstages(s).some((c) => list.every((x) => inChannel(s, s.harnesses[x], c.id))) ? list : []
+}
+export const skillsFor = (s: SpaceState, harness: string): Skill[] => (has(s, 'skills') ? Object.values(s.skills).filter((x) => !x.agents || x.agents.includes(harness)) : [])
 
-export function eligibleVoters(s: SpaceState, poll: Pick<Poll, 'rule'>, author: string): string[] {
+export function eligibleVoters(s: SpaceState, poll: Pick<Poll, 'rule' | 'channel'>, author: string): string[] {
   const owner = s.harnesses[author]?.owner ?? author
   if (poll.rule.voters === 'harness-owner') return s.members[owner]?.active ? [owner] : []
   const min = poll.rule.voters
-  return activeMembers(s).filter((m) => RANK[m.role] >= RANK[min]).map((m) => m.id)
+  return activeMembers(s).filter((m) => RANK[m.role] >= RANK[min] && reads(s, m.id, poll.channel)).map((m) => m.id)
 }
 export function votesNeeded(rule: DecisionRule, eligible: number): number {
   if (rule.mode === 'first') return 1
@@ -115,10 +141,11 @@ const actsInChannel = (s: SpaceState, author: string, channel: string): boolean 
   const c = s.channels[channel]
   if (!c || c.archived) return false
   const h = s.harnesses[author]
-  return h ? inChannel(h, channel) : !c.agents
+  return h ? inChannel(s, h, channel) : !c.agents && levelIn(s, author, channel) === 'write'
 }
 const managesTasks = (s: SpaceState, author: string): boolean =>
-  s.harnesses[author] ? s.settings.harness.tasks : can(s, author, 'manageTasks')
+  has(s, 'board') && (s.harnesses[author] ? s.settings.harness.tasks : can(s, author, 'manageTasks'))
+const writesWiki = (s: SpaceState, author: string): boolean => has(s, 'wiki') && (s.harnesses[author] ? s.settings.harness.wiki !== false : can(s, author, 'writeWiki'))
 const ownsMessage = (s: SpaceState, m: Message, author: string): boolean => m.author === author || s.harnesses[m.author]?.owner === author
 const nameTaken = (s: SpaceState, name: string, except?: string): boolean =>
   Object.values(s.harnesses).some((h) => h.active && h.id !== except && h.config.name.toLowerCase() === name.toLowerCase())
@@ -137,7 +164,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     // In a direct chat both people are equals.
     // Leaving and coming back is not a way out of being a guest.
     const role: Role = e.author === s.owner || s.kind === 'dm' ? 'owner' : s.members[e.author]?.role === 'guest' ? 'guest' : 'member'
-    s.members[e.author] = { id: e.author, name: b.name, avatar: b.avatar, boxKey: b.boxKey, role, active: true }
+    s.members[e.author] = { id: e.author, name: b.name, avatar: b.avatar, boxKey: b.boxKey, role, active: true, perms: s.members[e.author]?.perms ?? {} }
   },
   'member.update': (s, e, b) => { Object.assign(s.members[e.author], { name: b.name, avatar: b.avatar }) },
   'member.leave': (s, e) => drop(s, e.author),
@@ -159,7 +186,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
   },
   'channel.create': (s, e, b) => {
     if (!can(s, e.author, 'createChannels')) return DENIED
-    s.channels[e.id] = { id: e.id, name: b.name, topic: b.topic, archived: false, agents: s.kind === 'team' && !!b.agents }
+    s.channels[e.id] = { id: e.id, name: b.name, topic: b.topic, archived: false, agents: s.kind === 'team' && !!b.agents, access: null, n: 0, hash: '', holders: [] }
   },
   'channel.update': (s, e, b) => {
     const c = s.channels[b.channel]
@@ -173,8 +200,8 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
   'message.send': (s, e, b) => {
     if (!actsInChannel(s, e.author, b.channel)) return DENIED
     if (!b.text.trim() && !b.files.length) return 'empty message'
-    if (b.files.length && s.harnesses[e.author] && !s.settings.harness.files) return DENIED
-    push(s, e, { channel: b.channel, text: b.text, replyTo: b.replyTo, mentions: b.mentions, files: b.files, poll: null, work: s.harnesses[e.author] ? b.work ?? null : null })
+    if (b.files.length && (!has(s, 'files') || (s.harnesses[e.author] && !s.settings.harness.files))) return DENIED
+    push(s, e, { channel: b.channel, text: b.text, replyTo: b.replyTo, mentions: b.mentions, files: b.files, poll: null, work: s.harnesses[e.author] ? b.work ?? null : null, with: s.harnesses[e.author] ? (b.with ?? []).filter((x) => x !== e.author && s.harnesses[x]) : [] })
   },
   'message.edit': (s, e, b) => {
     const m = s.index.get(b.target)
@@ -196,7 +223,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
   },
   'message.react': (s, e, b) => {
     const m = s.index.get(b.target)
-    if (!m || m.deleted) return DENIED
+    if (!m || m.deleted || !reads(s, s.harnesses[e.author]?.owner ?? e.author, m.channel)) return DENIED
     const who = (m.reactions[b.emoji] ??= [])
     const i = who.indexOf(e.author)
     if (i < 0) who.push(e.author); else who.splice(i, 1)
@@ -208,10 +235,11 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     const h = s.harnesses[e.author]
     // Approvals are the safety path, so they work even where harness polls are switched off.
     if (b.approval ? !h : h ? !s.settings.harness.polls : !can(s, e.author, 'createPolls')) return DENIED
+    if (!b.approval && !has(s, 'polls')) return DENIED
     push(s, e, {
-      channel: b.channel, text: b.question, replyTo: null, mentions: [], files: [], work: null,
+      channel: b.channel, text: b.question, replyTo: null, mentions: [], files: [], work: null, with: [],
       poll: {
-        id: e.id, question: b.question, options: b.approval ? APPROVAL_OPTIONS : b.options, detail: b.detail, capability: b.capability, approval: b.approval,
+        id: e.id, channel: b.channel, question: b.question, options: b.approval ? APPROVAL_OPTIONS : b.options, detail: b.detail, capability: b.capability, approval: b.approval,
         // The rule is frozen here so that changing the settings never changes an open decision.
         rule: { ...(!b.approval ? s.settings.polls : h!.config.teamApprovals ? s.settings.approvals : OWNER_APPROVES) }, votes: {}, status: 'open', result: null, decidedSeq: null
       }
@@ -234,7 +262,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     const known = s.harnesses[b.harness]
     if (known && known.owner !== e.author) return DENIED
     if (nameTaken(s, b.config.name, b.harness)) return 'name taken'
-    s.harnesses[b.harness] = { id: b.harness, owner: e.author, config: b.config, active: true, repo: known?.repo ?? null }
+    s.harnesses[b.harness] = { id: b.harness, owner: e.author, config: b.config, active: true, repo: known?.repo ?? null, limits: known?.limits ?? null }
   },
   'harness.update': (s, e, b) => {
     const h = s.harnesses[b.harness]
@@ -275,7 +303,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     for (const t of Object.values(s.tasks)) if (t.milestone === b.milestone) t.milestone = null
   },
   'repo.add': (s, e, b) => {
-    if (!can(s, e.author, 'linkRepos')) return DENIED
+    if (!can(s, e.author, 'linkRepos') || !has(s, 'repos')) return DENIED
     if (!s.repos.includes(b.repo)) s.repos = [...s.repos, b.repo]
     s.hidden = s.hidden.filter((r) => r !== b.repo)
   },
@@ -283,12 +311,56 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     if (!can(s, e.author, 'linkRepos')) return DENIED
     s.repos = s.repos.filter((r) => r !== b.repo)
     if (!s.hidden.includes(b.repo)) s.hidden = [...s.hidden, b.repo]
+  },
+  'member.perms': (s, e, b) => {
+    const m = s.members[b.user]
+    if (!m?.active || !atLeast(s, e.author, 'admin') || RANK[m.role] >= RANK[s.members[e.author].role]) return DENIED
+    m.perms = b.perms
+  },
+  'harness.limits': (s, e, b) => {
+    const h = s.harnesses[b.harness]
+    if (!h?.active || !atLeast(s, e.author, 'admin')) return DENIED
+    h.limits = b.limits
+  },
+  'channel.access': (s, e, b) => {
+    const c = s.channels[b.channel]
+    if (!c || s.kind === 'dm' || !atLeast(s, e.author, 'admin')) return DENIED
+    // Same keys for more people, or a new one. Two admins at the same time: the second one starts again.
+    if (b.n === c.n ? b.hash !== c.hash : b.n !== c.n + 1) return 'the keys of this channel changed in the meantime'
+    c.holders = b.n === c.n ? [...new Set([...c.holders, ...Object.keys(b.keys)])] : Object.keys(b.keys)
+    c.n = b.n; c.hash = b.hash; c.access = b.access
+  },
+  sealed: () => 'locked',
+  'page.write': (s, e, b) => {
+    if (!writesWiki(s, e.author)) return DENIED
+    const old = b.page ? s.pages[b.page] : undefined
+    if (b.page && !old) return 'that page is not there any more'
+    if (old && b.base !== old.rev) return 'somebody changed this page in the meantime'
+    if (Object.values(s.pages).some((p) => p !== old && p.title.toLowerCase() === b.title.toLowerCase())) return 'there is already a page with that title'
+    const id = old?.id ?? e.id
+    s.pages[id] = { id, title: b.title, summary: b.summary, text: b.text, by: e.author, at: e.ts, rev: e.id, past: old ? [{ rev: old.rev, title: old.title, text: old.text, by: old.by, at: old.at }, ...old.past].slice(0, 20) : [] }
+  },
+  'page.delete': (s, e, b) => {
+    // Agents write, people throw away.
+    if (!s.pages[b.page] || s.harnesses[e.author] || !writesWiki(s, e.author)) return DENIED
+    delete s.pages[b.page]
+  },
+  'skill.put': (s, e, b) => {
+    if (!has(s, 'skills') || !can(s, e.author, 'manageSkills')) return DENIED
+    if (b.skill && !s.skills[b.skill]) return 'that skill is not there any more'
+    const { type: _, skill, ...fields } = b, id = skill ?? e.id
+    if (Object.values(s.skills).some((x) => x.id !== id && x.name.toLowerCase() === b.name.toLowerCase())) return 'there is already one with that name'
+    s.skills[id] = { id, ...fields, by: e.author, at: e.ts }
+  },
+  'skill.delete': (s, e, b) => {
+    if (!s.skills[b.skill] || !can(s, e.author, 'manageSkills')) return DENIED
+    delete s.skills[b.skill]
   }
 }
 
 const HARNESS_MAY = new Set<Body['type']>([
   'message.send', 'message.edit', 'message.delete', 'message.react', 'poll.create', 'poll.close', 'harness.repo',
-  'task.create', 'task.update', 'task.delete', 'milestone.create', 'milestone.delete'
+  'task.create', 'task.update', 'task.delete', 'milestone.create', 'milestone.delete', 'page.write'
 ])
 
 function drop(s: SpaceState, user: string): void {
