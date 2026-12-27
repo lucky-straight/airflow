@@ -207,7 +207,7 @@ try {
       const p = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 3 : 2, isMobile: phone, hasTouch: phone, locale: 'en-US', colorScheme: 'light' })).newPage()
       await p.goto(`http://localhost:${(web.address() as AddressInfo).port}/`); await p.locator('input[name=username]').fill('marta'); await p.locator('input[name=password]').fill('correct horse battery'); await p.getByRole('button', { name: 'Let me in' }).click()
       await p.locator('.app').waitFor(); await p.locator('.rail .pic', { hasText: '💎' }).or(p.getByRole('button', { name: 'Tidepool' })).first().click(); await p.locator('.side .item', { hasText: 'backend' }).click(); await p.locator('.bubble').first().waitFor(); await sleep(900)
-      await p.getByText('I am adding a refresh').first().evaluate((x) => x.closest('.msg')!.scrollIntoView({ block: 'start' })); await shot(p, name)
+      await p.getByText('I am adding a refresh').first().evaluate((x) => x.closest('.msg')!.scrollIntoView({ block: 'start' })); await p.addStyleTag({ content: '.cards { display: none }' }); await shot(p, name)
     }
     await browser.close(); web.close()
   }
