@@ -16,6 +16,12 @@ export const git = async (dir: string, ...args: string[]): Promise<string> =>
 /** Comparing two files outside of git exits with 1 when they differ, which is what we expect. */
 const compare = (dir: string, ...args: string[]): Promise<string> => git(dir, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', ...args).catch((e: { stdout?: string }) => e.stdout ?? '')
 
+/** Puts the name of the file where git wrote those of the two files it compared. One of them is a copy of ours, in a folder that nobody should see. */
+export function retitle(patch: string, path: string): string {
+  const at = patch.search(/^(?:@@|Binary files )/m), head = at < 0 ? patch : patch.slice(0, at), rest = at < 0 ? '' : patch.slice(at)
+  return head.replace(/^diff --git .*$/m, () => `diff --git a/${path} b/${path}`).replace(/^--- .*$/m, () => `--- a/${path}`).replace(/^\+\+\+ .*$/m, () => `+++ b/${path}`) + rest.replace(/^Binary files .*$/m, (l) => (at >= 0 && rest.startsWith(l) ? `Binary files a/${path} and b/${path} differ` : l))
+}
+
 /** An agent as the tree sees it. `touched` are the files its own tools named; `loose` means that it may change files without telling which. */
 export interface Hand { id: string; own: Set<string>; touched: Set<string>; working: boolean; loose: boolean }
 interface Seen extends Change { sign: string }
@@ -85,7 +91,7 @@ export class Tree {
   async patch(path: string): Promise<string> {
     const f = this.seen?.get(path), old = this.before.get(path)
     if (!f) throw new Error('this file has no changes')
-    if (old) return (await compare(this.root, '--no-index', '--', old, path)).replaceAll(old, '/' + path)
+    if (old) return retitle(await compare(this.root, '--no-index', '--', old, path), path)
     if (f.status !== '??') return git(this.root, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', 'HEAD', '--', path)
     return compare(this.root, '--no-index', '--', process.platform === 'win32' ? 'NUL' : '/dev/null', path)
   }

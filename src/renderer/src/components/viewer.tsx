@@ -62,8 +62,14 @@ function Page({ html }: { html: string }): ReactNode {
   useEffect(() => { void act(call<string>('page', html)).then((u) => { if (u) setSrc(u) }) }, [html])
   return src ? <iframe className="page-frame" src={src} sandbox="allow-scripts" title={t('Preview')} referrerPolicy="no-referrer" /> : <span className="loading center" />
 }
+/** HTML inside a document is read for its words only. A page that nobody sees takes the tags off, and runs nothing. */
+const wordsOnly = () => (tree: Node): void => {
+  const walk = (n: Node): void => { n.children = n.children?.flatMap((c) => { if (c.type !== 'html') { walk(c); return [c] } const value = new DOMParser().parseFromString(c.value ?? '', 'text/html').body.textContent; if (!value.trim()) return []; const words = { type: 'text', value }; return [n.type === 'root' ? { type: 'paragraph', children: [words] } : words] }) }
+  walk(tree)
+}
+interface Node { type: string; value?: string; children?: Node[] }
 /** A document, on paper. */
-export const Doc = ({ text, small, onLink }: { text: string; small?: boolean; /** Takes over the links it knows. */ onLink?: (href: string) => boolean }): ReactNode => <article className={`md ${small ? 'note-doc' : 'paper-doc'}`}><Markdown remarkPlugins={[remarkGfm]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && onLink?.(href)) e.preventDefault() }}>{children}</a>, img: ({ alt }) => <em>{alt}</em>, pre: ({ children }) => <pre className="plain-pre">{children}</pre> }}>{text.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/<!--[\s\S]*?-->/g, '').replace(/<\/?(?:p|div|img|a|br|h[1-6]|picture|source|sub|sup|details|summary|kbd|table|tr|td|th|tbody|thead|b|i|em|strong|span|center)\b[^>]*>/gi, '')}</Markdown></article>
+export const Doc = ({ text, small, onLink }: { text: string; small?: boolean; /** Takes over the links it knows. */ onLink?: (href: string) => boolean }): ReactNode => <article className={`md ${small ? 'note-doc' : 'paper-doc'}`}><Markdown remarkPlugins={[remarkGfm, wordsOnly]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && onLink?.(href)) e.preventDefault() }}>{children}</a>, img: ({ alt }) => <em>{alt}</em>, pre: ({ children }) => <pre className="plain-pre">{children}</pre> }}>{text.replace(/^---\n[\s\S]*?\n---\n/, '')}</Markdown></article>
 const reading = (v: Viewing): Promise<string> => ('ref' in v ? bytesOf(v.ref).then((d) => new TextDecoder().decode(d)) : call<string>('peek', v.agent, v.path))
 /** What is in a file, shown the way it wants to be shown. */
 export function Look({ v, side }: { v: Viewing; side?: boolean }): ReactNode {

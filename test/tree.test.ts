@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { did, readRecord } from '../src/main/records.ts'
-import { Tree, type Hand } from '../src/main/tree.ts'
+import { retitle, Tree, type Hand } from '../src/main/tree.ts'
 import { tmp } from './helpers.ts'
 
 const hand = (id: string, more: Partial<Hand> = {}): Hand => ({ id, own: new Set(), touched: new Set(), working: false, loose: false, ...more })
@@ -31,6 +31,11 @@ test('every agent shows its own changes, not the ones that were there or that ot
   git('commit', '-qam', 'y'); await tree.look([ann, bob])
   assert.deepEqual([ann.own.size, bob.own.size], [0, 0], 'nothing is left after a commit')
   tree.close()
+})
+test('a diff names the file, whatever git wrote about the copy it was compared with', () => {
+  const windows = 'diff --git "a/C:\\\\Users\\\\Ann B\\\\Temp\\\\airflow-before-x1\\\\1" "b/caff\\303\\250 nero.txt"\nindex 1..2 100644\n--- "a/C:\\\\Users\\\\Ann B\\\\Temp\\\\airflow-before-x1\\\\1"\n+++ "b/caff\\303\\250 nero.txt"\n@@ -1 +1 @@\n--- a line of the file\n+++ another $& one\n'
+  assert.equal(retitle(windows, 'caffè nero.txt'), 'diff --git a/caffè nero.txt b/caffè nero.txt\nindex 1..2 100644\n--- a/caffè nero.txt\n+++ b/caffè nero.txt\n@@ -1 +1 @@\n--- a line of the file\n+++ another $& one\n')
+  assert.equal(retitle('diff --git a/tmp/x b/p.png\nindex 1..2\nBinary files a/tmp/x and b/p.png differ\n', 'p.png'), 'diff --git a/p.png b/p.png\nindex 1..2\nBinary files a/p.png and b/p.png differ\n')
 })
 test('a change without a name goes to the only agent that could have made it', async () => {
   const { dir, put } = repo(), tree = new Tree(dir), quiet = hand('quiet', { working: true }), loud = hand('loud', { working: true, loose: true })
