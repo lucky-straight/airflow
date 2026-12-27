@@ -12,3 +12,8 @@ test('the site shows every harness that the app knows, with its logo', () => {
   assert.deepEqual(shown.sort(), HARNESS_KINDS.map((h) => `${h.kind} ${h.label}`).sort())
   for (const [, kind] of page.matchAll(/src="harness\/([\w-]+)\.svg"/g)) assert.ok(existsSync(join(root, `src/renderer/src/assets/harness/${kind}.svg`)), kind)
 })
+
+test('the community has one link, the same everywhere', () => {
+  const links = ['site/index.html', 'README.md', 'SUPPORT.md'].map((f) => [...readFileSync(join(root, f), 'utf8').matchAll(/https:\/\/airflow-net\.it\/join#[\w-]+\.[\w-]+/g)].map((m) => m[0]))
+  for (const found of links) assert.deepEqual(found, [links[0]![0]])
+})
