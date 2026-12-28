@@ -25,7 +25,7 @@ export const store = {
   view: { at: 'inbox', filter: 'all', open: null } as View, link: null as string | null, back: null as Back | null, toast: null as { text: string; bad: boolean } | null,
   device: null as { userCode: string; url: string } | null,
   /** Windows that can be opened from many places. */
-  connect: null as { space: string | null; kind?: string } | null, team: null as { space: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models', tour: false, jump: false,
+  connect: null as { space: string | null; kind?: string } | null, team: null as { space: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models' | 'secrets', tour: false, jump: false,
   /** Messages from somewhere else, shown for a moment. */
   cards: [] as { space: string; message: string }[],
   agent: null as { id: string; space: string | null; tab?: 'now' | 'rules' | 'memory' | 'home' | 'limits' } | null,
@@ -82,6 +82,8 @@ export function setDock(tab: typeof store.dock): void { store.dock = tab; change
 /** Shows a page of this computer at the side. */
 export function openSite(url: string): void { store.look = { url }; setDock('preview') }
 /** Small choices about how the window looks. They stay on this computer. */
+/** The guide on the website: every feature, with pictures. */
+export const GUIDE = 'https://tictacguy.github.io/airflow/guide.html'
 export const pref = (key: string, fallback: boolean): boolean => { const v = localStorage.getItem(key); return v === null ? fallback : v === '1' }
 export const prefText = <T extends string>(key: string, fallback: T): T => (localStorage.getItem(key) as T | null) ?? fallback
 export function setPrefText(key: string, value: string): void { localStorage.setItem(key, value); changed() }
@@ -254,13 +256,28 @@ export const inviteIn = (href: string | undefined): string | null => {
 export const agentsOf = (s: SpaceState): SpaceState['harnesses'][string][] => Object.values(s.harnesses).filter((h) => h.active)
 /** Where somebody put them, or in the order in which they were made. */
 export const channelsOf = (s: SpaceState): SpaceState['channels'][string][] => inOrder(s).filter((c) => !c.archived)
+/** The headings that people gave to their channels, in the order of the first channel under each. */
+export const groupsOf = (s: SpaceState): string[] => [...new Set(channelsOf(s).flatMap((c) => c.group ?? []))]
+/** Does the same thing to many, one at a time. The relay takes only so many a minute, so it waits when it is told to. */
+export async function each<T>(list: T[], run: (x: T) => Promise<unknown>): Promise<void> {
+  let problem: Error | null = null
+  for (const x of list) for (let n = 0; ; n++) try { await run(x); break } catch (e) { if ((e as Error).message === 'slow down' && n < 20) { await new Promise((r) => setTimeout(r, 1500)); continue } problem = e as Error; break }
+  if (problem) throw problem
+}
+/** The team an agent was made for. Those made before teams had a name are known by the folder that holds their copies. */
+export const squadOf = (h: { id: string; config: { team?: string } }): string | null => (h.config.team !== undefined ? h.config.team || null : store.me!.harnesses.find((x) => x.id === h.id)?.dir?.match(/([^\\/]+)-agents[\\/][^\\/]+[\\/]?$/)?.[1] ?? null)
+/** Takes agents out of a Space. One of yours that works nowhere else is unplugged as well. */
+export const dismiss = (s: SpaceState, ids: string[]): Promise<void> => each(ids, (id) => {
+  const own = store.me!.harnesses.some((h) => h.id === id), elsewhere = [...store.spaces.values()].some((x) => x.id !== s.id && x.harnesses[id]?.active)
+  return call(own && !elsewhere ? 'deleteHarness' : 'publish', ...(own && !elsewhere ? [id] : [s.id, { type: 'harness.remove', harness: id }]))
+})
 /** Puts a channel before or after another one of its kind. Only what moved is written, unless there is no room left between two. */
-export async function moveChannel(s: SpaceState, id: string, to: number): Promise<void> {
-  const list = channelsOf(s).filter((c) => c.agents === s.channels[id].agents && c.id !== id), before = list[to - 1], after = list[to]
-  const place = !before ? placeOf(s, after) - 1 : !after ? placeOf(s, before) + 1 : (placeOf(s, before) + placeOf(s, after)) / 2
-  if ((!before || place > placeOf(s, before)) && (!after || place < placeOf(s, after))) { await publish(s.id, { type: 'channel.update', channel: id, place }); return }
+export async function moveChannel(s: SpaceState, id: string, to: number, group: string | null = s.channels[id].group): Promise<void> {
+  const under = group === s.channels[id].group ? {} : { group }, list = channelsOf(s).filter((c) => c.agents === s.channels[id].agents && c.id !== id), before = list[to - 1], after = list[to]
+  const place = !before && !after ? placeOf(s, s.channels[id]) : !before ? placeOf(s, after) - 1 : !after ? placeOf(s, before) + 1 : (placeOf(s, before) + placeOf(s, after)) / 2
+  if ((!before || place > placeOf(s, before)) && (!after || place < placeOf(s, after))) { await publish(s.id, { type: 'channel.update', channel: id, place, ...under }); return }
   const all = [...list.slice(0, to), s.channels[id], ...list.slice(to)]
-  for (const [i, c] of all.entries()) await publish(s.id, { type: 'channel.update', channel: c.id, place: i })
+  for (const [i, c] of all.entries()) await publish(s.id, { type: 'channel.update', channel: c.id, place: i, ...(c.id === id ? under : {}) })
 }
 /** Channels where people write. */
 export const openRooms = (s: SpaceState): SpaceState['channels'][string][] => channelsOf(s).filter((c) => !c.agents)

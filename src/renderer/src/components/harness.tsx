@@ -1,27 +1,27 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Brain, ChevronDown, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, Monitor, Plug, Plus, RotateCw, Settings2, Sun, Users } from 'lucide-react'
+import { Brain, ChevronDown, ChevronRight, ExternalLink, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, Monitor, Plug, Plus, RotateCw, Settings2, Sun, Trash2, Users } from 'lucide-react'
 import type { HarnessLive } from '../../../shared/events.ts'
-import { can, inChannel, type Harness, type SpaceState } from '../../../shared/reducer.ts'
+import { atLeast, can, inChannel, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { HELLO, kindLabel } from '../../../shared/harnesses.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, findModels, compact, folderName, isMine, liveOf, moodOf, nameIn, show, store, spacesOf, toast, useStore, WEB } from '../store.ts'
+import { act, agentsOf, call, changed, channelsOf, dismiss, each, findModels, compact, folderName, GUIDE, isMine, liveOf, moodOf, nameIn, pref, setPref, show, squadOf, store, spacesOf, toast, useStore, WEB } from '../store.ts'
 import { say, Stop } from './activity.tsx'
 import { openAgent } from './agent.tsx'
 import { sortOf, viewLocal } from './viewer.tsx'
 import { Crew, Scene } from './art.tsx'
 import { Patch } from './code.tsx'
-import { Button, Dialog, Dot, Empty, Logo, Select, TeamMark } from './ui.tsx'
+import { Button, Dialog, Dot, Empty, Field, Logo, matches, Pick, PickBar, PickButton, SearchBox, Select, Switch, TeamMark, usePicks } from './ui.tsx'
 
 /** Opens an agent and shows how it goes, in a window of its own or where the button was. */
-async function follow(id: string, how: 'startHarness' | 'reopen', inline = false): Promise<void> {
-  if (WEB) { await call(how, id); store.stale.delete(id); toast('Your computer is opening it'); return }
+async function follow(id: string, how: 'startHarness' | 'reopen', inline = false, fresh = false): Promise<void> {
+  if (WEB) { await call(how, id, fresh); store.stale.delete(id); toast('Your computer is opening it'); return }
   // One window at a time: this one takes the place of the agent's own.
   const at = inline ? {} : { waker: id, agent: null }
   // It is already on its way: a second press shows how it goes, it does not open it twice.
   const on = store.waking[id], last = on?.steps.at(-1)
   if (on && !['in', 'closed', 'quiet'].includes(last?.step ?? '') && Date.now() - (last?.at ?? on.at) < 90_000) { show(at); return }
   store.waking[id] = { steps: [], pasted: false, at: Date.now() }; store.stale.delete(id); show(at)
-  try { if (await call<boolean>(how, id)) { store.waking[id].pasted = true; changed() } } catch (e) { delete store.waking[id]; show({ waker: null }); throw e }
+  try { if (await call<boolean>(how, id, fresh)) { store.waking[id].pasted = true; changed() } } catch (e) { delete store.waking[id]; show({ waker: null }); throw e }
 }
 /** Opens the agent in its own terminal. Those that Airflow cannot open get their first message copied instead. */
 export async function wake(id: string, kind: string, inline = false): Promise<void> {
@@ -77,7 +77,7 @@ export const nice = (m: string): { label: string; group?: string } => {
 }
 /** Models of the same maker next to each other, in the order in which the makers first show up. */
 export const byMaker = (list: string[]): string[] => { const all = new Map<string, string[]>(); for (const m of list) { const g = nice(m).group ?? ''; all.set(g, [...(all.get(g) ?? []), m]) } return [...all.values()].flat() }
-export const reopen = (id: string): Promise<void> => follow(id, 'reopen')
+export const reopen = (id: string, fresh = false): Promise<void> => follow(id, 'reopen', false, fresh)
 /** The model of an agent. It is chosen when the agent opens, so an open one has to be opened again to change it. */
 export function Models({ id, mine, kind }: { id: string; mine: boolean; kind: string }): ReactNode {
   const { me, models, stale } = useStore()
@@ -132,20 +132,90 @@ export function LivePanel({ s, channel }: { s: SpaceState; channel: string }): R
     </div>
   )
 }
+/** The way to a whole team, wherever somebody could start making its channels and agents one by one. */
+export const TeamUp = ({ s, onGo, small }: { s: SpaceState; onGo?: () => void; small?: boolean }): ReactNode => (WEB || !can(s, store.me!.id, 'addHarness') ? null
+  : <button type="button" className={`teamup ${small ? 'small' : ''}`} onClick={() => { onGo?.(); show({ team: { space: s.id } }) }}><Users size={20} /><span><b>{small ? t('Making room for several agents?') : t('A team on one project')}</b><small>{small ? t('Build a team: channels, agents and roles in one go.') : t('You say which parts the project has. Airflow opens a channel for each, puts an agent in it and gives out the roles.')}</small></span><ChevronRight size={16} /></button>)
+
+const nameOf = (h: Harness): string => `${h.config.name} ${kindLabel(h.config.kind)}`
+/** The agents of a Space, with those of a team under one roof: a team can have ten, and they come and go together. */
 export function SpaceHarnesses({ s }: { s: SpaceState }): ReactNode {
-  const list = agentsOf(s)
+  useStore()
+  const list = agentsOf(s), p = usePicks(), [q, setQ] = useState(''), [away, setAway] = useState<string | null>(null), [naming, setNaming] = useState<string[] | null>(null)
+  const me = store.me!.id, boss = atLeast(s, me, 'moderator'), may = (h: Harness): boolean => isMine(h.owner) || boss, add = can(s, me, 'addHarness')
+  const shown = list.filter((h) => matches(q, nameOf(h), squadOf(h), nameIn(s, h.owner), ...channelsOf(s).filter((c) => h.config.channels?.includes(c.id)).map((c) => c.name)))
+  const squads = [...new Set(shown.flatMap((h) => squadOf(h) ?? []))], alone = shown.filter((h) => !squadOf(h) || !squads.includes(squadOf(h)!))
+  const card = (h: Harness): ReactNode => <Pick key={h.id} p={p} id={h.id} name={h.config.name} may={may(h)}><Profile s={s} h={asCard(h)} onEdit={() => openAgent(h.id, s.id)} /></Pick>
   return (
-    <div className="page"><header className="top"><h1>{t('Agents')}</h1><span className="grow" />{list.length > 0 && !WEB && can(s, store.me!.id, 'addHarness') && <button className="button" onClick={() => show({ team: { space: s.id } })}><Users size={15} />{t('Build a team')}</button>}{list.length > 0 && <button className="button primary" onClick={() => show({ connect: { space: s.id } })}><Plus size={15} />{t('Add one')}</button>}</header>
-      <div className="profiles">{list.map((h) => <Profile key={h.id} s={s} h={asCard(h)} onEdit={() => openAgent(h.id, s.id)} />)}</div>
-      {!list.length && <Empty art={<Crew />} title={t('Your crew goes here')}><p>{t('Bring the agents you already use. You choose who can boss them around and what they\'re allowed to touch.')}</p><button className="button primary big" onClick={() => show({ connect: { space: s.id } })}><Plug size={16} />{t('Plug in an agent')}</button></Empty>}</div>
+    <div className="page"><header className="top"><h1>{t('Agents')}</h1>{list.length > 0 && <SearchBox value={q} onChange={setQ} label={t('Find an agent')} />}<span className="grow" />{list.length > 1 && list.some(may) && <PickButton p={p} />}{list.length > 0 && !WEB && add && <button className="button" onClick={() => show({ team: { space: s.id } })}><Users size={15} />{t('Build a team')}</button>}{list.length > 0 && add && <button className="button primary" onClick={() => show({ connect: { space: s.id } })}><Plus size={15} />{t('Add one')}</button>}</header>
+      {squads.length > 0 && <div className="squads">{squads.map((name) => <Squad key={name} s={s} name={name} list={shown.filter((h) => squadOf(h) === name)} all={list.filter((h) => squadOf(h) === name)} open={!!q || p.on} card={card} onRemove={list.some((h) => squadOf(h) === name && may(h)) ? () => setAway(name) : undefined} />)}</div>}
+      {squads.length > 0 && alone.length > 0 && <h2 className="cap">{t('On their own')}</h2>}
+      <div className="profiles">{alone.map(card)}</div>
+      {list.length > 0 && !shown.length && <Empty art={<Scene name="search" width={220} />} title={t('Nothing matches')}><p>{t('Try another name, a team or a channel.')}</p></Empty>}
+      <PickBar p={p} all={shown.filter(may).map((h) => h.id)} ask={t('Remove')} remove={(ids) => dismiss(s, ids)}>{p.ids.some((id) => isMine(s.harnesses[id]?.owner ?? '')) && <button className="button" onClick={() => setNaming(p.ids.filter((id) => isMine(s.harnesses[id]?.owner ?? '')))}><Users size={14} />{t('Put in a team')}</button>}</PickBar>
+      {away !== null && <Farewell s={s} name={away} list={list.filter((h) => squadOf(h) === away && may(h))} onClose={() => setAway(null)} />}
+      {naming && <Together s={s} ids={naming} onClose={() => setNaming(null)} done={() => { setNaming(null); p.stop() }} />}
+      {!list.length && <Empty art={<Crew />} title={t('Your crew goes here')}><p>{t('Bring the agents you already use. You choose who can boss them around and what they\'re allowed to touch.')}</p><div className="row center"><button className="button primary big" onClick={() => show({ connect: { space: s.id } })}><Plug size={16} />{t('Plug in an agent')}</button>{!WEB && add && <button className="button big" onClick={() => show({ team: { space: s.id } })}><Users size={16} />{t('Build a team')}</button>}</div><a className="link" href={GUIDE} target="_blank" rel="noreferrer">{t('One agent or a team? The guide explains it')}<ExternalLink size={12} /></a></Empty>}</div>
+  )
+}
+/** One card for a whole team. It opens on its agents. */
+function Squad({ s, name, list, all, open: wide, card, onRemove }: { s: SpaceState; name: string; list: Harness[]; all: Harness[]; open: boolean; card: (h: Harness) => ReactNode; onRemove?: () => void }): ReactNode {
+  const { found, waking, me } = useStore(), key = `squad-${s.id}-${name}`, open = wide || pref(key, false)
+  const awake = all.filter((h) => moodOf(h.id).state !== 'offline').length, asleep = WEB ? [] : all.filter((h) => isMine(h.owner) && moodOf(h.id).state === 'offline' && !waking[h.id] && me!.harnesses.some((x) => x.id === h.id) && found?.find((f) => f.kind === h.config.kind)?.starts)
+  const rooms = channelsOf(s).filter((c) => !c.agents && all.some((h) => h.config.channels?.includes(c.id)))
+  return (
+    <section className={`squad ${open ? 'open' : ''}`}><header><button className="squad-head" aria-expanded={open} disabled={wide} onClick={() => setPref(key, !open)}><span className="pile" style={{ '--n': Math.min(all.length, 5) } as React.CSSProperties}>{all.slice(0, 5).map((h) => <Logo key={h.id} kind={h.config.kind} size={30} />)}</span><span className="cut"><b>{name}</b><small>{plural(all.length, '{n} agent', '{n} agents')}, {awake ? t('{n} awake', { n: awake }) : t('all asleep')}{rooms.length > 0 && ` · ${rooms.slice(0, 6).map((c) => '#' + c.name).join(' ')}`}</small></span>{!wide && <ChevronDown size={17} />}</button>
+      {asleep.length > 0 && <Button run={() => openEach(asleep)}><Sun size={14} />{t('Open them all')}</Button>}{onRemove && <button className="icon" title={t('Remove the team')} aria-label={t('Remove the team {name}', { name })} onClick={onRemove}><Trash2 size={16} /></button>}</header>
+      {open && <div className="profiles">{list.map(card)}</div>}</section>
+  )
+}
+/** Opens several agents in a row. The answer to the first one that asks about the repository is good for the others too, so they wait for it. */
+export async function openEach(list: Harness[]): Promise<void> {
+  for (const h of list) {
+    await act(wake(h.id, h.config.kind, true))
+    for (let i = 0; i < 80; i++) { await new Promise((r) => setTimeout(r, 1500)); if (store.waking[h.id]?.steps.at(-1)?.step !== 'trust') break }
+  }
+}
+/** Takes a whole team away: its agents, and what was made only for them when that is wanted. */
+function Farewell({ s, name, list, onClose }: { s: SpaceState; name: string; list: Harness[]; onClose: () => void }): ReactNode {
+  const me = store.me!.id, ids = list.map((h) => h.id), [rooms, setRooms] = useState(false)
+  // A channel is theirs when nobody else was put to work in it, and the last one always stays.
+  const theirs = !can(s, me, 'createChannels') ? [] : channelsOf(s).filter((c) => !c.agents && ids.some((id) => s.harnesses[id].config.channels?.includes(c.id)) && !agentsOf(s).some((h) => !ids.includes(h.id) && h.config.channels?.includes(c.id))), left = channelsOf(s).filter((c) => !c.agents).length - theirs.length
+  const gone = left > 0 ? theirs : theirs.slice(1), roles = can(s, me, 'manageSkills') ? Object.values(s.skills).filter((x) => x.kind === 'context' && x.agents?.length && x.agents.every((a) => ids.includes(a))) : []
+  const folders = [...new Set(store.me!.harnesses.filter((h) => ids.includes(h.id) && h.dir).map((h) => h.dir!))]
+  const run = async (): Promise<void> => {
+    await each(roles, (x) => call('publish', s.id, { type: 'skill.delete', skill: x.id }))
+    if (rooms) await each(gone, (c) => call('publish', s.id, { type: 'channel.update', channel: c.id, archived: true }))
+    try { await dismiss(s, ids) } finally { onClose() }
+  }
+  return (
+    <Dialog title={t('Remove the team {name}?', { name })} onClose={onClose} foot={<><span className="grow" /><button className="button quiet" onClick={onClose}>{t('Never mind')}</button><Button kind="danger" run={run}><Trash2 size={14} />{plural(ids.length, 'Remove {n} agent', 'Remove {n} agents')}</Button></>}>
+      <div className="stack-row">{list.map((h) => <span key={h.id}><Logo kind={h.config.kind} size={22} />{h.config.name}</span>)}</div>
+      <p>{t('They leave this Space, with their roles. Yours that work nowhere else are unplugged too. What they wrote stays.')}</p>
+      {gone.length > 0 && <Switch on={rooms} onChange={setRooms} label={t('Archive their channels too')} hint={gone.map((c) => '#' + c.name).join(', ')} />}
+      {folders.length > 0 && <p className="muted">{t('Their folders stay on this computer, with everything in them.')}</p>}
+    </Dialog>
+  )
+}
+/** Gives a team to agents that were added one by one. */
+function Together({ s, ids, onClose, done }: { s: SpaceState; ids: string[]; onClose: () => void; done: () => void }): ReactNode {
+  const known = [...new Set(agentsOf(s).flatMap((h) => squadOf(h) ?? []))], [name, setName] = useState('')
+  const put = (team: string): Promise<void> => each(ids, (id) => call('publish', s.id, { type: 'harness.update', harness: id, config: { ...s.harnesses[id].config, team } })).then(done)
+  return (
+    <Dialog title={t('Which team?')} onClose={onClose} foot={<>{ids.some((id) => squadOf(s.harnesses[id])) && <Button run={() => put('')}>{t('Out of their team')}</Button>}<span className="grow" /><Button kind="primary" disabled={!name.trim()} run={() => put(name.trim())}>{t('Save')}</Button></>}>
+      <Field label={t('Name of the team')} hint={t('They stay together on this page. Nothing else changes for them.')}><input autoFocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></Field>
+      {known.length > 0 && <div className="chips flat">{known.map((x) => <button key={x} onClick={() => setName(x)}>{x}</button>)}</div>}
+    </Dialog>
   )
 }
 export function MyHarnesses(): ReactNode {
-  const { me } = useStore()
+  const { me } = useStore(), p = usePicks(), [q, setQ] = useState(''), all = me!.harnesses
+  const shown = all.filter((x) => matches(q, x.name, kindLabel(x.kind), x.dir, ...spacesOf().filter((s) => s.harnesses[x.id]?.active).map((s) => s.name)))
   return (
-    <div className="page"><header className="top"><h1>{t('My agents')}</h1><span className="grow" />{me!.harnesses.length > 0 && <button className="button primary" onClick={() => show({ connect: { space: null } })}><Plus size={15} />{t('Add one')}</button>}</header>
+    <div className="page"><header className="top"><h1>{t('My agents')}</h1>{all.length > 1 && <SearchBox value={q} onChange={setQ} label={t('Find an agent')} />}<span className="grow" />{all.length > 1 && <PickButton p={p} />}{all.length > 0 && <button className="button primary" onClick={() => show({ connect: { space: null } })}><Plus size={15} />{t('Add one')}</button>}</header>
       {me!.hostError && <p className="alert">{t('Your agents can\'t reach Airflow.')} {t(me!.hostError)} {t('Pick another port in Settings.')}</p>}
-      <div className="profiles">{me!.harnesses.map((x) => <Profile key={x.id} s={null} h={{ ...x, owner: me!.id }} onEdit={() => openAgent(x.id)} />)}</div>
-      {!me!.harnesses.length && <Empty art={<Crew />} title={t('No agents yet. Let\'s fix that')}><p>{t('Claude Code, Codex, OpenCode, Hermes, you name it. They keep running where they run now, Airflow just gives them a seat in the chat.')}</p><button className="button primary big" onClick={() => show({ connect: { space: null } })}><Plug size={16} />{t('Plug in my first agent')}</button></Empty>}</div>
+      <div className="profiles">{shown.map((x) => <Pick key={x.id} p={p} id={x.id} name={x.name}><Profile s={null} h={{ ...x, owner: me!.id }} onEdit={() => openAgent(x.id)} /></Pick>)}</div>
+      {all.length > 0 && !shown.length && <Empty art={<Scene name="search" width={220} />} title={t('Nothing matches')} />}
+      <PickBar p={p} all={shown.map((x) => x.id)} ask={t('Unplug for good')} note={t('They leave every Space. Their messages stay.')} remove={(ids) => each(ids, (id) => call('deleteHarness', id))} />
+      {!all.length && <Empty art={<Crew />} title={t('No agents yet. Let\'s fix that')}><p>{t('Claude Code, Codex, OpenCode, Hermes, you name it. They keep running where they run now, Airflow just gives them a seat in the chat.')}</p><button className="button primary big" onClick={() => show({ connect: { space: null } })}><Plug size={16} />{t('Plug in my first agent')}</button></Empty>}</div>
   )
 }

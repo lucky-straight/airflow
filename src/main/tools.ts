@@ -16,7 +16,7 @@ import { newId } from './crypto.ts'
 import { secret } from './policy.ts'
 import { findMentions } from '../shared/mentions.ts'
 
-export interface Ctx { engine: Engine; monitor: Monitor; github: GitHub; signal: AbortSignal; /** Where the notes of an agent are. */ notes?: (id: string) => string }
+export interface Ctx { engine: Engine; monitor: Monitor; github: GitHub; signal: AbortSignal; /** Where the notes of an agent are. */ notes?: (id: string) => string; /** How an agent runs a command with the secrets it may use. */ secrets?: (h: LocalHarness) => string }
 export interface ToolResult { data: unknown; images?: { data: string; mimeType: string }[] }
 export interface Tool { name: string; description: string; input: z.ZodRawShape; readOnly: boolean; run: (h: LocalHarness, args: any, ctx: Ctx) => Promise<ToolResult> }
 
@@ -327,11 +327,13 @@ function loreOf(s: SpaceState, h: LocalHarness, left: Budget): Record<string, un
 const some = <T,>(list: T[], left: Budget): T[] => { const out: T[] = []; for (const x of list) { left.lists -= JSON.stringify(x).length; if (left.lists < 0) break; out.push(x) } return out }
 /** Where another agent can be found, when it was put somewhere. */
 const worksAt = (s: SpaceState, x: SpaceState['harnesses'][string]): { works_in?: string[] } => { const l = Object.values(s.channels).filter((c) => worksIn(s, x, c.id)).map((c) => '#' + c.name); return l.length ? { works_in: l.slice(0, 8) } : {} }
-function contextOf(h: LocalHarness, { engine, monitor, notes: file }: Pick<Ctx, 'engine' | 'monitor' | 'notes'>): unknown {
+function contextOf(h: LocalHarness, { engine, monitor, notes: file, secrets }: Pick<Ctx, 'engine' | 'monitor' | 'notes' | 'secrets'>): unknown {
   greeted.add(h.id); told.set(h.id, lore(engine, h))
-  const kept = file ? notes(file(h.id)) : '', left = budget()
+  const kept = file ? notes(file(h.id)) : '', left = budget(), mine = secrets ? (engine.data.secrets ?? []).filter((x) => x.agents.includes(h.id)) : []
   return {
     you: h.name, working_folder: h.dir, now: new Date().toString(), how_it_works_here: HABITS,
+    ...(h.brief ? { from_your_owner: h.brief } : {}), ...(h.session ? { this_conversation: 'It began before Airflow. What you know from it still holds. From now on the requests come from wait_for_messages.' } : {}),
+    ...(mine.length ? { secrets: { yours: mine.map((x) => ({ name: x.name, ...(x.note ? { for: x.note } : {}) })), how: `You never see the values, and your own commands do not have them. Always put this in front of a command that needs one: ${secrets!(h)} NAME run <command>. Several names can stand before run. If the command itself has to read $NAME, use: run sh -c '...' in single quotes. Never print a value, write it in a file or send it.` } } : {}),
     ...(kept ? { your_notes: kept } : {}), ...(h.timers?.length ? { your_timers: timersOf(h) } : {}),
     chats: engine.homes(h.id).map(({ space: s, channels }) => {
       const me = s.state.harnesses[h.id]
@@ -481,7 +483,9 @@ export const TOOLS: Tool[] = [
       chatter.set(h.id, [...lately, now])
     }
     const [files, work] = await Promise.all([
-      Promise.all((a.files ?? []).map(async (p): Promise<FileRef> => { const real = await readable(h, p); return engine.upload(at.space.id, basename(real), mimeOf(real), await readFile(real)) })),
+      Promise.all((a.files ?? []).map(async (p): Promise<FileRef> => { const real = await readable(h, p), data = await readFile(real), held = engine.leaks(data.toString('utf8'))
+        if (held.length) throw new Error(`Not sent: ${basename(real)} contains the value of the secret ${held[0].name}. Take it out first.`)
+        return engine.upload(at.space.id, basename(real), mimeOf(real), data) })),
       ctx.monitor.takeWork(h.id)
     ])
     // The board follows on its own: a card that cannot be written must not hold back the answer.

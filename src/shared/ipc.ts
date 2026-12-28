@@ -1,7 +1,12 @@
 import type { Language } from './i18n.ts'
 import type { HarnessLive, Live, SpaceEvent } from './events.ts'
 export interface LocalHarnessInfo { id: string; name: string; kind: string; dir: string | null; connectedAt: number | null; auto: boolean; strict: boolean; model: string | null; repo: string | null; /** The computer where it lives, when that is not this one. */ on?: string
+  /** The title of the conversation it goes on from. */ session?: string | null; /** It gets a text from its owner every time it starts. */ briefed?: boolean
   /** Opened by itself when something arrives. */ alwaysOn?: boolean; timers?: { id: string; name: string; note: string; next: number; every?: number; daily?: string; days?: number[] }[] }
+/** A conversation that already took place on this computer, outside of Airflow. */
+export interface Past { id: string; title: string; dir: string | null; at: number; from?: string }
+/** What a new agent starts from. */
+export interface Start { brief?: string; session?: { id: string; title: string } }
 /** A computer of yours, as it describes itself to your other devices. */
 export interface Computer { id: string; name: string; at: number; harnesses: LocalHarnessInfo[] }
 export interface Me {
@@ -9,6 +14,7 @@ export interface Me {
   theme: 'system' | 'light' | 'dark'; notifications: boolean; port: number; hostError: string | null
   language: Language; /** What the computer speaks, best first. */ languages: string[]; giphy: boolean; /** A browser without a key of its own asks a computer of the same person. */ gifsAway?: boolean
   /** Your own models. The keys never leave the main process. */ endpoints: { id: string; name: string; url: string; models: string[]; kinds: string[]; locked: boolean }[]
+  /** Without the values: those never reach the window. */ secrets: { id: string; name: string; note: string; agents: string[]; usedAt: number | null }[]
   github: boolean; githubApp: boolean; read: Record<string, Record<string, number>>; version: string; platform: string
   /** Your Spaces as you put them. */ order: string[]
   /** False: nothing leaves this computer. */ cloud: boolean

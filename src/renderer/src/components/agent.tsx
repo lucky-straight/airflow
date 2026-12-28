@@ -1,6 +1,6 @@
 // The window of one agent: how it is, what it may do in each Space, where it lives. It opens the same way from everywhere.
 import { useEffect, useState, type ReactNode } from 'react'
-import { Activity, Brain, Clock, FolderOpen, FolderPen, Gavel, RotateCw, ShieldCheck, Wrench, X } from 'lucide-react'
+import { Activity, Brain, Clock, FolderOpen, FolderPen, Gavel, KeyRound, RotateCw, ShieldCheck, Wrench, X } from 'lucide-react'
 import type { HarnessConfig, Limits } from '../../../shared/events.ts'
 import { atLeast, DEFAULT_POLICY, type SpaceState } from '../../../shared/reducer.ts'
 import { enforces } from '../../../shared/harnesses.ts'
@@ -90,6 +90,7 @@ function Home({ id }: { id: string }): ReactNode {
       <div className="place"><FolderOpen size={20} /><div><b>{t('Works in')}</b><p title={h.dir ?? undefined}>{h.dir ?? t('No folder of its own')}</p></div>{!WEB && <>{h.dir && <Button run={() => call('reveal', id, null)}>{t('Show')}</Button>}<Button kind="primary" run={move}><FolderPen size={14} />{h.dir ? t('Change') : t('Choose a folder')}</Button></>}</div>
       {moved && open ? <div className="restart"><p>{t('The one that is open still sits in the old folder. Open it again to move it.')}</p><Button kind="small" run={() => reopen(id).then(() => setMoved(false))}><RotateCw size={13} />{t('Open again')}</Button></div> : <p className="muted">{WEB ? t('It lives on {computer}. Folder and connection are changed there.', { computer: h.on ?? t('your computer') }) : t('Name, rules and Spaces stay the same when you change it.')}</p>}
       {enforces(h.kind) && <Switch on={h.strict} onChange={(on) => void act(call('strict', id, on))} label={t('Pause it when Airflow is closed')} hint={t('No Airflow, no permission checks: it stops until you open the app again.')} />}
+      {!WEB && <><h3>{t('Secrets it may use')}</h3><div className="row">{me!.secrets.filter((x) => x.agents.includes(id)).map((x) => <span key={x.id} className="tag" title={x.note || x.name}>{x.name}</span>)}{!me!.secrets.some((x) => x.agents.includes(id)) && <p className="muted">{t('None. A token to push, a password for a database: you choose who gets which.')}</p>}<span className="grow" /><button className="button" onClick={() => show({ agent: null, settings: 'secrets' })}><KeyRound size={14} />{t('Choose')}</button></div></>}
       {!WEB && <><h3>{t('Connection')}</h3>
       <div className="row">{h.auto && <Button run={() => call('connect', id).then(() => toast('All set up again'))}>{t('Set it up again')}</Button>}<button className="button quiet" aria-expanded={guide} onClick={() => setGuide(!guide)}>{t('Show me the manual way')}</button></div></>}
       {guide && <Guide id={id} strict={h.strict} />}

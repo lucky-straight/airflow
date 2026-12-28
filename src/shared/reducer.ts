@@ -6,7 +6,7 @@ import type { Access, Body, Capability, Column, DecisionRule, Feature, FileRef, 
 export interface Member { id: string; name: string; avatar: string | null; boxKey: string; role: Role; active: boolean; /** Exceptions to what the role may do, for this person only. */ perms: Partial<Record<Perm, boolean>>; /** Writes, or never writes, whatever the Space says. */ write?: boolean }
 export interface Channel { id: string; name: string; topic: string; archived: boolean; /** A room where only agents write, so that they do not fill the chats of people. */ agents: boolean
   /** Null: everybody reads and writes. Otherwise what is written there is locked with keys of its own: `n` counts them, `holders` have the newest. */
-  access: Access | null; n: number; hash: string; holders: string[]; /** Null: where it was made. */ place: number | null
+  access: Access | null; n: number; hash: string; holders: string[]; /** Null: where it was made. */ place: number | null; /** The heading it is listed under. */ group: string | null
   /** Who may do what in here. */ rules: RoomRules }
 export interface Harness { id: string; owner: string; config: HarnessConfig; active: boolean; /** The repository it works on, as it says itself. */ repo: string | null; /** What the admins decided for it. */ limits: Limits | null }
 export interface Poll {
@@ -228,7 +228,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
   },
   'channel.create': (s, e, b) => {
     if (!can(s, e.author, 'createChannels')) return DENIED
-    s.channels[e.id] = { id: e.id, name: b.name, topic: b.topic, archived: false, agents: s.kind === 'team' && !!b.agents, access: null, n: 0, hash: '', holders: [], place: null, rules: {} }
+    s.channels[e.id] = { id: e.id, name: b.name, topic: b.topic, archived: false, agents: s.kind === 'team' && !!b.agents, access: null, n: 0, hash: '', holders: [], place: null, group: b.group?.trim() || null, rules: {} }
   },
   'channel.update': (s, e, b) => {
     const c = s.channels[b.channel]
@@ -239,6 +239,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     if (b.name !== undefined) c.name = b.name
     if (b.topic !== undefined) c.topic = b.topic
     if (b.place !== undefined) c.place = b.place
+    if (b.group !== undefined) c.group = b.group?.trim() || null
     if (b.archived !== undefined) c.archived = b.archived
     if (b.rules) c.rules = b.rules
   },

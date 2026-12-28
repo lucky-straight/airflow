@@ -35,7 +35,7 @@ export function did(name: string, raw: unknown): Did | null {
 }
 
 /** Runs some queries on the record of an agent that may be writing it right now. */
-function peek<T>(file: string, look: (db: DatabaseSync) => T): T | null {
+export function peek<T>(file: string, look: (db: DatabaseSync) => T): T | null {
   if (!existsSync(file)) return null
   const db = new DatabaseSync(file, { readOnly: true, timeout: 200 })
   try { return look(db) } finally { db.close() }
@@ -84,6 +84,8 @@ export const readRecord = (kind: string, home: string, dir: string | null, mark:
 
 // --- Codex keeps one file per session ---------------------------------------------------
 
+/** All its sessions, in folders by year, month and day. */
+export const codexFiles = (home: string): string[] => { const at = join(home, '.codex/sessions'); return existsSync(at) ? readdirSync(at, { recursive: true }).map(String).filter((f) => f.endsWith('.jsonl')).map((f) => join(at, f)) : [] }
 /** The session of today or yesterday that works in this folder and talks to Airflow. */
 export function codexSession(home: string, dir: string): string | null {
   for (const ago of [0, 1]) {

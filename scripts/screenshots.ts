@@ -300,7 +300,7 @@ try {
     await a.locator('.side .item', { hasText: 'Agents' }).first().click(); await a.getByRole('button', { name: 'Build a team' }).click(); const team_ = a.locator('dialog'), on = (name: string): Promise<void> => team_.getByRole('button', { name, exact: true }).click()
     await team_.locator('.folder').click(); await team_.locator('.folder.set').waitFor(); await shot(a, 'team-project'); await on('Next')
     await shot(a, 'team-kinds'); await team_.getByRole('radio', { name: /What is in tidepool/ }).click(); await on('Next')
-    await team_.locator('.areas section').nth(1).getByRole('button', { name: 'Add an agent' }).click(); await shot(a, 'team-pick'); await team_.getByRole('option', { name: 'A new Codex' }).click(); await shot(a, 'team-areas'); await on('Next')
+    await team_.locator('.areas section').nth(1).getByRole('button', { name: 'Add an agent' }).click(); await shot(a, 'team-pick'); await team_.getByRole('option', { name: 'A new Codex' }).click(); await shot(a, 'team-areas'); await on('Next'); await shot(a, 'team-start'); await on('Next')
     await shot(a, 'team-rules'); await on('Build the team'); await sleep(900); await shot(a, 'team-building')
     await team_.getByText('Your team is ready!').waitFor({ timeout: 20_000 }); await sleep(2200); await shot(a, 'team-ready'); await team_.getByRole('button', { name: /^Take me to/ }).click(); await shot(a, 'team-coord')
   }

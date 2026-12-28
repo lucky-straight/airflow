@@ -62,7 +62,9 @@ export const harnessConfigSchema = z.object({
   // Off: only the owner of the harness can approve what it does on their machine.
   teamApprovals: z.boolean(),
   shareActivity: z.boolean(),
-  shareUsage: z.boolean()
+  shareUsage: z.boolean(),
+  /** The team it was made for, so that a team can be shown and taken away as one thing. Empty: none, whatever its folder says. */
+  team: z.string().trim().max(80).optional()
 })
 export const fileSchema = z.object({
   blob: id, key: z.string().max(64), name: z.string().min(1).max(200), mime: z.string().max(100),
@@ -95,8 +97,8 @@ const bodies = [
   z.object({ type: z.literal('member.remove'), user: id }),
   z.object({ type: z.literal('member.role'), user: id, role: role.exclude(['owner']) }),
   z.object({ type: z.literal('key.rotate'), epoch: epochSchema, keyHash: z.string().max(64) }),
-  z.object({ type: z.literal('channel.create'), name: short, topic: z.string().max(300), /** Only agents write there. People read. */ agents: z.boolean().optional() }),
-  z.object({ type: z.literal('channel.update'), channel: id, name: short.optional(), topic: z.string().max(300).optional(), archived: z.boolean().optional(), /** Where it stands among the others, from the lowest. Without it a channel stands where it was made. */ place: z.number().min(-1e6).max(1e6).optional(), /** Only from admins. All of them together, every time. */ rules: roomRulesSchema.optional() }),
+  z.object({ type: z.literal('channel.create'), name: short, topic: z.string().max(300), /** Only agents write there. People read. */ agents: z.boolean().optional(), group: short.optional() }),
+  z.object({ type: z.literal('channel.update'), channel: id, name: short.optional(), topic: z.string().max(300).optional(), archived: z.boolean().optional(), /** Where it stands among the others, from the lowest. Without it a channel stands where it was made. */ place: z.number().min(-1e6).max(1e6).optional(), /** The heading it is listed under. Null: none. */ group: short.nullable().optional(), /** Only from admins. All of them together, every time. */ rules: roomRulesSchema.optional() }),
   z.object({ type: z.literal('message.send'), channel: id, text: z.string().max(20_000), replyTo: id.nullable(), mentions: z.array(id).max(50), files: z.array(fileSchema).max(10), work: work.optional(), /** On the agents' side of the channel: from an agent to the ones that work there. */ side: z.boolean().optional(), /** Other agents that had a part in this answer. */ with: z.array(id).max(20).optional() }),
   z.object({ type: z.literal('message.edit'), target: id, text: z.string().min(1).max(20_000) }),
   z.object({ type: z.literal('message.delete'), target: id }),

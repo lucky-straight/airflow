@@ -4,7 +4,7 @@ import { Bot, Hash, Lock, MessageCircle } from 'lucide-react'
 import type { Access, From, Level, Perm, Role, RoomRules } from '../../../shared/events.ts'
 import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, levelIn, worksIn, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, channelsOf, isMine, nameIn, openChannel, show, store, toast, useStore } from '../store.ts'
+import { act, agentsOf, call, channelsOf, each, groupsOf, isMine, nameIn, openChannel, show, store, toast, useStore } from '../store.ts'
 import { placed } from './connect.tsx'
 import { Scene } from './art.tsx'
 import { Avatar, Button, Choice, Dialog, Empty, Field, Logo, ROLE, Select, Sure, Toggle } from './ui.tsx'
@@ -68,17 +68,34 @@ function Workers({ s, id }: { s: SpaceState; id: string }): ReactNode {
   return <><h3>{t('Agents who work here')}</h3><p className="muted">{t('The first one answers here without being called by name, the next ones when somebody calls them. Other agents find them here too, and what they tell each other stays on the agents\' side.')}</p>
     <div className="people">{list.map((h) => <div key={h.id}><Logo kind={h.config.kind} size={30} /><span>{h.config.name}<small>{h.config.channels ? channelsOf(s).filter((c) => !c.agents && h.config.channels!.includes(c.id)).map((c) => '#' + c.name).join(', ') || t('Nowhere yet') : t('In every channel, when somebody calls it')}</small></span>{isMine(h.owner) ? <Toggle on={h.config.channels !== null && h.config.channels.includes(id)} label={t('{name} works here', { name: h.config.name })} onChange={(on) => put(h, on)} /> : <span className="muted here">{t('Works here')}</span>}</div>)}</div></>
 }
+/** The heading a channel stands under. People make up the names. */
+export const GroupPick = ({ s, value, onChange }: { s: SpaceState; value: string | null; onChange: (v: string | null) => void }): ReactNode => (
+  <Field label={t('Group')} hint={t('Channels of the same group stand together under its name.')}><Select className="snug" label={t('Group')} value={value ?? ''} custom={(x) => t('New group "{name}"', { name: x.slice(0, 40) })} options={[{ value: '', label: t('No group') }, ...[...new Set([...groupsOf(s), ...(value ? [value] : [])])].map((g) => ({ value: g, label: g }))]} onChange={(v) => onChange(v.trim().slice(0, 40) || null)} /></Field>
+)
+/** Makes a group, or changes its name and what is in it. */
+export function GroupWindow({ s, name: old, onClose }: { s: SpaceState; name: string; onClose: () => void }): ReactNode {
+  const all = channelsOf(s).filter((c) => !c.agents || has(s, 'backstage')), was = all.filter((c) => old && c.group === old).map((c) => c.id)
+  const [name, setName] = useState(old), [ids, setIds] = useState<string[]>(was), to = name.trim(), taken = to !== old && groupsOf(s).includes(to)
+  const save = (group: string, inside: string[]): Promise<void> => each(all.filter((c) => (inside.includes(c.id) ? c.group !== group : was.includes(c.id))), (c) => call('publish', s.id, { type: 'channel.update', channel: c.id, group: inside.includes(c.id) ? group : null })).then(onClose)
+  return (
+    <Dialog title={old ? t('Change the group') : t('New group')} onClose={onClose} foot={<>{old && <Sure ask={t('Take the group apart')} yes={t('Yes, the channels stay')} run={() => save('', [])} />}<span className="grow" /><Button kind="primary" disabled={!to || !ids.length} run={() => save(to, ids)}>{t('Save')}</Button></>}>
+      <Field label={t('Name')} hint={taken ? t('There is already a group with this name: they become one.') : undefined}><input autoFocus value={name} maxLength={40} placeholder={t('develop')} onChange={(e) => setName(e.target.value)} /></Field>
+      <h3>{t('Which channels?')}</h3>
+      <div className="checks tall">{all.map((c) => <label key={c.id}><input type="checkbox" checked={ids.includes(c.id)} onChange={(e) => setIds(e.target.checked ? [...ids, c.id] : ids.filter((x) => x !== c.id))} />{c.agents ? <Bot size={14} /> : c.access ? <Lock size={13} /> : '#'}{c.name}{c.group && c.group !== old && <small>{c.group}</small>}</label>)}</div>
+    </Dialog>
+  )
+}
 export function ChannelWindow({ s, id, onClose }: { s: SpaceState; id: string; onClose: () => void }): ReactNode {
   useStore()
   const c = s.channels[id], admin = atLeast(s, store.me!.id, 'admin'), edits = can(s, store.me!.id, 'createChannels')
-  const [name, setName] = useState(c?.name ?? ''), [topic, setTopic] = useState(c?.topic ?? ''), [access, setAccess] = useState<Access>(c?.access ?? OPEN), [rules, setRules] = useState<RoomRules>(c?.rules ?? {})
+  const [name, setName] = useState(c?.name ?? ''), [topic, setTopic] = useState(c?.topic ?? ''), [group, setGroup] = useState<string | null>(c?.group ?? null), [access, setAccess] = useState<Access>(c?.access ?? OPEN), [rules, setRules] = useState<RoomRules>(c?.rules ?? {})
   if (!c || c.archived) return null
-  const words = name.trim() !== c.name || topic.trim() !== c.topic, doors = JSON.stringify(tidy(access)) !== JSON.stringify(c.access)
+  const words = name.trim() !== c.name || topic.trim() !== c.topic || group !== c.group, doors = JSON.stringify(tidy(access)) !== JSON.stringify(c.access)
   const same = (a: RoomRules, b: RoomRules): boolean => ROOM.every(([k]) => a[k] === b[k]), limits = !same(rules, c.rules)
   const like = (k: keyof RoomRules): string => { const who = k === 'write' ? s.settings.write ?? 'guest' : k === 'polls' ? s.settings.perms.createPolls : 'guest'; return who === 'owner' ? t('Owner') : fromWho().find((x) => x[0] === who)![1] }
   const last = channelsOf(s).filter((x) => x.agents === c.agents).length < 2, locked = !!tidy(access)
   const save = async (): Promise<void> => {
-    if (words) await call('publish', s.id, { type: 'channel.update', channel: id, name: name.trim(), topic: topic.trim() })
+    if (words) await call('publish', s.id, { type: 'channel.update', channel: id, name: name.trim(), topic: topic.trim(), ...(group !== c.group ? { group } : {}) })
     if (limits) await call('publish', s.id, { type: 'channel.update', channel: id, rules })
     if (doors) await call('setAccess', s.id, id, tidy(access))
     toast('Saved'); onClose()
@@ -88,6 +105,7 @@ export function ChannelWindow({ s, id, onClose }: { s: SpaceState; id: string; o
       foot={(edits || admin) && <>{edits && !last && <Sure ask={t('Archive')} yes={t('Yes, archive')} run={() => call('publish', s.id, { type: 'channel.update', channel: id, archived: true }).then(onClose)} />}<span className="grow" /><Button kind="primary" disabled={!name.trim() || (!words && !doors && !limits)} run={save}>{t('Save')}</Button></>}>
       <Field label={t('Name')}><input disabled={!edits} value={name} maxLength={80} onChange={(e) => setName(e.target.value.toLowerCase().replace(/\s+/g, '-'))} /></Field>
       <Field label={t('What\'s it about?')} hint={t('Agents read this too, so it helps them stay on topic')}><input disabled={!edits} value={topic} maxLength={300} onChange={(e) => setTopic(e.target.value)} /></Field>
+      {edits && <GroupPick s={s} value={group} onChange={setGroup} />}
       {!c.agents && has(s, 'backstage') && <Workers s={s} id={id} />}
       <h3>{t('Who gets in')}</h3>
       <AccessEditor s={s} value={access} onChange={setAccess} disabled={!admin} />

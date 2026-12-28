@@ -14,6 +14,7 @@ import { Agenda, notesFile } from './agenda.ts'
 import { answered, ask, focus, greeted, INSTRUCTIONS, knocking, overheard, pending, putCards, restarted, TOOLS, type Ctx, type ToolResult } from './tools.ts'
 import { follow, forget, gather, handovers, keepsCards } from './jobs.ts'
 import { classify, judge } from './policy.ts'
+import { helper, secretsOf } from './secrets.ts'
 import { HELLO } from '../shared/harnesses.ts'
 import { approved, effectivePolicy, ruler, type Harness, type SpaceState } from '../shared/reducer.ts'
 import type { Capability, Live, SpaceEvent } from '../shared/events.ts'
@@ -94,7 +95,7 @@ export class HarnessHost {
 
     const gone = new AbortController()
     res.on('close', () => gone.abort())
-    const ctx: Ctx = { engine: this.engine, monitor: this.monitor, github: this.github, signal: gone.signal, ...(this.folder ? { notes: (id: string) => notesFile(this.folder!, id) } : {}) }
+    const ctx: Ctx = { engine: this.engine, monitor: this.monitor, github: this.github, signal: gone.signal, ...(this.folder ? { notes: (id: string) => notesFile(this.folder!, id), secrets: (x: LocalHarness) => helper(this.folder!, x, `http://127.0.0.1:${(this.server.address() as { port: number }).port}`) } : {}) }
 
     if (path === '/mcp') {
       // A program that introduces itself is a new session, and it knows nothing yet.
@@ -110,6 +111,11 @@ export class HarnessHost {
       const args = z.object(t.input).safeParse(body)
       if (!args.success) throw new HttpError(400, z.prettifyError(args.error))
       json(res, 200, this.withNews(h, await t.run(h, args.data, ctx)).data)
+    } else if (path === '/secret') {
+      const s = secretsOf(this.engine.data.secrets, h.id).find((x) => x.name === body?.name)
+      if (!s) throw new HttpError(403, 'you have no secret with that name')
+      s.usedAt = Date.now(); this.engine.vault.save(); this.engine.emit('local')
+      if (body.plain) res.end(s.value); else json(res, 200, { value: s.value })
     } else if (path === '/hook') json(res, 200, await this.hook(h, body, ctx))
     else if (path === '/statusline') res.end(this.statusline(h, body))
     else throw new HttpError(404, 'not found')
@@ -154,7 +160,10 @@ export class HarnessHost {
     const ours = String(b.tool_name).startsWith('mcp__airflow__')
     if (typeof b.session_id === 'string' && !h.sessions?.includes(b.session_id)) {
       if (!ours || b.hook_event_name !== 'PreToolUse') return {}
-      h.sessions = [...(h.sessions ?? []), b.session_id].slice(-50); this.engine.vault.save()
+      h.sessions = [...(h.sessions ?? []), b.session_id].slice(-50)
+      // It works on a copy of the old conversation, or its owner cleared it: next time it goes on from where it is now.
+      if (h.session) h.session = { id: b.session_id, title: h.session.title }
+      this.engine.vault.save()
     }
     if (typeof b.transcript_path === 'string') void this.monitor.readTranscript(h.id, b.transcript_path).catch(() => {})
     const current = this.monitor.session(h.id, b.session_id)
@@ -231,4 +240,5 @@ export class HarnessHost {
     return ['Airflow', this.monitor.snapshot(h.id).state, ...limits.map((l) => `${l.label} ${Math.round(l.used)}%`)].join(' · ')
   }
 }
-const json = (res: ServerResponse, code: number, body: unknown): void => { res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body)) }
+// PowerShell 5 reads an answer that does not say its charset as Latin-1.
+const json = (res: ServerResponse, code: number, body: unknown): void => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body)) }

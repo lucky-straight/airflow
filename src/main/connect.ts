@@ -2,11 +2,13 @@
 // It only adds or removes Airflow's entry: comments, order and everything else in the file stay as they are.
 import { t } from '../shared/i18n.ts'
 import { execFile } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, delimiter, dirname, join, relative, resolve } from 'node:path'
 import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser'
 import { parseDocument } from 'yaml'
 import { HELLO, claudeHooks, entryFor } from '../shared/harnesses.ts'
+import { past } from './sessions.ts'
 import type { LocalHarness } from './keep.ts'
 
 export interface Machine { home: string; platform: NodeJS.Platform; env: NodeJS.ProcessEnv; /** Where backups and start scripts go. */ data: string }
@@ -42,6 +44,8 @@ interface Way {
   project?: string[]
   /** How to open it with a first message. Without it, the message goes to the clipboard. */
   args?: (hello: string, model: string[]) => string[]
+  /** How to open it on a conversation that already exists. With `copy` it goes on in a copy, when it knows how to make one. */
+  resume?: (hello: string, model: string[], id: string, copy: boolean) => string[]
   /** How to open it with a given model. */
   model?: (name: string) => string[]
 }
@@ -54,11 +58,11 @@ const extension = (id: string, file: string) => (m: Machine): string[] =>
   ['Code', 'Code - Insiders', 'VSCodium', 'Cursor', 'Windsurf'].map((app) => join(appData(m), app, 'User/globalStorage', id)).filter(existsSync).map((d) => join(d, 'settings', file))
 
 export const WAYS: Record<string, Way> = {
-  'claude-code': { bin: 'claude', traces: () => [], args: (t, m) => [...m, t], model: (n) => ['--model', n] },
-  codex: { bin: 'codex', traces: inHome('.codex'), files: inHome('.codex/config.toml'), project: ['.codex/config.toml'], args: (t, m) => [...m, t], model: (n) => ['-m', n] },
-  opencode: { bin: 'opencode', traces: inHome('.config/opencode'), files: (m) => firstExisting(inHome('.config/opencode/opencode.json', '.config/opencode/opencode.jsonc')(m)), project: ['.opencode/opencode.json', '.opencode/opencode.jsonc'], args: (t, m) => [...m, '--prompt', t], model: (n) => ['-m', n] },
+  'claude-code': { bin: 'claude', traces: () => [], args: (t, m) => [...m, t], resume: (t, m, id, copy) => ['--resume', id, ...(copy ? ['--fork-session'] : []), ...m, t], model: (n) => ['--model', n] },
+  codex: { bin: 'codex', traces: inHome('.codex'), files: inHome('.codex/config.toml'), project: ['.codex/config.toml'], args: (t, m) => [...m, t], resume: (t, m, id) => ['resume', id, ...m, t], model: (n) => ['-m', n] },
+  opencode: { bin: 'opencode', traces: inHome('.config/opencode'), files: (m) => firstExisting(inHome('.config/opencode/opencode.json', '.config/opencode/opencode.jsonc')(m)), project: ['.opencode/opencode.json', '.opencode/opencode.jsonc'], args: (t, m) => [...m, '--prompt', t], resume: (t, m, id) => [...m, '--session', id, '--prompt', t], model: (n) => ['-m', n] },
   'hermes-agent': { bin: 'hermes', traces: inHome('.hermes/config.yaml'), files: inHome('.hermes/config.yaml'), args: (t, m) => ['chat', ...m, '-q', t], model: (n) => pair(n, '--provider', '-m') },
-  goose: { bin: 'goose', traces: inHome('.config/goose'), files: (m) => [windows(m) ? join(appData(m), 'Block/goose/config/config.yaml') : join(m.home, '.config/goose/config.yaml')], args: (t, m) => ['run', ...m, '-s', '-t', t], model: (n) => pair(n, '--provider', '--model') },
+  goose: { bin: 'goose', traces: inHome('.config/goose'), files: (m) => [windows(m) ? join(appData(m), 'Block/goose/config/config.yaml') : join(m.home, '.config/goose/config.yaml')], args: (t, m) => ['run', ...m, '-s', '-t', t], resume: (t, m, id) => ['run', '--resume', '--session-id', id, ...m, '-s', '-t', t], model: (n) => pair(n, '--provider', '--model') },
   cursor: { traces: inHome('.cursor'), files: inHome('.cursor/mcp.json'), project: ['.cursor/mcp.json'] },
   windsurf: { traces: inHome('.codeium/windsurf'), files: inHome('.codeium/windsurf/mcp_config.json') },
   zed: { traces: (m) => [windows(m) ? join(appData(m), 'Zed') : join(m.home, '.config/zed')], files: (m) => [windows(m) ? join(appData(m), 'Zed/settings.json') : join(m.home, '.config/zed/settings.json')] },
@@ -318,10 +322,33 @@ export async function models(m: Machine, h: LocalHarness): Promise<string[] | nu
 }
 const quote = (s: string): string => `'${s.replaceAll("'", "'\\''")}'`
 /** A script that opens the harness in a terminal, and the same thing as a line to paste. It is the harness that runs, in its own window: Airflow only opens the door. */
+/** The same conversation again, with ids of its own. Two sessions of OpenCode cannot share the id of a message. */
+export function renumber(text: string): string {
+  const fresh = new Map<string, string>()
+  return text.replace(/\b(?:ses|msg|prt)_[A-Za-z0-9]{20,}\b/g, (x) => fresh.get(x) ?? (fresh.set(x, x.slice(0, -8) + randomBytes(4).toString('hex')), fresh.get(x)!))
+}
+/** OpenCode works where a conversation began, and there it does not read the settings of another folder. So the agent gets a copy that belongs to its own folder. Returns its id. */
+export async function copyChat(m: Machine, id: string, dir: string | null): Promise<string> {
+  const bin = which(m, 'opencode'), cwd = [dir, past(m, 'opencode').find((x) => x.id === id)?.dir].find((x) => x && existsSync(x)) ?? m.home, cmd = !!bin?.endsWith('.cmd')
+  if (!bin || (cmd && /["%\r\n]/.test(bin + cwd + m.data))) throw new Error(t('OpenCode could not copy that chat. Update it, or start from zero'))
+  const run = (args: string[]): Promise<string> => new Promise((ok, no) => execFile(cmd ? `"${bin}"` : bin, cmd ? args.map((a) => `"${a}"`) : args, { cwd, timeout: 60_000, maxBuffer: 512 * 1024 * 1024, env: { ...m.env, PWD: cwd }, shell: cmd, windowsHide: true }, (e, out) => (e ? no(e) : ok(out))))
+  const folder = join(m.data, 'start'), file = join(folder, `chat-${randomBytes(6).toString('hex')}.json`)
+  try {
+    const text = renumber(await run(['session', 'export', id])), now = (JSON.parse(text) as { info?: { id?: unknown } }).info?.id
+    if (typeof now !== 'string' || !now || now === id) throw new Error('no id')
+    mkdirSync(folder, { recursive: true, mode: 0o700 }); writeFileSync(file, text, { mode: 0o600 })
+    await run(['session', 'import', '--directory', cwd, file])
+    // It says so in words and not always with a code, so we look for the copy itself.
+    if (!past(m, 'opencode').some((x) => x.id === now)) throw new Error('not there')
+    return now
+  } catch { throw new Error(t('OpenCode could not copy that chat. Update it, or start from zero')) } finally { rmSync(file, { force: true }) }
+}
 export function starter(m: Machine, h: LocalHarness, extra: Record<string, string> = {}): { file: string; mark: string; pasted: boolean; line: string; /** Its window has a question that somebody has to answer first. */ asks: boolean } | null {
   const way = WAYS[h.kind], bin = way?.bin && which(m, way.bin)
   if (!way || !bin || (m.platform !== 'darwin' && !windows(m))) return null
-  const model = h.model && way.model ? way.model(h.model) : [], args = way.args?.(HELLO, model) ?? model, dir = h.dir && existsSync(h.dir) ? h.dir : m.home
+  const model = h.model && way.model ? way.model(h.model) : [], args = (h.session && way.resume?.(HELLO, model, h.session.id, !!h.session.copy)) || (way.args?.(HELLO, model) ?? model)
+  // Without a folder of its own, an agent that goes on from an old chat works where that chat was.
+  const was = h.session ? past(m, h.kind).find((x) => x.id === h.session!.id)?.dir : null, dir = [h.dir, was].find((x) => x && existsSync(x)) ?? m.home
   const folder = join(m.data, 'start'); mkdirSync(folder, { recursive: true, mode: 0o700 })
   // The script notes when it starts and when the agent closes, so that the app can say so.
   const file = join(folder, h.id + (windows(m) ? '.cmd' : '.command')), mark = join(folder, h.id + '.txt')
@@ -331,5 +358,5 @@ export function starter(m: Machine, h: LocalHarness, extra: Record<string, strin
     ? `@echo off\r\ncd /d "${dir}"\r\n>"${mark}" echo open\r\n${Object.entries(extra).map(([k, v]) => `set "${k}=${v}"\r\n`).join('')}call "${bin}" ${args.map((a) => `"${a}"`).join(' ')}\r\n>"${mark}" echo closed\r\n`
     : `#!/bin/sh\ncd ${quote(dir)} || exit 1\nclear\necho open > ${quote(mark)}\n${Object.entries(extra).map(([k, v]) => `export ${k}=${quote(v)}\n`).join('')}${[bin, ...args].map(quote).join(' ')}\necho closed > ${quote(mark)}\n`, { mode: 0o700 })
   chmodSync(file, 0o700)
-  return { file, mark, pasted: !way.args, asks: h.kind === 'claude-code' && !trusted(m, dir), line: windows(m) ? `cd /d "${dir}" && ${way.bin} ${args.map((a) => (/^[\w.:/-]+$/.test(a) ? a : `"${a}"`)).join(' ')}` : `cd ${quote(dir)} && ${[way.bin!, ...args].map((a) => (/^[\w.:/@+-]+$/.test(a) ? a : quote(a))).join(' ')}` }
+  return { file, mark, pasted: !way.args, asks: (h.kind === 'claude-code' && !trusted(m, dir)) || (h.kind === 'goose' && !!was && was !== dir), line: windows(m) ? `cd /d "${dir}" && ${way.bin} ${args.map((a) => (/^[\w.:/-]+$/.test(a) ? a : `"${a}"`)).join(' ')}` : `cd ${quote(dir)} && ${[way.bin!, ...args].map((a) => (/^[\w.:/@+-]+$/.test(a) ? a : quote(a))).join(' ')}` }
 }

@@ -1,14 +1,14 @@
 // What the agents of a space are working on, with GitHub next to it.
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { ChevronsUpDown, ExternalLink, Lock, Plus, RefreshCw, Search, Trash2, Unplug } from 'lucide-react'
+import { ChevronsUpDown, ExternalLink, ListChecks, Lock, Plus, RefreshCw, Search, Trash2, Unplug } from 'lucide-react'
 import type { GhMine, GhRepo, Section } from '../../../main/github.ts'
 import type { Harness, SpaceState } from '../../../shared/reducer.ts'
 import { can } from '../../../shared/reducer.ts'
 import { t } from '../../../shared/i18n.ts'
-import { act, agentsOf, ago, call, folderName, isMine, liveOf, moodOf, nameIn, show, store, toast, useStore } from '../store.ts'
+import { act, agentsOf, ago, call, each, folderName, isMine, liveOf, moodOf, nameIn, show, store, toast, useStore } from '../store.ts'
 import { say } from './activity.tsx'
 import { countOf, Oops, PARTS, RepoView, whyNot } from './repo-view.tsx'
-import { Button, Dialog, Dot, Empty, GitHubMark, Logo, Sure } from './ui.tsx'
+import { Bones, Button, Dialog, Dot, Empty, GitHubMark, Logo, matches, Pick, PickBar, SearchBox, Sure, usePicks } from './ui.tsx'
 import { Scene } from './art.tsx'
 
 /** The repo of an agent, or the name of its folder when the code is not on GitHub. Folders are only known for your own agents. */
@@ -28,8 +28,9 @@ export function Repos({ s }: { s: SpaceState }): ReactNode {
   const crew = agentsOf(s).filter((h) => { const p = placeOf(h); return p.repo || p.folder })
   // Those that agents work on come first, then those that people linked.
   const list = [...new Set([...crew.flatMap((h) => placeOf(h).repo ?? []), ...s.repos])].filter((x) => !s.hidden.includes(x))
-  const [repo, setRepo] = useState(''), [part, setPart] = useState<Section>('code'), [adding, setAdding] = useState(false), [picking, setPicking] = useState(false)
+  const [repo, setRepo] = useState(''), [part, setPart] = useState<Section>('code'), [adding, setAdding] = useState(false), [picking, setPicking] = useState(false), [q, setQ] = useState(''), p = usePicks()
   const [data, setData] = useState<Record<string, GhRepo>>({}), [errors, setErrors] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false)
+  const shown = list.filter((x) => matches(q, x))
   const allowed = can(s, me!.id, 'linkRepos'), current = list.includes(repo) ? repo : list[0] ?? ''
   const load = useCallback((force = false) => {
     if (!current) return
@@ -52,7 +53,7 @@ export function Repos({ s }: { s: SpaceState }): ReactNode {
     <div className="repo-page">
       <aside className="repo-nav" aria-label={t('Repo')}>
         <div className="repo-switch"><button aria-expanded={picking} onClick={() => setPicking(!picking)} title={current}><GitHubMark size={20} /><span><small>{owner}</small><b>{name}</b></span><ChevronsUpDown size={15} /></button>
-          {picking && <div className="menu" onMouseLeave={() => setPicking(false)}>{list.map((x) => <button key={x} className={x === current ? 'on' : ''} title={x} onClick={() => pick(x)}>{errors[x]?.startsWith('Repository not found') ? <Unplug size={16} /> : <GitHubMark size={16} />}<span>{x}</span>{crew.filter((h) => placeOf(h).repo === x).slice(0, 3).map((h) => <Logo key={h.id} kind={h.config.kind} size={20} />)}</button>)}{allowed && <button className="plus" onClick={() => { setPicking(false); setAdding(true) }}><Plus size={16} /><span>{t('Add a repo')}</span></button>}{allowed && !gone && <div className="only-phone"><Sure kind="quiet" ask={<><Trash2 size={15} />{t('Remove {name}', { name })}</>} yes={t('Yes, remove')} run={drop} /></div>}</div>}</div>
+          {picking && <div className="menu" onMouseLeave={() => { if (!p.on && !q) setPicking(false) }}>{list.length > 1 && <div className="menu-top"><SearchBox size="" value={q} onChange={setQ} label={t('Find a repo')} />{allowed && <button className="icon" aria-pressed={p.on} title={t('Select')} aria-label={t('Select')} onClick={() => (p.on ? p.stop() : p.start())}><ListChecks size={16} /></button>}</div>}{shown.map((x) => <Pick key={x} p={p} id={x} name={x}><button className={x === current ? 'on' : ''} title={x} onClick={() => pick(x)}>{errors[x]?.startsWith('Repository not found') ? <Unplug size={16} /> : <GitHubMark size={16} />}<span>{x}</span>{crew.filter((h) => placeOf(h).repo === x).slice(0, 3).map((h) => <Logo key={h.id} kind={h.config.kind} size={20} />)}</button></Pick>)}{!shown.length && <p className="hint">{t('Nope, nothing')}</p>}<PickBar p={p} all={shown} ask={t('Remove')} remove={(names) => each(names, (x) => call('publish', s.id, { type: 'repo.remove', repo: x }))} />{allowed && !p.on && <button className="plus" onClick={() => { setPicking(false); setAdding(true) }}><Plus size={16} /><span>{t('Add a repo')}</span></button>}{allowed && !gone && <div className="only-phone"><Sure kind="quiet" ask={<><Trash2 size={15} />{t('Remove {name}', { name })}</>} yes={t('Yes, remove')} run={drop} /></div>}</div>}</div>
         <div className="scroll">
           <nav>{(Object.keys(PARTS) as Section[]).map((k) => {
             const access = r?.access[k] ?? 'ok', shut = !r || access !== 'ok', n = r && !shut ? countOf(r, k) : 0
@@ -66,7 +67,7 @@ export function Repos({ s }: { s: SpaceState }): ReactNode {
         <div className="repo">{gone ? <div className="gone"><Scene name="search" width={210} /><h2>{t('This repo is nowhere to be found')}</h2><p className="who-gone" title={current}><GitHubMark size={15} /><span>{current}</span></p>
           <p>{me!.github ? t('It was deleted, renamed, or your token isn\'t allowed to see it.') : t('It was deleted or renamed, or it\'s private and GitHub isn\'t connected yet.')}{here.length > 0 && ` ${t('{names} can go on working in the folder on your computer, nothing changes there.', { names: here.map((h) => h.config.name).join(', ') })}`}</p>
           <div className="row center">{!me!.github && <button className="button primary" onClick={() => show({ settings: 'github' })}><GitHubMark size={14} />{t('Connect GitHub')}</button>}<button className={`button ${me!.github ? 'primary' : ''}`} disabled={busy} onClick={() => load(true)}><RefreshCw size={14} className={busy ? 'spin' : ''} />{t('Check again')}</button>{allowed && <Button kind="danger" run={drop}>{t('Take it off the list')}</Button>}</div></div>
-          : <>{error && <Oops error={error}>{!me!.github && <button className="button small" onClick={() => show({ settings: 'github' })}><GitHubMark size={14} />{t('Connect GitHub')}</button>}</Oops>}{r ? <RepoView key={current} r={r} part={part} refresh={() => load(true)} /> : !error && <span className="loading center" />}</>}</div></div>
+          : <>{error && <Oops error={error}>{!me!.github && <button className="button small" onClick={() => show({ settings: 'github' })}><GitHubMark size={14} />{t('Connect GitHub')}</button>}</Oops>}{r ? <RepoView key={current} r={r} part={part} refresh={() => load(true)} /> : !error && <Bones n={9} />}</>}</div></div>
       {adding && <Link s={s} known={list} onClose={() => setAdding(false)} done={pick} />}</div>
   )
 }
@@ -87,7 +88,7 @@ function Link({ s, known, onClose, done }: { s: SpaceState; known: string[]; onC
       {!me!.github && <div className="launch"><GitHubMark size={34} /><div><b>{t('See your own repos here')}</b><p>{t('Connect GitHub once and pick from your list, private ones included.')}</p></div>{cli ? <Button kind="primary" run={() => call<string>('githubCli').then((l) => toast(t('Hey {name}, you\'re in', { name: l })))}>{t('Use my GitHub login')}</Button> : <button className="button primary" onClick={() => { onClose(); show({ settings: 'github' }) }}>{t('Connect GitHub')}</button>}</div>}
       {problem && <p className="alert">{t(problem)}</p>}
       {other && <ul className="pick-repo">{row(typed, t('Any public repo works, yours or not'))}</ul>}
-      {me!.github && (mine === null ? <span className="loading center" /> : <ul className="pick-repo">{shown.map((x) => row(x.repo, x.description || t('updated {ago}', { ago: ago(Date.parse(x.at)) }), x.private))}</ul>)}
+      {me!.github && (mine === null ? <Bones n={8} /> : <ul className="pick-repo">{shown.map((x) => row(x.repo, x.description || t('updated {ago}', { ago: ago(Date.parse(x.at)) }), x.private))}</ul>)}
       {mine && !shown.length && !other && <Empty small art={<Scene name="search" width={170} />} title={t('Nope, nothing')}><p>{t('Not in your list. Write owner/name to add any public repo.')}</p></Empty>}
     </Dialog>
   )

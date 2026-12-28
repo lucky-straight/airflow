@@ -7,7 +7,7 @@ import type { FileRef } from '../../../shared/events.ts'
 import { t } from '../../../shared/i18n.ts'
 import { act, bytes, call, setDock, show, store, WEB } from '../store.ts'
 import { Code } from './code.tsx'
-import { Button, Choice, Dialog } from './ui.tsx'
+import { Bones, Button, Choice, Dialog } from './ui.tsx'
 
 export type Sort = 'image' | 'page' | 'doc' | 'table' | 'code' | 'other'
 const extOf = (name: string): string => name.match(/\.([A-Za-z0-9]{1,8})$/)?.[1].toLowerCase() ?? ''
@@ -84,7 +84,7 @@ export function Look({ v, side }: { v: Viewing; side?: boolean }): ReactNode {
   useEffect(() => { if (!picture) reading(v).then(setText, (e: Error) => setProblem(e.message)) }, [])
   return (
     <>{both && <div className="look-bar"><Choice label={t('Show')} value={source ? 'source' : 'nice'} options={[['nice', t('Preview')], ['source', t('Source')]]} onChange={(x) => setSource(x === 'source')} /></div>}
-      {problem ? <p className="alert">{t(problem)}</p> : picture ? <Picture f={picture} /> : text === null ? <span className="loading center" />
+      {problem ? <p className="alert">{t(problem)}</p> : picture ? <Picture f={picture} /> : text === null ? <Bones as="text" n={12} />
         : source || !both ? <Code text={text} path={v.name} />
           : sort === 'page' ? <Page html={text} />
             : sort === 'doc' ? <Doc text={text} small={side} />

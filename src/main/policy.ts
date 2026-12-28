@@ -15,7 +15,7 @@ const first = (s: unknown, n = 160): string => String(s ?? '').split('\n')[0].sl
 const tail = (p: unknown): string => String(p ?? '').split(/[\\/]/).slice(-2).join('/')
 
 /** Another Claude Code started from here has a session of its own, which nobody checks. So it needs everything it could do. */
-const ANOTHER = /(^|[|;&(`\n]|\$\()\s*((\w+=\S*|env|exec|nohup|time|sudo|npx|bunx)\s+)*(\S*\/)?(claude|@anthropic-ai\/claude-code)(?=\s|$)(?!\s+(-v|--version|-h|--help|mcp|config|doctor|update|plugin)\b)/
+const ANOTHER = /(^|[|;&(`\n]|\$\(|\srun\s)\s*((\w+=\S*|env|exec|nohup|time|sudo|npx|bunx)\s+)*(\S*\/)?(claude|@anthropic-ai\/claude-code)(?=\s|$)(?!\s+(-v|--version|-h|--help|mcp|config|doctor|update|plugin)\b)/
 export function classifyCommand(command: string): Capability[] {
   const all = ANOTHER.test(command)
   return [...COMMANDS.filter(([k, re]) => re.test(command) || (all && (k === 'destructive' || k === 'deploy' || k === 'push'))).map(([k]) => k), 'shell']
