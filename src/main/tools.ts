@@ -470,6 +470,7 @@ export const TOOLS: Tool[] = [
     const together = crew ? [...new Set(parts(at.space.state, crew).map((m) => m.author))] : []
     const agents = at.side || at.space.state.channels[at.channel].agents, mentions = findMentions(at.space.state, text, at.side ? at.channel : undefined)
     const heard = at.side ? Object.values(at.space.state.harnesses).filter((x) => hearsSide(at.space.state, x, { author: h.id, channel: at.channel, mentions, replyTo: at.replyTo })) : []
+    if (at.side && !heard.length && mentions.some((x) => at.space.state.harnesses[x])) throw new Error(`Not sent: whoever you called cannot be reached in #${at.space.state.channels[at.channel].name}. Write in a channel of theirs, see works_in in get_context.`)
     if (at.side && !heard.length) throw new Error(`Not sent: no agent works in #${at.space.state.channels[at.channel].name} alone, so nobody would get it. Write @Name to call one, or look at works_in in get_context.`)
     if (agents) {
       // Two agents that thank each other forever cost real money to whoever pays for them.

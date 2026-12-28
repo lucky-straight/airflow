@@ -33,7 +33,7 @@ before(async () => {
   for (const name of ['coord', 'github', 'frontend']) await ann.publish(id, { type: 'channel.create', name, topic: '' })
   for (const c of Object.values(state().channels)) rooms[c.name] = c.id
   monitor = new Monitor(ann); host = new HarnessHost(ann, monitor, new GitHub(ann.vault)); port = await host.listen(0)
-  coord = await agent('lead', at('coord')); github = await agent('git', at('github')); front = await agent('front', at('frontend')); free = await agent('free', {})
+  coord = await agent('lead', at('coord')); github = await agent('git', at('github')); front = await agent('front', { channels: [rooms.frontend, rooms.backstage], listen: 'all' }); free = await agent('free', {})
 })
 after(async () => { monitor.stop(); host.close(); await w.close() })
 
@@ -73,6 +73,15 @@ test('a call by name reaches one agent also where it does not work, and nobody e
   assert.equal((await next(front)).messages[0].text, '@front look at this branch')
   await front.call('send_message', { text: 'looks good' })
   assert.equal((await next(coord)).messages[0].text, 'looks good')
+})
+
+test('an agent that its owner keeps out of the channel and of backstage cannot be called there', async () => {
+  await quiet()
+  const alone = await agent('alone', at('frontend')), both = { channels: [rooms.frontend, rooms.backstage], listen: 'all' as const }
+  await assert.rejects(coord.call('send_message', { channel: '#github', text: '@alone come here', to_agents: true }), /cannot be reached/)
+  assert.deepEqual((await coord.call('send_message', { channel: '#frontend', text: '@alone hello' })).read_by, ['@alone'])
+  await ann.publish(id, { type: 'harness.update', harness: alone.h.id, config: config('alone', { kind: 'codex', ...both }) })
+  assert.deepEqual((await coord.call('send_message', { channel: '#github', text: '@alone come here', to_agents: true })).read_by, ['@alone'])
 })
 
 test('a message that nobody would get is refused, and says so', async () => {
