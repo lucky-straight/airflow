@@ -10,7 +10,8 @@ export interface Due { id: string; kind: 'timer' | 'unsent' | 'lead'; at: number
 export interface LocalHarness { id: string; seed: string; token: string; name: string; kind: string; dir: string | null; cursors: Record<string, number>; connectedAt: number | null; /** Its configuration was edited by Airflow, which will also clean it up. */ auto?: boolean; strict?: boolean; /** Model to open it with. */ model?: string | null; repo?: string | null; /** Changed files that are its own work. */ own?: string[]
   timers?: Timer[]; inbox?: Due[]; /** Messages it wrote to go out at a certain time. */ later?: { id: string; at: number; space: string; channel: string; text: string }[]
   /** What it was handed and has not answered yet. If it is closed halfway, it gets it again. */ doing?: { at: number; messages: { space: string; id: string }[]; due: Due[]; again?: boolean }
-  /** Its owner wants it opened when something arrives and it is closed. */ alwaysOn?: boolean }
+  /** Its owner wants it opened when something arrives and it is closed. */ alwaysOn?: boolean
+  /** The latest sessions of Claude Code that came into the chat. Kept, so that a restart of the app does not free them from their limits. */ sessions?: string[] }
 /** Something written without a connection. It keeps its id, so sending it twice does no harm. */
 export interface Pending { id: string; ts: number; author: string; body: Body }
 export interface SpaceKeys { keys: string[]; read: Record<string, number>; /** It lives only here so far. */ local?: boolean; pending?: Pending[]; /** Files still to be sent. */ files?: string[] }
@@ -23,6 +24,8 @@ export interface VaultData {
   fresh?: boolean
   /** The address where this browser gets woken up. */
   pushAt?: string
+  /** Spaces as this person put them, from the top. Those that are missing come after. */
+  order?: string[]; orderAt?: number
   /** False: the other devices of this person cannot ask anything of this computer. */
   remote?: boolean
   /** When the name or the picture last changed, so that the newest one wins on every device. */

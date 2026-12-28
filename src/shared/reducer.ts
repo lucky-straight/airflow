@@ -1,12 +1,13 @@
 // Turns the event log of a space into its current state.
 // This is where authorization lives: the relay cannot read events, so every client applies
 // the same rules to the same ordered log and drops whatever the author was not allowed to do.
-import type { Access, Body, Capability, Column, DecisionRule, Feature, FileRef, HarnessConfig, Level, Limits, Perm, Policy, Role, Settings, SpaceEvent, Verdict, Work } from './events.ts'
+import type { Access, Body, Capability, Column, DecisionRule, Feature, FileRef, From, HarnessConfig, Level, Limits, Perm, Policy, Role, RoomRules, Settings, SpaceEvent, Verdict, Work } from './events.ts'
 
-export interface Member { id: string; name: string; avatar: string | null; boxKey: string; role: Role; active: boolean; /** Exceptions to what the role may do, for this person only. */ perms: Partial<Record<Perm, boolean>> }
+export interface Member { id: string; name: string; avatar: string | null; boxKey: string; role: Role; active: boolean; /** Exceptions to what the role may do, for this person only. */ perms: Partial<Record<Perm, boolean>>; /** Writes, or never writes, whatever the Space says. */ write?: boolean }
 export interface Channel { id: string; name: string; topic: string; archived: boolean; /** A room where only agents write, so that they do not fill the chats of people. */ agents: boolean
   /** Null: everybody reads and writes. Otherwise what is written there is locked with keys of its own: `n` counts them, `holders` have the newest. */
-  access: Access | null; n: number; hash: string; holders: string[]; /** Null: where it was made. */ place: number | null }
+  access: Access | null; n: number; hash: string; holders: string[]; /** Null: where it was made. */ place: number | null
+  /** Who may do what in here. */ rules: RoomRules }
 export interface Harness { id: string; owner: string; config: HarnessConfig; active: boolean; /** The repository it works on, as it says itself. */ repo: string | null; /** What the admins decided for it. */ limits: Limits | null }
 export interface Poll {
   id: string; channel: string; question: string; options: string[]; detail: string; capability: Capability | null; approval: boolean
@@ -67,7 +68,22 @@ export const inOrder = (s: SpaceState): Channel[] => Object.values(s.channels).m
 export function levelIn(s: SpaceState, user: string, channel: string): Level {
   const c = s.channels[channel], m = s.members[user]
   if (!c || !m?.active) return 'none'
-  return !c.access || RANK[m.role] >= RANK.admin ? 'write' : c.access.people[user] ?? c.access.everyone
+  if (RANK[m.role] >= RANK.admin) return 'write'
+  const level = c.access ? c.access.people[user] ?? c.access.everyone : 'write'
+  return level === 'write' && !mayWrite(s, m, c) ? 'read' : level
+}
+/** A name on the list of a channel comes first, then somebody who was silenced, then the rule of the channel, then the one of the Space. */
+function mayWrite(s: SpaceState, m: Member, c: Channel): boolean {
+  if (c.access?.people[m.id] === 'write') return true
+  if (m.write === false) return false
+  if (m.write && !c.rules.write) return true
+  return RANK[m.role] >= RANK[c.rules.write ?? s.settings.write ?? 'guest']
+}
+/** Whether a person may do something in a channel. Agents count as their owner. */
+export function mayIn(s: SpaceState, user: string, channel: string, what: Exclude<keyof RoomRules, 'write'>): boolean {
+  const m = s.members[s.harnesses[user]?.owner ?? user], rule: From | undefined = s.channels[channel]?.rules[what]
+  if (!m?.active) return false
+  return rule ? RANK[m.role] >= RANK[rule] : what !== 'polls' || !!s.harnesses[user] || can(s, user, 'createPolls')
 }
 export const reads = (s: SpaceState, user: string, channel: string): boolean => levelIn(s, user, channel) !== 'none'
 export const activeMembers = (s: SpaceState): Member[] => Object.values(s.members).filter((m) => m.active)
@@ -84,12 +100,13 @@ export function effectivePolicy(s: SpaceState, h: Harness): Policy {
 const CLOSED = ['members', 'moderators', 'admins', 'owner'] as const
 /** Who may ask it for things: the stricter of what its owner and the admins chose. */
 export const instructors = (h: Harness): HarnessConfig['instruct'] => CLOSED[Math.max(CLOSED.indexOf(h.config.instruct), CLOSED.indexOf(h.limits?.instruct ?? 'members'))]
-/** Whether a message from `author` may be delivered to the harness. In the rooms of the agents (`backstage`) they can always reach each other. */
-export function mayInstruct(s: SpaceState, h: Harness, author: string, backstage = false): boolean {
+/** Whether a message from `author` in `channel` may be delivered to the harness. In the rooms of the agents they can always reach each other. */
+export function mayInstruct(s: SpaceState, h: Harness, author: string, channel?: string): boolean {
   if (!h.active || author === h.id) return false
   const other = s.harnesses[author]
-  if (other) return other.active && (h.config.fromHarnesses || backstage)
+  if (other) return other.active && (h.config.fromHarnesses || !!s.channels[channel ?? '']?.agents)
   if (author === h.owner) return true
+  if (channel && !mayIn(s, author, channel, 'agents')) return false
   const who = instructors(h)
   return who !== 'owner' && atLeast(s, author, ({ admins: 'admin', moderators: 'moderator', members: 'member' } as const)[who])
 }
@@ -101,7 +118,7 @@ export const inChannel = (s: SpaceState, h: Harness, channel: string): boolean =
 /** Agents that are asked the same thing by one person, in the order in which they were called. The first one answers for all of them. */
 export function crewOf(s: SpaceState, m: Pick<Message, 'author' | 'channel' | 'mentions'>): string[] {
   if (s.harnesses[m.author] || s.channels[m.channel]?.agents) return []
-  const list = m.mentions.filter((x) => { const h = s.harnesses[x]; return h && inChannel(s, h, m.channel) && mayInstruct(s, h, m.author) })
+  const list = m.mentions.filter((x) => { const h = s.harnesses[x]; return h && inChannel(s, h, m.channel) && mayInstruct(s, h, m.author, m.channel) })
   return list.length > 1 && backstages(s).some((c) => list.every((x) => inChannel(s, s.harnesses[x], c.id))) ? list : []
 }
 export const skillsFor = (s: SpaceState, harness: string): Skill[] => (has(s, 'skills') ? Object.values(s.skills).filter((x) => !x.agents || x.agents.includes(harness)) : [])
@@ -167,7 +184,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     // In a direct chat both people are equals.
     // Leaving and coming back is not a way out of being a guest.
     const role: Role = e.author === s.owner || s.kind === 'dm' ? 'owner' : s.members[e.author]?.role === 'guest' ? 'guest' : 'member'
-    s.members[e.author] = { id: e.author, name: b.name, avatar: b.avatar, boxKey: b.boxKey, role, active: true, perms: s.members[e.author]?.perms ?? {} }
+    s.members[e.author] = { id: e.author, name: b.name, avatar: b.avatar, boxKey: b.boxKey, role, active: true, perms: s.members[e.author]?.perms ?? {}, write: s.members[e.author]?.write }
   },
   'member.update': (s, e, b) => { Object.assign(s.members[e.author], { name: b.name, avatar: b.avatar }) },
   'member.leave': (s, e) => drop(s, e.author),
@@ -189,27 +206,32 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
   },
   'channel.create': (s, e, b) => {
     if (!can(s, e.author, 'createChannels')) return DENIED
-    s.channels[e.id] = { id: e.id, name: b.name, topic: b.topic, archived: false, agents: s.kind === 'team' && !!b.agents, access: null, n: 0, hash: '', holders: [], place: null }
+    s.channels[e.id] = { id: e.id, name: b.name, topic: b.topic, archived: false, agents: s.kind === 'team' && !!b.agents, access: null, n: 0, hash: '', holders: [], place: null, rules: {} }
   },
   'channel.update': (s, e, b) => {
     const c = s.channels[b.channel]
     if (!c || !can(s, e.author, 'createChannels')) return DENIED
+    if (b.rules && (s.kind === 'dm' || !atLeast(s, e.author, 'admin'))) return DENIED
     // One room for people and one for agents always stay.
     if (b.archived && !c.archived && !Object.values(s.channels).some((x) => x !== c && !x.archived && x.agents === c.agents)) return 'the last one of its kind has to stay'
     if (b.name !== undefined) c.name = b.name
     if (b.topic !== undefined) c.topic = b.topic
     if (b.place !== undefined) c.place = b.place
     if (b.archived !== undefined) c.archived = b.archived
+    if (b.rules) c.rules = b.rules
   },
   'message.send': (s, e, b) => {
     if (!actsInChannel(s, e.author, b.channel)) return DENIED
     if (!b.text.trim() && !b.files.length) return 'empty message'
-    if (b.files.length && (!has(s, 'files') || (s.harnesses[e.author] && !s.settings.harness.files))) return DENIED
+    if (b.files.length && (!has(s, 'files') || !mayIn(s, e.author, b.channel, 'files') || (s.harnesses[e.author] && !s.settings.harness.files))) return DENIED
     push(s, e, { channel: b.channel, text: b.text, replyTo: b.replyTo, mentions: b.mentions, files: b.files, poll: null, work: s.harnesses[e.author] ? b.work ?? null : null, with: s.harnesses[e.author] ? (b.with ?? []).filter((x) => x !== e.author && s.harnesses[x]) : [] })
   },
   'message.edit': (s, e, b) => {
     const m = s.index.get(b.target)
     if (!m || m.author !== e.author || m.poll || m.deleted) return DENIED
+    // Changing old messages is not a way around being silenced.
+    const who = s.members[s.harnesses[e.author]?.owner ?? e.author]
+    if (who && RANK[who.role] < RANK.admin && !mayWrite(s, who, s.channels[m.channel])) return DENIED
     m.text = b.text; m.edited = true
   },
   'message.delete': (s, e, b) => {
@@ -227,7 +249,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
   },
   'message.react': (s, e, b) => {
     const m = s.index.get(b.target)
-    if (!m || m.deleted || !reads(s, s.harnesses[e.author]?.owner ?? e.author, m.channel)) return DENIED
+    if (!m || m.deleted || !reads(s, s.harnesses[e.author]?.owner ?? e.author, m.channel) || !mayIn(s, e.author, m.channel, 'react')) return DENIED
     const who = (m.reactions[b.emoji] ??= [])
     const i = who.indexOf(e.author)
     if (i < 0) who.push(e.author); else who.splice(i, 1)
@@ -238,7 +260,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     if (!actsInChannel(s, e.author, b.channel) || s.channels[b.channel].agents) return DENIED
     const h = s.harnesses[e.author]
     // Approvals are the safety path, so they work even where harness polls are switched off.
-    if (b.approval ? !h : h ? !s.settings.harness.polls : !can(s, e.author, 'createPolls')) return DENIED
+    if (b.approval ? !h : (h && !s.settings.harness.polls) || !mayIn(s, e.author, b.channel, 'polls')) return DENIED
     if (!b.approval && !has(s, 'polls')) return DENIED
     push(s, e, {
       channel: b.channel, text: b.question, replyTo: null, mentions: [], files: [], work: null, with: [],
@@ -319,7 +341,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
   'member.perms': (s, e, b) => {
     const m = s.members[b.user]
     if (!m?.active || !atLeast(s, e.author, 'admin') || RANK[m.role] >= RANK[s.members[e.author].role]) return DENIED
-    m.perms = b.perms
+    m.perms = b.perms; m.write = b.write
   },
   'harness.limits': (s, e, b) => {
     const h = s.harnesses[b.harness]

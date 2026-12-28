@@ -112,4 +112,5 @@ export function note(file: string, lines: string[]): void {
   if (old.length + fresh.join('\n').length > 60_000) throw new Error('Your notes are full. Ask your owner to tidy them up in Airflow, under Memory.')
   if (fresh.length) appendFileSync(file, fresh.join('\n') + '\n', { mode: 0o600 })
 }
-export const notes = (file: string): string => { try { return readFileSync(file, 'utf8').slice(-20_000) } catch { return '' } }
+/** The newest ones, in whole lines. The file can hold many more than an agent should start with. */
+export const notes = (file: string, most = 8000): string => { try { const all = readFileSync(file, 'utf8'); return all.length > most ? all.slice(all.indexOf('\n', all.length - most) + 1) : all } catch { return '' } }

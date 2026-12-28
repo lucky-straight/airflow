@@ -80,7 +80,7 @@ export function missing(monitor: Monitor, s: SpaceState, c: Crew): string[] {
   })
 }
 
-interface Job { space: string; channel: string; title: string; at: number; card: string | null; done: boolean }
+interface Job { request: string; space: string; channel: string; title: string; at: number; card: string | null; done: boolean }
 const jobs = new Map<string, Job>()
 /** The request in a few words, for the title of a card. */
 export function titleOf(s: SpaceState, text: string): string {
@@ -92,7 +92,7 @@ export function titleOf(s: SpaceState, text: string): string {
 export function take(h: LocalHarness, space: Space, m: Message, crew: Crew | null): void {
   const s = space.state, title = titleOf(s, m.text)
   if (s.harnesses[m.author] || s.channels[m.channel].access || !title || (crew && crew.lead !== h.id)) { jobs.delete(h.id); return }
-  jobs.set(h.id, { space: space.id, channel: m.channel, title, at: Date.now(), card: null, done: false })
+  jobs.set(h.id, { request: m.id, space: space.id, channel: m.channel, title, at: Date.now(), card: null, done: false })
 }
 /** The agent keeps its own cards for this job, so we stay out of the way. */
 export const keepsCards = (h: { id: string }): void => { const j = jobs.get(h.id); if (j && !j.card) j.done = true }
@@ -103,13 +103,20 @@ export function follow(engine: Engine, id: string, live: HarnessLive): void {
   if (!j || !s || j.done) return
   const h = s.harnesses[id]
   if (!h?.active || !has(s, 'board') || !s.settings.harness.tasks || !h.config.shareActivity) return
-  if (live.state === 'working' && j.card === null && (live.steps.length >= 3 || Date.now() - j.at > 30_000)) {
+  // Thinking for a while about a short answer is not a job. Agents that do not say what they do get a card after two minutes.
+  const real = live.steps.filter((x) => !(x.kind === 'note' && x.label.startsWith('Using '))).length, long = Date.now() - j.at
+  if (live.state === 'working' && j.card === null && (real >= 3 || (real > 0 && long > 30_000) || (!live.steps.length && long > 120_000))) {
     j.card = ''
-    void engine.publish(j.space, { type: 'task.create', title: j.title, notes: '', column: 'doing', channel: j.channel, assignee: id, milestone: null, progress: 0 }, id).then((card) => { j.card = card; if (j.done) close(engine, id, j) }, () => {})
+    void engine.publish(j.space, { type: 'task.create', title: j.title, notes: '', column: 'doing', channel: j.channel, assignee: id, milestone: null, progress: 0 }, id).then((card) => { j.card = card; if (gone(engine, j)) forget(engine, j.request); else if (j.done) close(engine, id, j) }, () => {})
   }
   if (live.state === 'listening') { j.done = true; close(engine, id, j) }
   // It left halfway: the card goes back to where somebody can pick it up.
   if (live.state === 'offline' && j.card) { j.done = true; move(engine, id, j, 'todo', 0) }
+}
+const gone = (engine: Engine, j: Job): boolean => !!engine.spaces.get(j.space)?.state.index.get(j.request)?.deleted
+/** Somebody took the request back, or it was only the test of a connection: its card goes too. */
+export function forget(engine: Engine, request: string): void {
+  for (const [id, j] of jobs) if (j.request === request && engine.data.harnesses.some((h) => h.id === id)) { j.done = true; if (j.card) void engine.publish(j.space, { type: 'task.delete', task: j.card }, id).catch(() => {}); if (j.card !== '') jobs.delete(id) }
 }
 const close = (engine: Engine, id: string, j: Job): void => { if (j.card) move(engine, id, j, 'done', 100) }
 function move(engine: Engine, id: string, j: Job, column: 'todo' | 'done', progress: number): void {

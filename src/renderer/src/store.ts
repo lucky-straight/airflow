@@ -236,7 +236,21 @@ export const isMine = (id: string): boolean => id === store.me?.id
 export const peerOf = (s: SpaceState): string => s.peers.find((p) => !isMine(p)) ?? s.owner
 export const spaceName = (s: SpaceState): string => (s.kind === 'dm' ? s.members[peerOf(s)]?.name ?? t('New friend') : s.name)
 export const isRequest = (s: SpaceState): boolean => s.kind === 'dm' && !s.members[store.me!.id]?.active
-export const spacesOf = (): SpaceState[] => [...store.spaces.values()].filter((s) => s.kind === 'team')
+/** As the person put them. New ones go last. */
+export const spacesOf = (): SpaceState[] => {
+  const at = new Map(store.me?.order.map((id, i) => [id, i])), place = (s: SpaceState): number => at.get(s.id) ?? at.size
+  return [...store.spaces.values()].filter((s) => s.kind === 'team').sort((a, b) => place(a) - place(b))
+}
+/** The first Space a person made. It does not depend on how they are ordered. */
+export const homeOf = (): SpaceState | undefined => [...store.spaces.values()].find((s) => s.kind === 'team' && s.owner === store.me?.id)
+/** People you already talk to: both said yes. */
+export const friendsOf = (): SpaceState[] => [...store.spaces.values()].filter((s) => s.kind === 'dm' && !isRequest(s) && s.members[peerOf(s)]?.active)
+export const orderSpaces = (ids: string[]): void => { store.me!.order = ids; changed(); void act(call('orderSpaces', ids)) }
+/** An invite of this relay, written the way the app opens it. */
+export const inviteIn = (href: string | undefined): string | null => {
+  const m = href?.match(/^https?:\/\/([^/]+)\/join\/?#([A-Za-z0-9_.-]+)$/), relay = store.me?.relay
+  return m && relay && m[1] === new URL(relay).host ? `airflow://join/${m[1]}/${m[2]}` : null
+}
 export const agentsOf = (s: SpaceState): SpaceState['harnesses'][string][] => Object.values(s.harnesses).filter((h) => h.active)
 /** Where somebody put them, or in the order in which they were made. */
 export const channelsOf = (s: SpaceState): SpaceState['channels'][string][] => inOrder(s).filter((c) => !c.archived)

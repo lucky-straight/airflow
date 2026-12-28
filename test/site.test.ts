@@ -18,3 +18,11 @@ test('the community has one link, the same everywhere', () => {
   // The README has it twice: in the button at the top and in the text.
   for (const found of links) assert.deepEqual([...new Set(found)], [links[0]![0]])
 })
+
+test('whoever downloads the app for macOS gets the three steps, and the browser and the community are one click away', () => {
+  const steps = page.slice(page.indexOf('id="first-launch"')).match(/<ol[\s\S]*?<\/ol>/)![0], hero = page.slice(page.indexOf('class="actions"'), page.indexOf('</div>', page.indexOf('class="actions"')))
+  assert.equal(steps.match(/<li/g)!.length, 3)
+  assert.match(page, /<dialog id="mac-steps"/); assert.match(page, /querySelectorAll\('\[href\$="\.dmg"\]'\)/)
+  assert.match(hero, /join#[^>]+>.*Join the community/)
+  for (const f of ['index', 'privacy', 'terms']) assert.match(readFileSync(join(root, `site/${f}.html`), 'utf8'), /<a class="btn small accent" href="https:\/\/app\.airflow-net\.it">Open in browser</)
+})

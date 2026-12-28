@@ -187,7 +187,7 @@ test('Stop: the job ends, the agent stays in the chat', async () => {
 
 test('a new session takes the place of the old one', async () => {
   const c = await connect()
-  await post('/hook', { hook_event_name: 'PreToolUse', session_id: 'old', tool_name: 'Read', tool_input: {} })
+  await post('/hook', { hook_event_name: 'PreToolUse', session_id: 'old', tool_name: 'mcp__airflow__wait_for_messages', tool_input: {} })
   const parked = call(c, 'wait_for_messages', { timeout_seconds: 20 })
   await until(() => monitor.snapshot(h.id).state === 'listening', 'parked')
   monitor.replace(h.id)
@@ -237,6 +237,26 @@ test('live state: working tree is measured, privacy switches are respected', asy
   assert.ok(seen.every((x) => x.text === '' && x.files.length === 0))
 })
 
+test('a session that never came into the chat is left alone, and one that came in keeps its limits', async () => {
+  const c = await connect(), mine = async (event: string, more: object = {}): Promise<any> => (await post('/hook', { hook_event_name: event, session_id: 'private', ...more })).json()
+  await call(c, 'wait_for_messages', { timeout_seconds: 0 })
+  await say(ann, id, '@claude are you free?', [h.id])
+  const before = structuredClone(monitor.snapshot(h.id).steps)
+  assert.deepEqual(await mine('PreToolUse', { tool_name: 'Read', tool_input: { file_path: 'diary.md' } }), {})
+  assert.deepEqual(monitor.snapshot(h.id).steps, before, 'what it does is not shown')
+  assert.deepEqual(await mine('Stop'), {}, 'it can stop, even with messages waiting')
+  await mine('TaskCreated', { task_id: '1', task_subject: 'Private list' })
+  const edit = { tool_name: 'Edit', tool_input: { file_path: 'a' } }
+  assert.deepEqual(await mine('PreToolUse', edit), {}, 'the limits of a chat are for whoever is in it')
+  // Now it joins, and it is one of the chat, also after a restart of the app.
+  await mine('PreToolUse', { tool_name: 'mcp__airflow__wait_for_messages', tool_input: {} })
+  assert.equal((await mine('Stop')).decision, 'block')
+  assert.equal((await mine('PreToolUse', edit)).hookSpecificOutput.permissionDecision, 'deny')
+  assert.ok(ann.vault.data!.harnesses.find((x) => x.id === h.id)!.sessions!.includes('private'))
+  assert.ok(!Object.values(ann.space(id).state.tasks).some((t) => t.title === 'Private list'))
+  await call(c, 'wait_for_messages', { timeout_seconds: 5 })
+})
+
 test('plain HTTP API describes itself', async () => {
   const r = (await (await fetch(`http://127.0.0.1:${port}/api`, { headers: { authorization: `Bearer ${h.token}` } })).json()) as { tools: unknown[] }
   assert.ok(r.tools.length > 12)
@@ -246,6 +266,9 @@ test('command classification', () => {
   const has = (cmd: string, k: string): void => assert.ok((classifyCommand(cmd) as string[]).includes(k), `${cmd} should need ${k}`)
   const hasNot = (cmd: string, k: string): void => assert.ok(!(classifyCommand(cmd) as string[]).includes(k), `${cmd} should not need ${k}`)
   has('cd x && git push', 'push'); has('git -C /r push -f', 'destructive'); has('rm -rf build', 'destructive'); has('gh pr merge 3', 'push')
+  // A Claude Code started by an agent would be a session without limits.
+  for (const cmd of ['claude -p "go"', 'cd x && claude "go"', 'A=1 /usr/bin/claude --print go', 'npx @anthropic-ai/claude-code -p go']) for (const k of ['push', 'deploy', 'destructive']) has(cmd, k)
+  for (const cmd of ['claude --version', 'claude mcp list', 'cat claude.md', 'grep claude x', 'ls ~/.claude']) hasNot(cmd, 'push')
   has('npm publish', 'deploy'); has('ssh prod ls', 'deploy'); has('git commit -m "x"', 'git'); has('curl https://x', 'network'); has('rsync -a . me@h:/x', 'deploy')
   for (const k of ['push', 'destructive', 'deploy', 'git']) { hasNot('npm test', k); hasNot('git status', k); hasNot('git log --oneline', k); hasNot('ls ~/.ssh', k) }
 })

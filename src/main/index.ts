@@ -61,7 +61,7 @@ function me(): Me | null {
     language: d.language ?? 'system', languages: app.getPreferredSystemLanguages(), giphy: !!d.giphyKey,
     endpoints: (d.endpoints ?? []).map(({ key, ...x }) => ({ ...x, locked: !!key })),
     github: !!d.githubToken, githubApp: !!GITHUB_CLIENT_ID, read: Object.fromEntries(Object.entries(d.spaces).map(([k, v]) => [k, v.read])), version: app.getVersion(), platform: process.platform,
-    cloud: d.cloud !== false, account: d.account ?? { name: null, github: null }, remote: d.remote !== false
+    cloud: d.cloud !== false, order: d.order ?? [], account: d.account ?? { name: null, github: null }, remote: d.remote !== false
   }
 }
 /** Your other devices see which agents live here. */

@@ -1,14 +1,14 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ArrowDown, AtSign, Bot, Clock, CornerUpLeft, Eye, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2 } from 'lucide-react'
+import { ArrowDown, AtSign, Bot, Clock, CornerUpLeft, Eye, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2, UserPlus } from 'lucide-react'
 import { EMOJI } from '../../../shared/events.ts'
-import { atLeast, eligibleVoters, inChannel, mayInstruct, votesNeeded, type Message, type SpaceState } from '../../../shared/reducer.ts'
+import { atLeast, eligibleVoters, inChannel, mayIn, mayInstruct, votesNeeded, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
 import { isCommand, isLocal } from '../../../shared/commands.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, clock, go, isMine, isRequest, levelOf, liveOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
+import { act, agentsOf, call, changed, clock, go, inviteIn, isMine, isRequest, levelOf, liveOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
 import { Avatar, Button, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
 import { AtWork, Trace, Typing } from './activity.tsx'
@@ -39,7 +39,7 @@ const Text = memo(function Text({ s, text, author }: { s: SpaceState; text: stri
   return (
     <div className="md">
       <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[...(code && highlight ? [[highlight, { detect: false }] as [any, object]] : []), rehypeMentions(s)]}
-        components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && isLocal(href)) { e.preventDefault(); if (WEB) toast('That page runs on a computer. Open it there', true); else openSite(href) } }}>{children}</a>, img: ({ src, alt }) => <a href={String(src)} target="_blank" rel="noreferrer">{alt || t('image')}</a>, pre: ({ children, node }) => <CodeBox text={plain(node).replace(/\n$/, '')} run={!WEB && isCommand(langIn(node), plain(node)) ? (seen) => import('./terminal.tsx').then((m) => m.runCommand(s, author, plain(node), seen)) : undefined}>{children}</CodeBox> }}>{text}</Markdown>
+        components={{ a: ({ href, children }) => inviteIn(href) ? <button className="button small" onClick={() => { store.link = inviteIn(href); changed() }}><UserPlus size={14} />{t('Open the invite')}</button> : <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && isLocal(href)) { e.preventDefault(); if (WEB) toast('That page runs on a computer. Open it there', true); else openSite(href) } }}>{children}</a>, img: ({ src, alt }) => <a href={String(src)} target="_blank" rel="noreferrer">{alt || t('image')}</a>, pre: ({ children, node }) => <CodeBox text={plain(node).replace(/\n$/, '')} run={!WEB && isCommand(langIn(node), plain(node)) ? (seen) => import('./terminal.tsx').then((m) => m.runCommand(s, author, plain(node), seen)) : undefined}>{children}</CodeBox> }}>{text}</Markdown>
     </div>
   )
 }, (a, b) => a.text === b.text && a.lang === b.lang)
@@ -109,10 +109,10 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
             : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} author={m.author} /></div>}{[true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className="files">{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
           <div className={`meta ${picker ? 'held' : ''}`}><time title={new Date(m.ts).toLocaleString(locale())}>{store.waiting.has(m.id) ? <Clock className="unsent" size={13} aria-label={t('Waiting for the connection')} /> : null}{clock(m.ts)}{m.edited && `, ${t('edited')}`}</time>
             {!editing && <div className="tools">
-              <button className="icon" title={t('React')} aria-label={t('React')} aria-expanded={!!picker} onClick={(e) => setPicker(picker ? '' : e.currentTarget.getBoundingClientRect().top < 160 ? 'below' : 'above')}><SmilePlus size={16} /></button>
-              {!s.channels[m.channel].agents && <button className="icon" title={t('Reply')} aria-label={t('Reply')} onClick={onReply}><CornerUpLeft size={16} /></button>}
+              {mayIn(s, me, m.channel, 'react') && <button className="icon" title={t('React')} aria-label={t('React')} aria-expanded={!!picker} onClick={(e) => setPicker(picker ? '' : e.currentTarget.getBoundingClientRect().top < 160 ? 'below' : 'above')}><SmilePlus size={16} /></button>}
+              {!s.channels[m.channel].agents && levelOf(s, m.channel) === 'write' && <button className="icon" title={t('Reply')} aria-label={t('Reply')} onClick={onReply}><CornerUpLeft size={16} /></button>}
               {atLeast(s, me, 'member') && <button className="icon" title={pinned ? t('Unpin') : t('Pin')} aria-label={pinned ? t('Unpin') : t('Pin')} aria-pressed={pinned} onClick={() => void publish(s.id, { type: 'message.pin', target: m.id, on: !pinned })}>{pinned ? <PinOff size={15} /> : <Pin size={15} />}</button>}
-              {mine && !m.poll && !gif && <button className="icon" title={t('Edit')} aria-label={t('Edit')} onClick={() => onEdit(true)}><Pencil size={15} /></button>}
+              {mine && !m.poll && !gif && levelOf(s, m.channel) === 'write' && <button className="icon" title={t('Edit')} aria-label={t('Edit')} onClick={() => onEdit(true)}><Pencil size={15} /></button>}
               {deletable && <button className="icon" title={t('Delete')} aria-label={t('Delete')} onClick={() => void publish(s.id, { type: 'message.delete', target: m.id })}><Trash2 size={15} /></button>}
               {picker && <div className={`picker ${picker}`} onWheel={(e) => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>{EMOJI.map((e) => <button key={e} aria-label={t('React with {emoji}', { emoji: e })} onClick={() => { setPicker(''); void publish(s.id, { type: 'message.react', target: m.id, emoji: e }) }}>{e}</button>)}</div>}
             </div>}</div>
@@ -217,7 +217,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
             {all.length > limit && <button className="link more" onClick={() => setLimit(limit + 200)}>{t('Older messages')}</button>}
             {!all.length && (s.kind === 'dm' ? <Empty art={<Scene name="sky" />} title={t('You and {name}, finally', { name: spaceName(s) })}><p>{t('Say something nice. Only the two of you can read what\'s in here.')}</p></Empty>
               : c.agents ? <Empty art={<Crew kinds={crew.length ? [...new Set(crew.map((h) => h.config.kind))] : undefined} />} title={t('No gossip yet')}><p>{crew.length > 1 ? t('When your agents need each other they talk in here, so your chats stay tidy. Drop by and read whenever you like.') : t('It takes two agents to gossip. Plug in another one and they can help each other out in here.')}</p>{crew.length < 2 && <button className="button primary big" onClick={() => show({ connect: { space: s.id } })}><Plug size={16} />{t('Plug in an agent')}</button>}</Empty>
-              : crew.length ? <Empty art={<Crew kinds={[...new Set(crew.map((h) => h.config.kind))]} />} title={t('#{name} is all yours', { name: c.name })}><p>{t('Pick an idea, or type @{name} and ask for anything.', { name: crew[0].config.name })}</p><div className="ideas">{IDEAS.map(([icon, title, text]) => <button key={title} onClick={() => prefill(channel, `@${(crew.find((h) => mayInstruct(s, h, store.me!.id)) ?? crew[0]).config.name} ${t(text)}`)}><i>{icon}</i>{t(title)}</button>)}</div></Empty>
+              : crew.length ? <Empty art={<Crew kinds={[...new Set(crew.map((h) => h.config.kind))]} />} title={t('#{name} is all yours', { name: c.name })}><p>{t('Pick an idea, or type @{name} and ask for anything.', { name: crew[0].config.name })}</p><div className="ideas">{IDEAS.map(([icon, title, text]) => <button key={title} onClick={() => prefill(channel, `@${(crew.find((h) => mayInstruct(s, h, store.me!.id, channel)) ?? crew[0]).config.name} ${t(text)}`)}><i>{icon}</i>{t(title)}</button>)}</div></Empty>
                 : <Empty art={<Crew />} title={quests ? t('Welcome to your Hangar') : t('#{name} is all yours', { name: c.name })}><p>{quests ? t('This is your spot. Work solo with your agents, or bring people in whenever you like.') : t('Write the first message, or plug in an agent to keep you company.')}</p><button className="button primary big" onClick={() => show({ connect: { space: s.id } })}><Plug size={16} />{t('Plug in an agent')}</button></Empty>)}
             {!all.length && !c.agents && quests}
             {rows.map(({ m, day, fresh, first }) => <div key={m.id}>

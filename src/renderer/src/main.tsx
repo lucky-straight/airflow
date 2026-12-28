@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter/index.css'
 import './styles.css'
 import { App } from './App.tsx'
+import { followKeyboard } from './keyboard.ts'
 import { start } from './store.ts'
 /** One broken view must not leave an empty window. */
 class Guard extends Component<{ children: ReactNode }, { failed: string | null }> {
@@ -18,5 +19,6 @@ kind.toggle('mouse', matchMedia('(hover: hover)').matches)
 for (const e of ['pointerdown', 'pointermove'] as const) window.addEventListener(e, (x) => { kind.toggle('mouse', x.pointerType === 'mouse'); if (e === 'pointerdown') kind.remove('keys') }, { passive: true, capture: true })
 window.addEventListener('keydown', (x) => { if (x.key === 'Tab') kind.add('keys') }, true)
 
+followKeyboard()
 createRoot(document.getElementById('root')!).render(<Guard><App /></Guard>)
 void start()

@@ -155,6 +155,8 @@ try {
   await co.tool('update_board', { channel: 'backend', tasks: [{ title: 'Index orders by customer', status: 'review', progress: 90, goal }] })
   await oc.tool('update_board', { channel: 'backend', tasks: [{ title: 'Rate limit on the login route', status: 'done', goal }, { title: 'Upgrade the mail templates', status: 'backlog' }] })
   const done = async (tool: string, input: unknown): Promise<void> => { await hook('PreToolUse', tool, input); await hook('PostToolUse', tool, input) }
+  // The app follows a session once it came in, as a real one does with its first tool of Airflow.
+  await hook('PreToolUse', 'mcp__airflow__get_context', {})
   await done('Grep', { pattern: 'readSession' }); await done('Read', { file_path: join(project, 'src/auth/session.ts') }); await done('Bash', { command: 'npm test -- auth' })
   writeFileSync(join(project, 'src/auth/session.ts'), 'export function readSession(token: string) {\n  const session = JSON.parse(atob(token))\n  if (session.exp < Date.now() / 1000) return null\n  return session\n}\n\nexport async function refresh(token: string) {\n  const r = await fetch("/api/session", { method: "POST", body: token })\n  return r.text()\n}\n')
   await done('Edit', { file_path: join(project, 'src/auth/session.ts') })
@@ -237,6 +239,7 @@ try {
 
   await a.getByRole('button', { name: 'Show changes in src/auth/session.ts', exact: true }).click(); await shot(a, 'diff'); await a.keyboard.press('Escape')
   await a.getByRole('button', { name: /^Board/ }).click(); await shot(a, 'board')
+  if (full) { await a.locator('.who-filter button').first().click(); await shot(a, 'board-who'); await a.locator('.who-filter button').first().click() }
   await a.locator('.item', { hasText: 'Agents' }).first().click(); await shot(a, 'agents')
   if (full) {
     await cl.tool('set_timer', { name: 'Morning report', note: 'Say what changed since yesterday', daily_at: '09:00', days: [1, 2, 3, 4, 5] }); await cl.tool('set_timer', { name: 'Look at the build', note: 'Is it green?', every_minutes: 30 })
@@ -323,6 +326,24 @@ try {
   await a.getByText('Yes, after the review.').first().waitFor(); await shot(a, 'inbox')
   await a.getByRole('button', { name: 'Settings', exact: true }).click()
   for (const t of ['Me', 'Look', 'Pings', 'Your models', 'GitHub', 'GIFs', 'Connection', 'Recovery key']) { await a.getByRole('tab', { name: t }).click(); await shot(a, 'settings-' + t.toLowerCase().replaceAll(' ', '-')) }
+  if (full) {
+    // Who may do what, friends to invite, a crowd of polls and Spaces that change place.
+    await a.keyboard.press('Escape'); await a.getByRole('button', { name: 'Tidepool', exact: true }).first().click(); await a.locator('.item', { hasText: 'backend' }).first().click()
+    await a.getByTitle('Channel settings').click(); await a.getByText('Who can do what in here').scrollIntoViewIfNeeded(); await shot(a, 'channel-rules'); await a.keyboard.press('Escape')
+    for (const name of ['Garden', 'Reading club']) await call(a, 'createSpace', { name, avatar: null, channels: [{ name: 'general', topic: '' }], backstage: { name: 'backstage', topic: '' }, settings: null })
+    await a.getByRole('button', { name: 'Garden', exact: true }).first().click(); await a.getByTitle('Invite people').first().click(); await a.getByText('Your friends').waitFor(); await shot(a, 'invite-friends')
+    await a.locator('.friends').getByRole('button', { name: 'Invite' }).first().click(); await a.getByText('Asked').waitFor(); await shot(a, 'invite-asked'); await a.keyboard.press('Escape')
+    const spots = a.locator('[data-space]'), from = (await spots.last().boundingBox())!, to = (await spots.first().boundingBox())!
+    await a.mouse.move(from.x + 20, from.y + 20); await a.mouse.down(); await a.mouse.move(to.x + 20, to.y + 8, { steps: 12 }); await shot(a, 'space-held'); await a.mouse.up(); await shot(a, 'space-moved')
+    const asks = ['Which database do we keep?', 'Ship on Friday?', 'Dark theme first?', 'New name for the API', 'Who takes the on-call week?', 'Drop Node 20?']
+    for (let i = 0; i < 40; i++) {
+      const poll = await call(a, 'publish', team, { type: 'poll.create', channel: i % 3 ? backend : general, question: `${asks[i % 6]} (${i + 1})`, options: ['Yes', 'No', 'Later'], detail: '', capability: null, approval: false })
+      if (i < 32) { await call(a, 'publish', team, { type: 'poll.vote', poll, option: i % 3 }); await call(a, 'publish', team, { type: 'poll.close', poll }).catch(() => {}) }
+      await sleep(120)
+    }
+    await a.getByRole('button', { name: 'Tidepool', exact: true }).first().click(); await a.locator('.item', { hasText: 'Polls' }).first().click(); await shot(a, 'polls-many')
+    await a.getByPlaceholder('Find a poll').fill('friday'); await shot(a, 'polls-found')
+  }
   console.log('done')
 } finally {
   await Promise.all(apps.map((x) => x.close().catch(() => {})))

@@ -94,6 +94,8 @@ export function common(o: { engine: () => Engine; github: () => GitHub; changed:
     acceptDirect: (id) => E().join(text.parse(id)),
     leave: (id) => E().leave(text.parse(id)),
     invite: (id, hours, uses, open) => E().createInvite(text.parse(id), z.number().parse(hours), z.number().parse(uses), open === true),
+    inviteFriend: (id, direct) => E().inviteFriend(text.parse(id), text.parse(direct)),
+    orderSpaces: (ids) => { E().orderSpaces(z.array(z.string().max(64)).max(1000).parse(ids)) },
     setAccess: (id, channel, access) => E().setAccess(text.parse(id), text.parse(channel), accessSchema.nullable().parse(access)),
     removeMember: (id, user) => E().removeMember(text.parse(id), text.parse(user)),
     setRole: (id, user, role) => E().setRole(text.parse(id), text.parse(user), z.enum(['admin', 'moderator', 'member', 'guest']).parse(role)),
