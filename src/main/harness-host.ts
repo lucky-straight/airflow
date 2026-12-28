@@ -146,17 +146,16 @@ export class HarnessHost {
     return news.length ? { ...r, data: { ...r.data, meanwhile: news } } : r
   }
   private toldAt = new Map<string, number>()
-  /** Sessions of Claude Code that came into the chat. The hooks also hear those that their owner opens in the same folder for something else. */
-  private joined = new Set<string>()
-  /** Claude Code calls this before every tool use. This is where permissions are enforced and not just requested. */
+  /** Claude Code calls this before every tool use. This is where permissions are enforced and not just requested. The hooks also hear the
+   *  sessions that the owner opens in the same folder for something else: until one uses a tool of Airflow, it is none of our business. */
   private async hook(h: LocalHarness, b: any, ctx: Ctx): Promise<unknown> {
-    const seat = `${h.id}|${b.session_id}`, ours = String(b.tool_name).startsWith('mcp__airflow__')
-    if (ours && b.hook_event_name === 'PreToolUse') this.joined.add(seat)
-    // Work that its owner does elsewhere is not shown, not interrupted and not counted. Its permissions still hold.
-    const inside = typeof b.session_id !== 'string' || this.joined.has(seat)
-    if (!inside && b.hook_event_name !== 'PreToolUse') return {}
-    if (inside && typeof b.transcript_path === 'string') void this.monitor.readTranscript(h.id, b.transcript_path).catch(() => {})
-    const current = !inside || this.monitor.session(h.id, b.session_id)
+    const ours = String(b.tool_name).startsWith('mcp__airflow__')
+    if (typeof b.session_id === 'string' && !h.sessions?.includes(b.session_id)) {
+      if (!ours || b.hook_event_name !== 'PreToolUse') return {}
+      h.sessions = [...(h.sessions ?? []), b.session_id].slice(-50); this.engine.vault.save()
+    }
+    if (typeof b.transcript_path === 'string') void this.monitor.readTranscript(h.id, b.transcript_path).catch(() => {})
+    const current = this.monitor.session(h.id, b.session_id)
     if (b.hook_event_name === 'TaskCreated' || b.hook_event_name === 'TaskCompleted') { if (current) this.card(h, String(b.task_id), b.task_subject, b.hook_event_name === 'TaskCreated' ? 'todo' : 'done'); return {} }
     if (b.hook_event_name === 'Stop') {
       if (!current) return {}
@@ -167,17 +166,17 @@ export class HarnessHost {
     if (b.hook_event_name !== 'PreToolUse' || ours) return {}
     const answer = (permissionDecision: 'allow' | 'deny', permissionDecisionReason: string): unknown => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } })
     if (!current) return answer('deny', 'Another session took your place in Airflow. Stop here.')
-    if (inside && this.monitor.halted(h.id)) return answer('deny', 'Your owner pressed Stop in Airflow. Drop this job, use no other tools, and call wait_for_messages.')
+    if (this.monitor.halted(h.id)) return answer('deny', 'Your owner pressed Stop in Airflow. Drop this job, use no other tools, and call wait_for_messages.')
     const tool = String(b.tool_name), input = (b.tool_input ?? {}) as Record<string, unknown>
     // Its own to-do list is the board.
-    if (tool === 'TaskUpdate') { if (inside && input.status === 'in_progress') this.card(h, String(input.taskId), undefined, 'doing'); return {} }
+    if (tool === 'TaskUpdate') { if (input.status === 'in_progress') this.card(h, String(input.taskId), undefined, 'doing'); return {} }
     if (tool.startsWith('Task') && tool !== 'Task') return {}
-    if (tool === 'TodoWrite') { if (inside) for (const t of (Array.isArray(input.todos) ? input.todos : []) as Record<string, unknown>[]) this.card(h, String(t.content), t.content, ({ in_progress: 'doing', completed: 'done' } as const)[String(t.status)] ?? 'todo'); return {} }
+    if (tool === 'TodoWrite') { for (const t of (Array.isArray(input.todos) ? input.todos : []) as Record<string, unknown>[]) this.card(h, String(t.content), t.content, ({ in_progress: 'doing', completed: 'done' } as const)[String(t.status)] ?? 'todo'); return {} }
     const { needs, label, ask: question, detail, kind } = classify(tool, input)
-    if (inside) this.monitor.step(h.id, { kind, label: label.slice(0, 200) }, kind === 'edit' || kind === 'create' ? detail : undefined)
+    this.monitor.step(h.id, { kind, label: label.slice(0, 200) }, kind === 'edit' || kind === 'create' ? detail : undefined)
     if (!needs.length) {
       // Claude Code shows this next to the result of the tool.
-      const news = inside ? this.news(h) : []
+      const news = this.news(h)
       return news.length ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `${news.join('\n').slice(0, 2000)}\nThis is news, not a new request: finish what you are doing first.` } } : {}
     }
 

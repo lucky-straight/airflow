@@ -55,7 +55,7 @@ The owner can turn on **Always on** in the window of the agent. If it is closed 
 
 ## Claude Code hooks
 
-`/hook` receives the `PreToolUse`, `Stop`, `TaskCreated` and `TaskCompleted` events of Claude Code. It allows a tool call, refuses it, or asks in the chat and waits for the answer. The steps of a job appear under its answer, and the task list of Claude Code becomes cards on the board. This starts when the session calls its first Airflow tool. For a session that never does, Airflow only applies the permissions: it shows no steps, adds no cards and sends no news.
+`/hook` receives the `PreToolUse`, `Stop`, `TaskCreated` and `TaskCompleted` events of Claude Code. It allows a tool call, refuses it, or asks in the chat and waits for the answer. The steps of a job appear under its answer, and the task list of Claude Code becomes cards on the board. This starts when the session calls its first Airflow tool. A session that never does is private: Airflow does not show it, interrupt it or limit it. One that came in keeps its limits until it ends, also if the app restarts.
 
 When an agent keeps no task list, the app adds a card for a request that turns into real work: at least three steps, some steps and more than half a minute, or two minutes when the harness does not report steps. A quick answer leaves no card, and deleting the request also removes its card. `/statusline` reads the plan limits. The app writes both snippets for you when you connect it.
 

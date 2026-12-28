@@ -50,7 +50,7 @@ function Basics({ s, value: c, onChange }: FormProps): ReactNode {
       {c.instruct !== 'owner' && <p className="alert">{t('Heads up: it runs on your computer. Anyone who can boss it around can use your files and accounts, within the limits below.')}</p>}
       <h3>{t('How much freedom does it get?')}</h3>
       <div className="vibes" role="radiogroup" aria-label={t('How much freedom does it get?')}>{VIBES.map(([k, title, text, icon, policy]) => <button type="button" key={k} role="radio" aria-checked={CAPABILITIES.every((x) => c.policy[x] === policy[x])} onClick={() => onChange({ ...c, policy })}>{icon}<b>{t(title)}</b><small>{t(text)}</small></button>)}</div>
-      <p className="muted">{enforces(c.kind) ? t('Claude Code checks with Airflow before every move, so these limits actually hold.') : t('{name} gets told about these limits, but Airflow can\'t physically stop it. Keep its own permission prompts on.', { name: kindLabel(c.kind) === 'Harness' ? c.name : kindLabel(c.kind) })}{Object.values(s.settings.harness.policy).some((v) => v !== 'allow') && t(' The stricter rule between yours and the Space\'s wins.')}</p>
+      <p className="muted">{enforces(c.kind) ? t('Once it is in the chat, Claude Code checks with Airflow before every move, so these limits actually hold.') : t('{name} gets told about these limits, but Airflow can\'t physically stop it. Keep its own permission prompts on.', { name: kindLabel(c.kind) === 'Harness' ? c.name : kindLabel(c.kind) })}{Object.values(s.settings.harness.policy).some((v) => v !== 'allow') && t(' The stricter rule between yours and the Space\'s wins.')}</p>
     </>
   )
 }

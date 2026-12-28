@@ -14,8 +14,11 @@ export const secret = (path: string): boolean => path.split(/[\\/]/).some((p) =>
 const first = (s: unknown, n = 160): string => String(s ?? '').split('\n')[0].slice(0, n)
 const tail = (p: unknown): string => String(p ?? '').split(/[\\/]/).slice(-2).join('/')
 
+/** Another Claude Code started from here has a session of its own, which nobody checks. So it needs everything it could do. */
+const ANOTHER = /(^|[|;&(`\n]|\$\()\s*((\w+=\S*|env|exec|nohup|time|sudo|npx|bunx)\s+)*(\S*\/)?(claude|@anthropic-ai\/claude-code)(?=\s|$)(?!\s+(-v|--version|-h|--help|mcp|config|doctor|update|plugin)\b)/
 export function classifyCommand(command: string): Capability[] {
-  return [...COMMANDS.filter(([, re]) => re.test(command)).map(([k]) => k), 'shell']
+  const all = ANOTHER.test(command)
+  return [...COMMANDS.filter(([k, re]) => re.test(command) || (all && (k === 'destructive' || k === 'deploy' || k === 'push'))).map(([k]) => k), 'shell']
 }
 export function classify(tool: string, input: Record<string, unknown>): { needs: Capability[]; label: string; ask: string; detail: string; kind: Step['kind'] } {
   const r = describeCall(tool, input)

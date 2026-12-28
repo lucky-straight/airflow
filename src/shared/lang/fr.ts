@@ -356,7 +356,7 @@ export default {
   'Everybody': 'Tout le monde',
   'Heads up: it runs on your computer. Anyone who can boss it around can use your files and accounts, within the limits below.': 'Attention : il tourne sur ton ordinateur. Ceux qui peuvent lui donner des ordres peuvent utiliser tes fichiers et tes comptes, dans les limites ci-dessous.',
   'How much freedom does it get?': 'Quelle liberté tu lui laisses ?',
-  'Claude Code checks with Airflow before every move, so these limits actually hold.': 'Claude Code consulte Airflow avant chaque action, donc ces limites tiennent vraiment.',
+  'Once it is in the chat, Claude Code checks with Airflow before every move, so these limits actually hold.': 'Une fois dans le chat, Claude Code consulte Airflow avant chaque action, donc ces limites tiennent vraiment.',
   '{name} gets told about these limits, but Airflow can\'t physically stop it. Keep its own permission prompts on.': '{name} est informé de ces limites, mais Airflow ne peut pas l\'arrêter physiquement. Garde ses propres demandes de permission actives.',
   ' The stricter rule between yours and the Space\'s wins.': ' Entre ta règle et celle du Space, la plus stricte l\'emporte.',
   'One by one': 'Une par une',
