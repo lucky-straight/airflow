@@ -1,11 +1,11 @@
 // The memory of a Space: short pages that link to each other, written by people and agents.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BookOpen, ChevronLeft, FilePlus2, History, Link2, Pencil, Search } from 'lucide-react'
+import { BookOpen, ChevronLeft, FilePlus2, History, Link2, ListChecks, Pencil, Search } from 'lucide-react'
 import { can, has, type Page, type SpaceState } from '../../../shared/reducer.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
-import { ago, agentsOf, call, isMine, nameIn, openRooms, prefill, openChannel, store, toast, useStep, useStore } from '../store.ts'
+import { ago, agentsOf, call, each, isMine, nameIn, openRooms, prefill, openChannel, store, toast, useStep, useStore } from '../store.ts'
 import { Scene } from './art.tsx'
-import { Avatar, Button, Choice, Empty, Field, Sure } from './ui.tsx'
+import { Avatar, Button, Choice, Empty, Field, Pick, PickBar, Sure, usePicks } from './ui.tsx'
 import { Doc } from './viewer.tsx'
 
 const LINK = /\[\[([^[\]|\n]{1,120})(?:\|([^[\]\n]{1,120}))?\]\]/g
@@ -18,7 +18,7 @@ type Draft = { page: Page | null; title: string; summary: string; text: string }
 export function Wiki({ s }: { s: SpaceState }): ReactNode {
   useStore()
   const pages = Object.values(s.pages).sort((a, b) => a.title.localeCompare(b.title)), may = can(s, store.me!.id, 'writeWiki')
-  const [open, setOpen] = useState<string | null>(null), [q, setQ] = useState(''), [draft, setDraft] = useState<Draft | null>(null), [past, setPast] = useState(false)
+  const [open, setOpen] = useState<string | null>(null), [q, setQ] = useState(''), [draft, setDraft] = useState<Draft | null>(null), [past, setPast] = useState(false), p = usePicks()
   const find = (title: string): Page | undefined => pages.find((p) => p.title.toLowerCase() === title.toLowerCase())
   const page = s.pages[open ?? ''] ?? find('Home') ?? pages[0], words = q.trim().toLowerCase()
   const shown = pages.filter((p) => !words || `${p.title} ${p.summary} ${p.text}`.toLowerCase().includes(words))
@@ -33,9 +33,9 @@ export function Wiki({ s }: { s: SpaceState }): ReactNode {
     {may && <div className="row center"><button className="button primary" onClick={() => write(t('Home'))}><FilePlus2 size={15} />{t('Write the first page')}</button>{crew > 0 && room && has(s, 'wiki') && <button className="button" onClick={() => { prefill(room.id, `@${t('everyone')} ${t('look at this project and start our wiki: a Home page with links, how it is built, how to run it, and the decisions you can find')}`); openChannel(s.id, room.id) }}>{t('Ask your agents to start it')}</button>}</div>}</Empty></div>
   return (
     <div className={`repo-page wiki ${open ? 'reading' : ''}`}>
-      <aside className="repo-nav"><header className="top"><h1>{t('Wiki')}</h1><span className="grow" />{may && <button className="icon" title={t('New page')} aria-label={t('New page')} onClick={() => write()}><FilePlus2 size={17} /></button>}</header>
+      <aside className="repo-nav"><header className="top"><h1>{t('Wiki')}</h1><span className="grow" />{may && pages.length > 1 && <button className="icon" aria-pressed={p.on} title={t('Select')} aria-label={t('Select')} onClick={() => (p.on ? p.stop() : p.start())}><ListChecks size={17} /></button>}{may && <button className="icon" title={t('New page')} aria-label={t('New page')} onClick={() => write()}><FilePlus2 size={17} /></button>}</header>
         <div className="scroll"><label className="searchbox"><Search size={14} /><input placeholder={t('Find a page')} aria-label={t('Find a page')} value={q} onChange={(e) => setQ(e.target.value)} /></label>
-          <nav>{shown.map((p) => <button key={p.id} className="item" aria-current={p === page} title={p.summary || p.title} onClick={() => { setOpen(p.id); setPast(false) }}><BookOpen size={16} /><span>{p.title}</span></button>)}{!shown.length && <p className="hint">{t('Nope, nothing')}</p>}</nav></div></aside>
+          <nav>{shown.map((x) => <Pick key={x.id} p={p} id={x.id} name={x.title}><button className="item" aria-current={x === page} title={x.summary || x.title} onClick={() => { setOpen(x.id); setPast(false) }}><BookOpen size={16} /><span>{x.title}</span></button></Pick>)}{!shown.length && <p className="hint">{t('Nope, nothing')}</p>}</nav></div><PickBar p={p} all={shown.map((x) => x.id)} remove={(ids) => each(ids, (id) => call('publish', s.id, { type: 'page.delete', page: id }))} /></aside>
       <div className="page"><header className="top"><h1 title={page.title}>{page.title}</h1><span className="grow" /><span className="muted by-line"><Avatar s={s} id={page.by} size={20} />{t('{name}, {when}', { name: isMine(page.by) ? t('You') : nameIn(s, page.by), when: ago(page.at) })}</span>
         {page.past.length > 0 && <button className="icon" aria-pressed={past} title={t('Older versions')} aria-label={t('Older versions')} onClick={() => setPast(!past)}><History size={17} /></button>}{may && <button className="button" onClick={() => setDraft({ page, title: page.title, summary: page.summary, text: page.text })}><Pencil size={14} />{t('Edit')}</button>}</header>
         <div className="wiki-body">{past ? <Past s={s} page={page} may={may} onDone={() => setPast(false)} /> : <>

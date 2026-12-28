@@ -17,10 +17,12 @@ import { GitHub, GITHUB_CLIENT_ID } from './github.ts'
 import { HarnessHost } from './harness-host.ts'
 import { Monitor } from './monitor.ts'
 import { Vault } from './vault.ts'
-import { connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, which, type Machine } from './connect.ts'
+import { copyChat, connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, which, type Machine } from './connect.ts'
 import { desk, project } from './desks.ts'
 import { ask, extraEnv, put, slug, TAKES, tidyUrl } from './endpoints.ts'
 import { addMemory, dropMemory, memories, readMemory, writeMemory } from './memory.ts'
+import { dropHelper } from './secrets.ts'
+import { lives, past, RESUMES, SESSION_ID } from './sessions.ts'
 import { Terminals } from './terminal.ts'
 import { isLocal } from '../shared/commands.ts'
 import { fromFolder, fromGitHub, offers, search } from './skills.ts'
@@ -58,9 +60,10 @@ function me(): Me | null {
   const d = engine.data
   return {
     id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, port: d.port, hostError,
-    harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo, alwaysOn, timers }) => ({ alwaysOn: !!alwaysOn, timers: (timers ?? []).map(({ space: _, channel: __, ...x }) => x), id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
+    harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo, alwaysOn, timers, session, brief }) => ({ session: session?.title ?? null, briefed: !!brief, alwaysOn: !!alwaysOn, timers: (timers ?? []).map(({ space: _, channel: __, ...x }) => x), id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
     language: d.language ?? 'system', languages: app.getPreferredSystemLanguages(), giphy: !!d.giphyKey,
     endpoints: (d.endpoints ?? []).map(({ key, ...x }) => ({ ...x, locked: !!key })),
+    secrets: (d.secrets ?? []).map(({ value: _, ...x }) => ({ ...x, usedAt: x.usedAt ?? null })),
     github: !!d.githubToken, githubApp: !!GITHUB_CLIENT_ID, read: Object.fromEntries(Object.entries(d.spaces).map(([k, v]) => [k, v.read])), version: app.getVersion(), platform: process.platform,
     cloud: d.cloud !== false, order: d.order ?? [], account: d.account ?? { name: null, github: null }, remote: d.remote !== false
   }
@@ -73,7 +76,7 @@ const dump = (id: string): SpaceDump => { const s = engine!.space(id); return { 
 const speak = (): void => setLanguage(engine?.data.language ?? 'system', app.getPreferredSystemLanguages())
 async function openDoor(): Promise<void> {
   host?.close()
-  host = new HarnessHost(engine!, monitor, github, app.getPath('userData'), (id) => { try { rouse(id) } catch { /* it cannot be opened from here, or its port is taken: its things wait for it */ } })
+  host = new HarnessHost(engine!, monitor, github, app.getPath('userData'), (id) => void rouse(id).catch(() => { /* it cannot be opened from here, or its port is taken: its things wait for it */ }))
   try { await host.listen(engine!.data.port); hostError = null } catch (e) { hostError = (e as Error).message; host = null }
 }
 async function startEngine(): Promise<void> {
@@ -137,10 +140,18 @@ async function wire(id: string): Promise<string[]> {
   h.auto = true; vault.save(); pushMe()
   return done
 }
-const waking = new Map<string, AbortController>()
+const waking = new Map<string, AbortController>(), copies = new Map<string, Promise<string>>()
 /** Opens an agent and tells the window how it goes. Returns true when its hello message has to be pasted by hand. */
-function rouse(id: string, again = false): boolean {
-  const h = E().harness(id), s = starter(machine(), h, extraEnv(h.kind, E().data.endpoints ?? []))
+async function rouse(id: string, again = false): Promise<boolean> {
+  const h = E().harness(id)
+  if (h.session && !lives(machine(), h.kind, h.session.id)) { h.session = undefined; vault.save(); pushMe() }
+  // Only now, because OpenCode reads the settings of a folder the first time it hears of it, and Airflow has to be in them.
+  if (h.kind === 'opencode' && h.session?.copy) {
+    const old = h.session, copy = copies.get(id) ?? copyChat(machine(), old.id, h.dir); copies.set(id, copy)
+    const now = await copy.finally(() => copies.delete(id))
+    if (h.session === old) { h.session = { id: now, title: old.title }; vault.save() }
+  }
+  const s = starter(machine(), h, extraEnv(h.kind, E().data.endpoints ?? []))
   if (!s || (again && s.pasted)) throw new Error(again ? 'close it and open it again yourself' : 'open it yourself and send it the hello message')
   if (hostError) throw new Error(hostError)
   if (s.pasted) clipboard.writeText(HELLO)
@@ -157,11 +168,12 @@ async function wipe(): Promise<void> {
   const e = E()
   for (const h of [...e.data.harnesses]) if (h.auto) await disconnect(machine(), h, e.data.harnesses).catch(() => {})
   terminals.stop(); host?.close(); monitor.stop(); e.stop()
-  await Promise.all([vault.dir, dirname(notesFile(app.getPath('userData'), 'x'))].map((d) => rm(d, { recursive: true, force: true })))
+  await Promise.all([vault.dir, join(app.getPath('userData'), 'secrets'), dirname(notesFile(app.getPath('userData'), 'x'))].map((d) => rm(d, { recursive: true, force: true })))
   send({ t: 'erased' })
   if (!process.env.AIRFLOW_HIDDEN) app.relaunch()
   setTimeout(() => app.exit(), 300)
 }
+const briefText = z.string().trim().max(20_000), startSchema = z.object({ brief: briefText.optional(), session: z.object({ id: z.string().regex(SESSION_ID), title: z.string().max(200) }).optional() })
 /** Everything the window can ask for. Nothing else crosses the bridge. */
 const api: Api = {
   ...common({ engine: () => E(), github: () => github, changed: () => pushMe(), wipe }),
@@ -184,11 +196,28 @@ const api: Api = {
   },
 
   pickFolder: async () => (await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })).filePaths[0] ?? null,
-  createHarness: (name, kind, dir: string | null, strict) => {
+  createHarness: (name, kind, dir: string | null, strict, start) => {
+    const from = startSchema.parse(start ?? {}), going = from.session && E().data.harnesses.find((x) => x.kind === kind && x.session?.id === from.session!.id)
+    if (going) throw new Error(t('{name} already goes on from that conversation', { name: going.name }))
     const folder = dir && existsSync(dir) ? dir : null, there = seated(machine(), text.parse(kind), folder, E().data.harnesses)
     if (there) throw new Error(folder ? t('{name} already works in that folder. Pick another one', { name: there.name }) : t('{name} already has that seat. Pick a project folder for this one', { name: there.name }))
-    return E().createHarness(text.parse(name), text.parse(kind), folder, strict === true).id
+    return E().createHarness(text.parse(name), text.parse(kind), folder, strict === true, { ...(from.brief ? { brief: from.brief } : {}), ...(from.session ? { session: { ...from.session, copy: true } } : {}) }).id
   },
+  // Conversations that took place on this computer, for an agent that should not start from zero.
+  past: (kind) => (RESUMES.has(text.parse(kind)) ? past(machine(), text.parse(kind)) : null),
+  brief: (id) => E().harness(text.parse(id)).brief ?? '',
+  setBrief: (id, value) => { E().harness(text.parse(id)).brief = briefText.parse(value) || undefined; vault.save(); pushMe() },
+  forgetSession: (id) => { E().harness(text.parse(id)).session = undefined; vault.save(); pushMe() },
+  saveSecret: (input) => {
+    const p = z.object({ id: text.nullable(), name: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/, 'use capital letters, numbers and _ in the name'), note: z.string().trim().max(200), value: z.string().min(1).max(20_000).refine((x) => !x.includes('\0')).nullable(), agents: z.array(text) }).parse(input)
+    const all = (E().data.secrets ??= []), old = all.find((x) => x.id === p.id), agents = p.agents.filter((x) => E().data.harnesses.some((h) => h.id === x))
+    if (/^(PATH|HOME|SHELL|IFS|ENV|BASH_ENV|LD_.*|DYLD_.*|NODE_OPTIONS)$/.test(p.name)) throw new Error('the system already uses that name. Pick another one')
+    if (all.some((x) => x !== old && x.name === p.name)) throw new Error('there is already a secret with that name')
+    if (!old && !p.value) throw new Error('write its value')
+    if (old) Object.assign(old, { name: p.name, note: p.note, agents, value: p.value ?? old.value }); else all.push({ id: newKey().slice(0, 12), name: p.name, note: p.note, value: p.value!, agents })
+    vault.save(); pushMe()
+  },
+  dropSecrets: (ids) => { const gone = z.array(text).parse(ids); E().data.secrets = (E().data.secrets ?? []).filter((x) => !gone.includes(x.id)); vault.save(); pushMe() },
   // A team on one repository: what is in it, and a copy of it for each agent.
   project: (dir) => project(machine(), text.parse(dir)),
   desk: (root, name, kind) => desk(machine(), text.parse(root), z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}-]{0,40}$/u).parse(name), text.parse(kind), E().data.harnesses),
@@ -232,7 +261,8 @@ const api: Api = {
   closeTerminal: (id) => { terminals.close(text.parse(id)) },
   openLocal: async (url) => { if (!isLocal(text.parse(url))) throw new Error('that page is not on this computer'); if (!process.env.AIRFLOW_HIDDEN) await shell.openExternal(url) },
   setModel: (id, model: string | null) => { E().harness(text.parse(id)).model = z.string().regex(MODEL_NAME, 'that does not look like the name of a model').nullable().parse(model); vault.save(); pushMe() },
-  reopen: (id) => { rouse(text.parse(id), true) },
+  // `fresh` leaves behind the conversation it was going on from.
+  reopen: async (id, fresh) => { const h = E().harness(text.parse(id)); if (fresh === true && h.session) { h.session = undefined; vault.save(); pushMe() } await rouse(h.id, true) },
   alwaysOn: (id, on) => { E().harness(text.parse(id)).alwaysOn = on === true || undefined; vault.save(); pushMe() },
   dropTimer: (id, timer) => dropTimer(E(), E().harness(text.parse(id)), text.parse(timer)),
   halt: (id) => { monitor.halt(E().harness(text.parse(id)).id) },
@@ -254,7 +284,7 @@ const api: Api = {
     // Its token stops working in any case, even when its settings file cannot be cleaned.
     const left = h.auto ? await disconnect(machine(), h, E().data.harnesses).then(() => null, (e: Error) => e.message) : null
     await E().deleteHarness(h.id)
-    waking.get(h.id)?.abort(); await rm(notesFile(app.getPath('userData'), h.id), { force: true })
+    waking.get(h.id)?.abort(); await rm(notesFile(app.getPath('userData'), h.id), { force: true }); dropHelper(app.getPath('userData'), h.id)
     if (left) throw new Error(t('unplugged, but its settings still mention Airflow: {files}', { files: left }))
   },
   guide: (id) => { const h = E().harness(text.parse(id)); return guide(h.kind, base(), h.token, !!h.strict) },

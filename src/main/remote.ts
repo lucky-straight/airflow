@@ -4,9 +4,9 @@ import type { Engine } from './engine.ts'
 import type { Computer, LocalHarnessInfo } from '../shared/ipc.ts'
 
 /** What another device of yours may ask of a computer. Nothing here opens a terminal, picks a folder or shows a key. */
-export const REACHABLE = new Set(['detect', 'models', 'setModel', 'startHarness', 'startLine', 'reopen', 'halt', 'strict', 'diff', 'peek', 'memories', 'readMemory', 'writeMemory', 'addMemory', 'dropMemory', 'attach', 'deleteHarness', 'repo', 'repoPage', 'myRepos', 'gifs', 'skillsIn', 'findSkills', 'addSkill'])
+export const REACHABLE = new Set(['detect', 'models', 'setModel', 'startHarness', 'startLine', 'reopen', 'halt', 'strict', 'diff', 'peek', 'memories', 'readMemory', 'writeMemory', 'addMemory', 'dropMemory', 'brief', 'setBrief', 'attach', 'deleteHarness', 'repo', 'repoPage', 'myRepos', 'gifs', 'skillsIn', 'findSkills', 'addSkill'])
 /** These begin with the id of an agent, so only the computer where it lives answers. */
-const OF_AGENT = new Set(['models', 'setModel', 'startHarness', 'startLine', 'reopen', 'halt', 'strict', 'diff', 'peek', 'memories', 'readMemory', 'writeMemory', 'addMemory', 'dropMemory', 'deleteHarness'])
+const OF_AGENT = new Set(['models', 'setModel', 'startHarness', 'startLine', 'reopen', 'halt', 'strict', 'diff', 'peek', 'memories', 'readMemory', 'writeMemory', 'addMemory', 'dropMemory', 'brief', 'setBrief', 'deleteHarness'])
 type Note = { is: 'ask'; n: string; name: string; args: unknown[] } | { is: 'answer'; n: string; ok?: unknown; error?: string }
 
 /** The computer's side. */

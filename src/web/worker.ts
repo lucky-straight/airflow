@@ -25,7 +25,7 @@ function me(): Me | null {
   const d = engine.data
   return {
     id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, port: d.port, hostError: null,
-    harnesses: [...computers.values()].flatMap((c) => c.harnesses.map((h) => ({ ...h, on: c.name }))), language: d.language ?? 'system', languages, giphy: !!d.giphyKey || computers.size > 0, gifsAway: !d.giphyKey && computers.size > 0, endpoints: [],
+    harnesses: [...computers.values()].flatMap((c) => c.harnesses.map((h) => ({ ...h, on: c.name }))), language: d.language ?? 'system', languages, giphy: !!d.giphyKey || computers.size > 0, gifsAway: !d.giphyKey && computers.size > 0, endpoints: [], secrets: [],
     github: !!d.githubToken, githubApp: false, read: Object.fromEntries(Object.entries(d.spaces).map(([k, v]) => [k, v.read])), version: __VERSION__, platform: 'web',
     cloud: true, order: d.order ?? [], account: d.account ?? { name: null, github: null }, remote: false
   }

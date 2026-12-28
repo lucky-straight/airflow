@@ -6,7 +6,7 @@ import { plural, t } from '../../../shared/i18n.ts'
 import { ago, bytes, call, show, useStep } from '../store.ts'
 import { Scene } from './art.tsx'
 import { Code as Coloured, Patch } from './code.tsx'
-import { Choice, Empty, Face, GitHubMark, Select } from './ui.tsx'
+import { Bones, Choice, Empty, Face, GitHubMark, Select } from './ui.tsx'
 import { Doc, sortOf } from './viewer.tsx'
 
 /** Name on the bar, and the permission that GitHub asks for when a token is made. */
@@ -31,7 +31,7 @@ function usePage<K extends keyof GhPages>(r: GhRepo, what: K, ask: GhAsk): { dat
   }, [key, r.fetchedAt])
   return { data: kept.get(key) as GhPages[K] | undefined, error }
 }
-const Wait = ({ error }: { error: string }): ReactNode => (error ? <Oops error={error} /> : <span className="loading center" />)
+const Wait = ({ error }: { error: string }): ReactNode => (error ? <Oops error={error} /> : <Bones n={9} />)
 /** What went wrong, in a card of a decent size. */
 export const Oops = ({ error, children }: { error: string; children?: ReactNode }): ReactNode => <div className="oops"><Scene name="oops" width={150} /><div><h3>{t('GitHub didn\'t play along')}</h3><p>{t(error)}</p>{children}</div></div>
 const when = (at: string): string => (at ? ago(Date.parse(at)) : '')

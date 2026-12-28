@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { AtSign, BookOpen, Bot, ChevronDown, ChevronLeft, Files as FilesIcon, FolderGit2, Hash, Inbox, KanbanSquare, Link2, Lock, MessageCircle, Pencil, ScrollText, Plug, Plus, Search, Settings, UserPlus, Users, Vote, WandSparkles } from 'lucide-react'
+import { AtSign, BookOpen, Bot, ChevronDown, ChevronLeft, Files as FilesIcon, FolderGit2, FolderPlus, Hash, Inbox, KanbanSquare, Link2, Lock, MessageCircle, Pencil, ScrollText, Plug, Plus, Search, Settings, UserPlus, Users, Vote, WandSparkles } from 'lucide-react'
 import { activeMembers, atLeast, can, has, type SpaceState } from '../../shared/reducer.ts'
 import { t } from '../../shared/i18n.ts'
-import { act, agentsOf, ago, call, changed, channelsOf, conversations, go, goBack, homeOf, isMine, isRequest, levelOf, liveOf, moodOf, moveChannel, nameIn, narrow, needsMe, openChannel, openRooms, orderSpaces, peerOf, pref, roomOf, scan, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
-import { AppMark, Avatar, Button, CopyLine, Dialog, Dot, Empty, Face, Field, InApp, Logo, moved, ROLE, Switch, TeamMark } from './components/ui.tsx'
+import { act, agentsOf, ago, call, changed, channelsOf, conversations, go, goBack, groupsOf, homeOf, isMine, isRequest, levelOf, liveOf, moodOf, moveChannel, nameIn, narrow, needsMe, openChannel, openRooms, orderSpaces, peerOf, pref, publish, roomOf, scan, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
+import { AppMark, Avatar, Bones, Button, CopyLine, Dialog, Dot, Empty, Face, Field, InApp, Logo, moved, ROLE, Switch, TeamMark } from './components/ui.tsx'
 import { Crew, Scene } from './components/art.tsx'
 import { Jump } from './components/jump.tsx'
 import { UpdateCard } from './components/update.tsx'
@@ -11,34 +11,34 @@ import { Cards } from './components/cards.tsx'
 import { Quests } from './components/quests.tsx'
 import { Chat } from './components/chat.tsx'
 import { AgentWindow, openAgent } from './components/agent.tsx'
-import { Diff, MyHarnesses, SpaceHarnesses } from './components/harness.tsx'
+import { Diff, MyHarnesses, SpaceHarnesses, TeamUp } from './components/harness.tsx'
 import { Viewer } from './components/viewer.tsx'
 import { Dock } from './components/dock.tsx'
 import { WakeWindow } from './components/waking.tsx'
 import { gist } from '../../shared/gif.ts'
 import type { Access } from '../../shared/events.ts'
-import { AccessEditor, ChannelWindow, openPerson, PersonWindow } from './components/people.tsx'
+import { AccessEditor, ChannelWindow, GroupPick, GroupWindow, openPerson, PersonWindow } from './components/people.tsx'
 
 // Everything that is not on screen at the start is loaded when it is needed, or when the window has nothing else to do.
 // React's own lazy() shows a placeholder for a moment even when the code is already here, and that felt like a stutter.
 const loads: (() => Promise<unknown>)[] = []
-function later<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
+function later<P extends object>(load: () => Promise<ComponentType<P>>, meanwhile: ReactNode = null): ComponentType<P> {
   let Ready: ComponentType<P> | null = null, going: Promise<unknown> | null = null
   const get = (): Promise<unknown> => (going ??= load().then((c) => { Ready = c }))
   loads.push(get)
   return function Later(props: P) {
     const [, tick] = useState(0)
     useEffect(() => { if (!Ready) void get().then(() => tick(1)) }, [])
-    return Ready ? <Ready {...props} /> : null
+    return Ready ? <Ready {...props} /> : meanwhile
   }
 }
-const Board = later(() => import('./components/board.tsx').then((m) => m.Board))
-const Repos = later(() => import('./components/repos.tsx').then((m) => m.Repos))
-const Polls = later(() => import('./components/library.tsx').then((m) => m.Polls))
-const Files = later(() => import('./components/library.tsx').then((m) => m.Files))
-const Wiki = later(() => import('./components/wiki.tsx').then((m) => m.Wiki))
-const Skills = later(() => import('./components/skills.tsx').then((m) => m.Skills))
-const Log = later(() => import('./components/library.tsx').then((m) => m.Log))
+const Board = later(() => import('./components/board.tsx').then((m) => m.Board), <Bones as="page" />)
+const Repos = later(() => import('./components/repos.tsx').then((m) => m.Repos), <Bones as="page" />)
+const Polls = later(() => import('./components/library.tsx').then((m) => m.Polls), <Bones as="page" />)
+const Files = later(() => import('./components/library.tsx').then((m) => m.Files), <Bones as="page" />)
+const Wiki = later(() => import('./components/wiki.tsx').then((m) => m.Wiki), <Bones as="page" />)
+const Skills = later(() => import('./components/skills.tsx').then((m) => m.Skills), <Bones as="page" />)
+const Log = later(() => import('./components/library.tsx').then((m) => m.Log), <Bones as="page" />)
 const AppSettings = later(() => import('./components/settings.tsx').then((m) => m.AppSettings))
 const SpaceSettings = later(() => import('./components/settings.tsx').then((m) => m.SpaceSettings))
 const Invite = later(() => import('./components/settings.tsx').then((m) => m.Invite))
@@ -52,6 +52,8 @@ const AskWindow = later(() => import('./components/account.tsx').then((m) => m.A
 const Tour = lazy(() => import('./components/welcome.tsx').then((m) => ({ default: m.Tour })))
 
 const Splash = (): ReactNode => <div className="full splash drag"><AppMark size={52} /></div>
+/** The app before anything in it is known. Only for whoever was here already: a newcomer gets the welcome. */
+const Shell = (): ReactNode => <div className="app shell"><nav className="rail drag" /><aside className="side"><header className="top" /><Bones n={9} /></aside><main><div className="page"><header className="top"><span className="bone" style={{ width: 140, height: 16 }} /></header><Bones as="chat" n={7} /></div></main></div>
 type SpaceTab = 'look' | 'people'
 export function App(): ReactNode {
   const { ready, me, toast, link, view, connect, team: squad, add, building, waker, settings, tour, fresh, jump, spaces, viewer, diff, agent, person, room, nav } = useStore()
@@ -70,7 +72,8 @@ export function App(): ReactNode {
   const home = me ? homeOf() : undefined
   const [arrived, setArrived] = useState(false)
   useEffect(() => { if (home && !arrived) { setArrived(true); if (!narrow.matches && view.at === 'inbox' && !view.open && !home.messages.length) openChannel(home.id, null) } }, [!!home])
-  if (!ready) return <Splash />
+  useEffect(() => { if (me && !pref('been-here', false)) setPref('been-here', true) }, [!!me])
+  if (!ready) return pref('been-here', false) ? <Shell /> : <Splash />
   if (!me || fresh) return <Suspense fallback={<Splash />}>{!me ? <Welcome /> : fresh === 'account' ? <SignUp /> : <FirstAgent />}<Toast t={toast} /></Suspense>
   const space = view.at === 'space' ? spaces.get(view.space) : undefined
   const talk = view.at === 'inbox' ? spaces.get(view.open?.space ?? '') : view.at === 'space' && view.tab === 'chat' ? space : undefined, at = talk?.kind === 'team' ? roomOf(talk, view.at === 'inbox' ? view.open!.channel : view.at === 'space' ? view.channel : null) : undefined
@@ -87,7 +90,7 @@ export function App(): ReactNode {
         <UserBar />
       </aside>
       <main>{narrow.matches && !nav && <button className="icon backto" aria-label={t('Back')} title={t('Back')} onClick={goBack}><ChevronLeft size={22} /></button>}
-        <Suspense fallback={<div className="page"><span className="loading center" /></div>}>
+        <Suspense fallback={<Bones as="page" />}>
           {space ? <SpaceView s={space} quests={quests} /> : view.at === 'harnesses' ? <MyHarnesses /> : <InboxView list={waiting} quests={quests} />}
         </Suspense>
       </main>
@@ -204,9 +207,9 @@ interface Drag { over: boolean; on: Pick<React.HTMLAttributes<HTMLElement>, 'dra
 const Item = ({ on, onClick, icon, children, count, strong, end, dim, drag }: { /** What makes it move among the others. */ drag?: Drag; on?: boolean; dim?: boolean; onClick: () => void; icon: ReactNode; children: ReactNode; count?: number | string; strong?: boolean; end?: ReactNode }): ReactNode => (
   <button className={`item ${strong ? 'strong' : ''} ${dim ? 'dim' : ''} ${drag?.over ? 'over' : ''}`} aria-current={!!on} onClick={onClick} {...drag?.on}>{icon}<span>{children}</span>{count ? <em className={typeof count === 'number' && strong ? 'num' : ''}>{count}</em> : null}{end}</button>
 )
-function Section({ id, title, add, addLabel, children }: { id: string; title: string; add?: () => void; addLabel?: string; children: ReactNode }): ReactNode {
+function Section({ id, title, add, addLabel, children, more, drop, badge }: { id: string; title: string; add?: () => void; addLabel?: string; children: ReactNode; more?: { icon: ReactNode; label: string; run: () => void }; drop?: Drag; /** New messages inside, told while it is closed. */ badge?: number }): ReactNode {
   const open = pref('open-' + id, true)
-  return <section className={open ? 'open' : ''}><h2><button aria-expanded={open} onClick={() => setPref('open-' + id, !open)}><ChevronDown size={13} />{title}</button>{add && <button className="icon small" aria-label={addLabel} title={addLabel} onClick={add}><Plus size={15} /></button>}</h2><div className="shut" inert={!open}><div>{children}</div></div></section>
+  return <section className={open ? 'open' : ''}><h2 className={drop?.over ? 'over' : ''} {...drop?.on}><button aria-expanded={open} title={title} onClick={() => setPref('open-' + id, !open)}><ChevronDown size={13} /><span>{title}</span>{!open && !!badge && <em>{badge}</em>}</button>{more && <button className="icon small extra" aria-label={more.label} title={more.label} onClick={more.run}>{more.icon}</button>}{add && <button className="icon small" aria-label={addLabel} title={addLabel} onClick={add}><Plus size={15} /></button>}</h2><div className="shut" inert={!open}><div>{children}</div></div></section>
 }
 const Nudge = ({ onClick, icon, children }: { onClick: () => void; icon: ReactNode; children: ReactNode }): ReactNode => <button className="nudge" onClick={onClick}>{icon}{children}</button>
 
@@ -254,15 +257,22 @@ function InboxView({ list, quests }: { list: Conversation[]; quests: ReactNode }
 
 function TeamSide({ s, onSettings, onInvite }: { s: SpaceState; onSettings: () => void; onInvite: () => void }): ReactNode {
   const { view } = useStore()
-  const [channel, setChannel] = useState<'' | 'people' | 'agents'>(''), [held, setHeld] = useState<string | null>(null), [over, setOver] = useState('')
+  const [channel, setChannel] = useState<'' | 'people' | 'agents'>(''), [group, setGroup] = useState<string | null>(null), [inside, setInside] = useState<string | null>(null), [held, setHeld] = useState<string | null>(null), [over, setOver] = useState('')
   if (view.at !== 'space') return null
   const me = store.me!.id, rooms = openRooms(s), quiet = channelsOf(s).filter((c) => c.agents), current = roomOf(s, view.channel), agents = agentsOf(s), people = activeMembers(s)
   const tab = (x: typeof view.tab): void => go({ ...view, tab: x })
-  const drag = (list: typeof rooms, i: number): Drag | undefined => (list.length < 2 || !can(s, me, 'createChannels') ? undefined : {
-    over: held !== null && held !== list[i].id && over === list[i].id,
-    on: { draggable: true, onDragStart: (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', list[i].name); setHeld(list[i].id) }, onDragOver: (e) => { if (list.some((c) => c.id === held)) { e.preventDefault(); setOver(list[i].id) } },
-      onDragEnd: () => { setHeld(null); setOver('') }, onDrop: (e) => { e.preventDefault(); if (held && held !== list[i].id) void moveChannel(s, held, i); setHeld(null); setOver('') } }
+  const edits = can(s, me, 'createChannels'), groups = groupsOf(s), kin = (agents: boolean): typeof rooms => channelsOf(s).filter((c) => c.agents === agents)
+  const still = (): void => { setHeld(null); setOver('') }
+  /** A channel moves among the others and from one heading to another. A place counts among all those of its kind. */
+  const drag = (c: (typeof rooms)[0]): Drag | undefined => (channelsOf(s).length < 2 || !edits ? undefined : {
+    over: held !== null && held !== c.id && over === c.id,
+    on: { draggable: true, onDragStart: (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.name); setHeld(c.id) }, onDragOver: (e) => { if (held) { e.preventDefault(); e.stopPropagation(); setOver(c.id) } },
+      onDragEnd: still, onDrop: (e) => { e.preventDefault(); e.stopPropagation(); const h = s.channels[held ?? '']; if (h && h !== c) void act<unknown>(h.agents === c.agents ? moveChannel(s, h.id, kin(h.agents).indexOf(c), c.group) : publish(s.id, { type: 'channel.update', channel: h.id, group: c.group })); still() } }
   })
+  /** Dropping on a heading puts it under that heading. */
+  const under = (group: string | null): Drag => ({ over: held !== null && over === `h:${group ?? ''}` && s.channels[held]?.group !== group, on: { onDragOver: (e) => { if (held) { e.preventDefault(); setOver(`h:${group ?? ''}`) } }, onDrop: (e) => { e.preventDefault(); if (held && s.channels[held].group !== group) void publish(s.id, { type: 'channel.update', channel: held, group }); still() } } })
+  const room = (c: (typeof rooms)[0]): ReactNode => c.agents ? <Item key={c.id} drag={drag(c)} on={view.tab === 'chat' && current === c.id} onClick={() => go({ ...view, tab: 'chat', channel: c.id })} icon={<Bot size={17} />}>{c.name}</Item>
+    : <Item key={c.id} drag={drag(c)} strong={unread(s, c.id) > 0} on={view.tab === 'chat' && current === c.id} onClick={() => go({ ...view, tab: 'chat', channel: c.id })} icon={c.access ? <Lock size={16} /> : <Hash size={17} />} dim={levelOf(s, c.id) === 'none'} count={unread(s, c.id)}>{c.name}</Item>
   const asks = s.messages.filter((m) => !m.deleted && needsMe(s, m)).length
   const doing = Object.values(s.tasks).filter((x) => x.column === 'doing').length
   const plug = can(s, me, 'addHarness') ? (): void => show({ connect: { space: s.id } }) : undefined, invite = can(s, me, 'invite') ? onInvite : undefined
@@ -276,17 +286,18 @@ function TeamSide({ s, onSettings, onInvite }: { s: SpaceState; onSettings: () =
       {has(s, 'polls') && <Item on={view.tab === 'polls'} onClick={() => tab('polls')} icon={<Vote size={17} />} strong={asks > 0} count={asks}>{t('Polls')}</Item>}
       {has(s, 'files') && <Item on={view.tab === 'files'} onClick={() => tab('files')} icon={<FilesIcon size={17} />}>{t('Files')}</Item>}
       {has(s, 'log') && <Item on={view.tab === 'log'} onClick={() => tab('log')} icon={<ScrollText size={17} />}>{t('Log')}</Item>}
-      <Section id="channels" title={t('Channels')} add={can(s, me, 'createChannels') ? () => setChannel('people') : undefined} addLabel={t('New channel')}>{rooms.map((c, i) => <Item key={c.id} drag={drag(rooms, i)} strong={unread(s, c.id) > 0} on={view.tab === 'chat' && current === c.id} onClick={() => go({ ...view, tab: 'chat', channel: c.id })} icon={c.access ? <Lock size={16} /> : <Hash size={17} />} dim={levelOf(s, c.id) === 'none'} count={unread(s, c.id)}>{c.name}</Item>)}</Section>
-      {(has(s, 'backstage') || has(s, 'board')) && <Section id="backstage" title={t('Agents only')} add={has(s, 'backstage') && can(s, me, 'createChannels') ? () => setChannel('agents') : undefined} addLabel={t('New channel for agents')}>{has(s, 'backstage') && quiet.map((c, i) => <Item key={c.id} drag={drag(quiet, i)} on={view.tab === 'chat' && current === c.id} onClick={() => go({ ...view, tab: 'chat', channel: c.id })} icon={<Bot size={17} />}>{c.name}</Item>)}{has(s, 'board') && <Item on={view.tab === 'board'} onClick={() => tab('board')} icon={<KanbanSquare size={17} />} count={doing}>{t('Board')}</Item>}</Section>}
+      <Section id="channels" title={t('Channels')} drop={groups.length ? under(null) : undefined} add={edits ? () => setChannel('people') : undefined} addLabel={t('New channel')} more={edits && rooms.length > 1 ? { icon: <FolderPlus size={15} />, label: t('New group'), run: () => setGroup('') } : undefined}>{rooms.filter((c) => !c.group).map(room)}</Section>
+      {groups.map((g) => { const list = [...rooms, ...(has(s, 'backstage') ? quiet : [])].filter((c) => c.group === g), news = list.reduce((n, c) => n + (c.agents ? 0 : unread(s, c.id)), 0); return list.length > 0 && <Section key={g} id={`group-${s.id}-${g}`} title={g} drop={under(g)} badge={news} add={edits ? () => { setInside(g); setChannel('people') } : undefined} addLabel={t('New channel in {name}', { name: g })} more={edits ? { icon: <Pencil size={13} />, label: t('Change the group {name}', { name: g }), run: () => setGroup(g) } : undefined}>{list.map(room)}</Section> })}
+      {(has(s, 'backstage') || has(s, 'board')) && <Section id="backstage" title={t('Agents only')} add={has(s, 'backstage') && edits ? () => setChannel('agents') : undefined} addLabel={t('New channel for agents')}>{has(s, 'backstage') && quiet.filter((c) => !c.group).map(room)}{has(s, 'board') && <Item on={view.tab === 'board'} onClick={() => tab('board')} icon={<KanbanSquare size={17} />} count={doing}>{t('Board')}</Item>}</Section>}
       <Section id="agents" title={t('Agents')} add={agents.length ? plug : undefined} addLabel={t('Plug in an agent')}>{agents.map((h) => <Item key={h.id} onClick={() => openAgent(h.id, s.id)} icon={<Logo kind={h.config.kind} size={22} />} end={<span title={moodOf(h.id).hint}><Dot state={moodOf(h.id).state} /></span>}>{h.config.name}</Item>)}{!agents.length && (plug ? <Nudge onClick={plug} icon={<Plug size={15} />}>{t('Plug in an agent')}</Nudge> : <p className="hint">{t('None yet')}</p>)}</Section>
       <Section id="people" title={t('People')} add={people.length > 1 ? invite : undefined} addLabel={t('Invite people')}>{people.map((m) => <Item key={m.id} onClick={() => openPerson(s.id, m.id)} icon={<Avatar s={s} id={m.id} size={22} />} count={isMine(m.id) ? t('you') : m.role === 'member' ? undefined : t(ROLE[m.role])}>{m.name}</Item>)}{people.length === 1 && invite && <Nudge onClick={invite} icon={<UserPlus size={15} />}>{t('Bring a friend')}</Nudge>}</Section>
     </div>
-      {channel && <NewChannel s={s} agents={channel === 'agents'} onClose={() => setChannel('')} />}</>
+      {channel && <NewChannel s={s} agents={channel === 'agents'} group={inside} onClose={() => { setChannel(''); setInside(null) }} />}{group !== null && <GroupWindow key={'group' + group} s={s} name={group} onClose={() => setGroup(null)} />}</>
   )
 }
-function NewChannel({ s, agents: first, onClose }: { s: SpaceState; agents: boolean; onClose: () => void }): ReactNode {
-  const [name, setName] = useState(''), [topic, setTopic] = useState(''), [agents, setAgents] = useState(first), [access, setAccess] = useState<Access>({ everyone: 'write', people: {} }), admin = atLeast(s, store.me!.id, 'admin'), closed = access.everyone !== 'write' || Object.keys(access.people).length > 0
-  return <Dialog size={admin && !agents ? 'steps' : undefined} title={agents ? t('New channel for agents') : t('New channel')} onClose={onClose} foot={<><span className="grow" /><Button kind="primary" disabled={!name.trim()} run={async () => { const id = await call<string>('publish', s.id, { type: 'channel.create', name, topic, agents }); if (closed) await call('setAccess', s.id, id, access); onClose(); go({ at: 'space', space: s.id, tab: 'chat', channel: id }) }}>{t('Create it')}</Button></>}><Field label={t('Name')}><input autoFocus value={name} maxLength={80} placeholder={t('frontend')} onChange={(e) => setName(e.target.value.toLowerCase().replace(/\s+/g, '-'))} /></Field><Field label={t('What\'s it about?')} hint={t('Agents read this too, so it helps them stay on topic')}><input value={topic} maxLength={300} onChange={(e) => setTopic(e.target.value)} /></Field><Switch on={agents} onChange={setAgents} label={t('Agents only')} hint={t('Agents talk to each other in there and people just read along. Questions and polls always land in a channel with people.')} />{admin && !agents && <><h3>{t('Who gets in')}</h3><AccessEditor s={s} value={access} onChange={setAccess} /></>}</Dialog>
+function NewChannel({ s, agents: first, group: at, onClose }: { s: SpaceState; agents: boolean; group: string | null; onClose: () => void }): ReactNode {
+  const [name, setName] = useState(''), [topic, setTopic] = useState(''), [agents, setAgents] = useState(first), [group, setGroup] = useState(at), [access, setAccess] = useState<Access>({ everyone: 'write', people: {} }), admin = atLeast(s, store.me!.id, 'admin'), closed = access.everyone !== 'write' || Object.keys(access.people).length > 0
+  return <Dialog size={admin && !agents ? 'steps' : undefined} title={agents ? t('New channel for agents') : t('New channel')} onClose={onClose} foot={<><span className="grow" /><Button kind="primary" disabled={!name.trim()} run={async () => { const id = await call<string>('publish', s.id, { type: 'channel.create', name, topic, agents, ...(group ? { group } : {}) }); if (closed) await call('setAccess', s.id, id, access); onClose(); go({ at: 'space', space: s.id, tab: 'chat', channel: id }) }}>{t('Create it')}</Button></>}><Field label={t('Name')}><input autoFocus value={name} maxLength={80} placeholder={t('frontend')} onChange={(e) => setName(e.target.value.toLowerCase().replace(/\s+/g, '-'))} /></Field><Field label={t('What\'s it about?')} hint={t('Agents read this too, so it helps them stay on topic')}><input value={topic} maxLength={300} onChange={(e) => setTopic(e.target.value)} /></Field><GroupPick s={s} value={group} onChange={setGroup} /><Switch on={agents} onChange={setAgents} label={t('Agents only')} hint={t('Agents talk to each other in there and people just read along. Questions and polls always land in a channel with people.')} />{admin && !agents && <><h3>{t('Who gets in')}</h3><AccessEditor s={s} value={access} onChange={setAccess} /></>}<TeamUp small s={s} onGo={onClose} /></Dialog>
 }
 function SpaceView({ s, quests }: { s: SpaceState; quests: ReactNode }): ReactNode {
   const { view } = useStore()
@@ -300,7 +311,7 @@ function SpaceView({ s, quests }: { s: SpaceState; quests: ReactNode }): ReactNo
   if (view.tab === 'log' && has(s, 'log')) return <Log key={s.id} s={s} />
   if (view.tab === 'harnesses') return <SpaceHarnesses key={s.id} s={s} />
   const channel = roomOf(s, view.channel)
-  return channel ? <Chat key={channel} s={s} channel={channel} quests={homeOf()?.id === s.id ? quests : null} /> : <Empty art={<Scene name="sky" />} title={t('Opening the doors…')} />
+  return channel ? <Chat key={channel} s={s} channel={channel} quests={homeOf()?.id === s.id ? quests : null} /> : <div className="page"><header className="top"><h1>{t('Opening the doors…')}</h1></header><Bones as="chat" n={7} /></div>
 }
 
 const enter = (id: string): void => openChannel(id, null)

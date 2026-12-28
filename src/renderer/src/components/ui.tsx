@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { Check, ChevronDown, Copy, ExternalLink, GripVertical, Maximize2, Minimize2, Minus, Play, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronDown, Copy, ExternalLink, GripVertical, ListChecks, Maximize2, Minimize2, Minus, Play, Plus, Search, Trash2, X } from 'lucide-react'
 import type { SpaceState } from '../../../shared/reducer.ts'
 import type { HarnessLive } from '../../../shared/events.ts'
-import { t } from '../../../shared/i18n.ts'
+import { plural, t } from '../../../shared/i18n.ts'
 import { act, call, isMine, store, toast, WEB } from '../store.ts'
 
 const logos = import.meta.glob<string>('../assets/harness/*.webp', { eager: true, query: '?url', import: 'default' })
@@ -183,6 +183,39 @@ export function Grip({ at, size, onMove, label }: { at: number; size: number; on
   return <button type="button" className={`grab ${held ? 'held' : ''}`} aria-label={label} title={label} disabled={size < 2}
     onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setHeld(true) }} onPointerMove={drag} onPointerUp={() => setHeld(false)} onPointerCancel={() => setHeld(false)}
     onKeyDown={(e) => { const to = e.key === 'ArrowUp' ? at - 1 : e.key === 'ArrowDown' ? at + 1 : -1; if (to >= 0 && to < size) { e.preventDefault(); onMove(at, to) } }}><GripVertical size={15} /></button>
+}
+/** A box that filters what is on the page. */
+export const SearchBox = ({ value, onChange, label, size = 'slim', focus }: { value: string; onChange: (v: string) => void; label: string; size?: 'slim' | 'big' | ''; focus?: boolean }): ReactNode => (
+  <label className={`searchbox ${size}`}><Search size={size === 'big' ? 16 : 14} /><input autoFocus={focus} placeholder={label} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && value) { e.stopPropagation(); onChange('') } }} />{value && <button type="button" className="icon small" aria-label={t('Clear')} title={t('Clear')} onClick={() => onChange('')}><X size={13} /></button>}</label>
+)
+/** True when every word that was typed is somewhere in these texts. */
+export const matches = (q: string, ...texts: (string | null | undefined)[]): boolean => { const all = texts.join(' ').toLowerCase(); return q.trim().toLowerCase().split(/\s+/).every((w) => all.includes(w)) }
+
+/** Picking several things of a page at once, to do the same to all of them. */
+export interface Picks { on: boolean; ids: string[]; start: () => void; stop: () => void; flip: (id: string) => void; set: (ids: string[]) => void }
+export function usePicks(): Picks {
+  const [on, setOn] = useState(false), [ids, setIds] = useState<string[]>([])
+  return { on, ids, start: () => setOn(true), stop: () => { setOn(false); setIds([]) }, flip: (id) => setIds((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])), set: setIds }
+}
+export const PickButton = ({ p }: { p: Picks }): ReactNode => <button type="button" className="button" aria-pressed={p.on} onClick={() => (p.on ? p.stop() : p.start())}><ListChecks size={15} />{p.on ? t('Done') : t('Select')}</button>
+/** Something that can be picked. While picking, a click anywhere on it only picks it. */
+export function Pick({ p, id, name, may = true, children }: { p: Picks; id: string; name: string; may?: boolean; children: ReactNode }): ReactNode {
+  if (!p.on) return children
+  const on = p.ids.includes(id)
+  return <div className={`pick ${on ? 'on' : ''} ${may ? '' : 'no'}`}><div inert>{children}</div><button type="button" role="checkbox" aria-checked={on} aria-label={name} title={may ? name : t('You can\'t touch this one')} disabled={!may} onClick={() => p.flip(id)}><i>{on && <Check size={13} strokeWidth={3.5} />}</i></button></div>
+}
+/** What can be done with the picked ones. `all` are those on the page that this person may touch. */
+export function PickBar({ p, all, remove, ask = t('Delete'), note, children }: { p: Picks; all: string[]; remove?: (ids: string[]) => Promise<unknown>; ask?: string; note?: string; children?: ReactNode }): ReactNode {
+  const ids = p.ids.filter((x) => all.includes(x)), whole = ids.length === all.length
+  if (!p.on) return null
+  return <div className="pickbar" role="toolbar" aria-label={t('Selected')}><b>{plural(ids.length, '{n} selected', '{n} selected')}</b><button type="button" className="button quiet" disabled={!all.length} onClick={() => p.set(whole ? [] : all)}>{whole && all.length > 0 ? t('Select none') : t('Select all')}</button><span className="grow" />{note && ids.length > 0 && <small>{note}</small>}{ids.length > 0 && children}{remove && ids.length > 0 && <Sure key={ids.length} ask={<><Trash2 size={14} />{ask}</>} yes={plural(ids.length, 'Yes, {n}', 'Yes, all {n}')} run={() => remove(ids).then(p.stop)} />}<button type="button" className="icon" aria-label={t('Close')} title={t('Close')} onClick={p.stop}><X size={16} /></button></div>
+}
+
+/** Grey shapes in the place of what is on its way, so that nothing jumps when it arrives. */
+export function Bones({ as = 'list', n = 6 }: { as?: 'list' | 'cards' | 'wall' | 'chat' | 'text' | 'page'; n?: number }): ReactNode {
+  const wide = (i: number): CSSProperties => ({ width: `${[72, 54, 88, 63, 80, 47][i % 6]}%` })
+  if (as === 'page') return <div className="page"><header className="top"><span className="bone" style={{ width: 120, height: 16 }} /></header><Bones as="wall" n={n} /></div>
+  return <div className={`bones ${as}`} role="status" aria-label={t('Loading')}>{Array.from({ length: n }, (_, i) => as === 'text' ? <span key={i} className="bone" style={wide(i)} /> : <div key={i}><span className="bone dot-b" /><span><span className="bone" style={wide(i)} /><span className="bone thin" style={wide(i + 2)} /></span></div>)}</div>
 }
 export const moved = <T,>(list: T[], from: number, to: number): T[] => { const next = [...list]; next.splice(to, 0, ...next.splice(from, 1)); return next }
 export const CopyLine = ({ text }: { text: string }): ReactNode => <div className="copyline"><code title={text}>{text}</code><CopyButton text={text} /></div>

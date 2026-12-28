@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events'
 import * as c from './crypto.ts'
 import { RelayClient, type Ready, type RelayStatus, type SpaceInfo } from './relay-client.ts'
 import type { Envelope, Shelf } from './log.ts'
-import type { Keep, LocalHarness, Pending, VaultData, SpaceKeys } from './keep.ts'
+import type { Keep, LocalHarness, Pending, Secret, VaultData, SpaceKeys } from './keep.ts'
 import { bodySchema, id as idSchema, liveSchema, type Access, type Body, type FileRef, type HarnessConfig, type Live, type SpaceEvent, type SpacePlan } from '../shared/events.ts'
 import { activeMembers, apply, atLeast, backstages, eligibleVoters, emptySpace, has, inChannel, levelIn, reads, type SpaceState } from '../shared/reducer.ts'
 
@@ -386,12 +386,20 @@ export class Engine extends EventEmitter<Events> {
 
   /** Signs as `author` (you or one of your harnesses), encrypts, and waits until it is in the log. */
   async publish(spaceId: string, input: Body, author: string = this.me.id): Promise<string> {
-    const plain = bodySchema.parse(input)
+    const plain = this.hush(bodySchema.parse(input), author)
     const s = this.space(spaceId)
     if (!s.local && (s.pending.length || this.relay.status !== 'online') && this.queue(s, plain, author)) return s.pending.at(-1)!.id
     // The keys of a channel can change while something is being sent: then it goes out once more, with the new ones.
     try { return await this.put(spaceId, plain, author) } catch (e) { if ((e as Error).message !== STALE) throw e; return this.put(spaceId, plain, author) }
   }
+  /** The value of a secret that an agent repeats is replaced by its name before it goes anywhere. */
+  private hush<T>(x: T, author: string): T {
+    const all = author === this.me.id || !this.data.secrets?.length ? [] : this.leaks(JSON.stringify(x))
+    const clean = (v: unknown): unknown => (typeof v === 'string' ? all.reduce((out, s) => out.replaceAll(s.value, `[${s.name}]`), v) : Array.isArray(v) ? v.map(clean) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, y]) => [k, clean(y)])) : v)
+    return all.length ? clean(x) as T : x
+  }
+  /** Secrets whose value is in a text, or in a text written as JSON. A very short one would match by chance. */
+  leaks(text: string): Secret[] { return (this.data.secrets ?? []).filter((s) => s.value.length >= 6 && (text.includes(s.value) || text.includes(JSON.stringify(s.value).slice(1, -1)))).sort((a, b) => b.value.length - a.value.length) }
   /** Without a connection things are shown at once and sent later. Says no when it cannot wait. */
   private queue(s: Space, body: Body, author: string): boolean {
     if (NOW_ONLY.has(body.type) || !this.identities.has(author)) return false
@@ -456,7 +464,7 @@ export class Engine extends EventEmitter<Events> {
     if (this.relay.status !== 'online') return
     try {
       const epoch = s.ring.length
-      void this.relay.request('cast', { space: s.id, epoch, data: c.sealEvent(this.key(s, epoch), who, s.id, epoch, { ts: Date.now(), live }, 'live') }).catch(() => {})
+      void this.relay.request('cast', { space: s.id, epoch, data: c.sealEvent(this.key(s, epoch), who, s.id, epoch, { ts: Date.now(), live: this.hush(live, author) }, 'live') }).catch(() => {})
     } catch { /* key change in progress */ }
   }
 
@@ -613,10 +621,10 @@ export class Engine extends EventEmitter<Events> {
 
   // --- your harnesses ------------------------------------------------------
 
-  createHarness(name: string, kind: string, dir: string | null, strict = false): LocalHarness {
+  createHarness(name: string, kind: string, dir: string | null, strict = false, start: Pick<LocalHarness, 'brief' | 'session'> = {}): LocalHarness {
     const seed = c.newKey()
     const who = c.identity(seed)
-    const h: LocalHarness = { id: who.id, seed, token: 'af_' + c.newKey(), name, kind, dir, cursors: {}, connectedAt: null, strict }
+    const h: LocalHarness = { id: who.id, seed, token: 'af_' + c.newKey(), name, kind, dir, cursors: {}, connectedAt: null, strict, ...start }
     this.identities.set(h.id, who)
     this.data.harnesses.push(h)
     this.vault.save()
@@ -636,6 +644,7 @@ export class Engine extends EventEmitter<Events> {
   async deleteHarness(id: string): Promise<void> {
     for (const s of this.spaces.values()) if (s.state.harnesses[id]?.active) await this.publish(s.id, { type: 'harness.remove', harness: id })
     this.data.harnesses = this.data.harnesses.filter((h) => h.id !== id)
+    for (const s of this.data.secrets ?? []) s.agents = s.agents.filter((x) => x !== id)
     this.identities.delete(id)
     this.vault.save()
     this.emit('local')

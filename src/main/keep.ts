@@ -7,17 +7,21 @@ import type { Language } from '../shared/i18n.ts'
 export interface Timer { id: string; name: string; note: string; space: string; channel: string; next: number; every?: number; daily?: string; days?: number[] }
 /** Something that waits for an agent and is not a message. */
 export interface Due { id: string; kind: 'timer' | 'unsent' | 'lead'; at: number; space: string; channel: string; title: string; text: string; timer?: string }
+/** A value that some agents may use. It never leaves this device. */
+export interface Secret { id: string; name: string; note: string; value: string; /** Who may use it. */ agents: string[]; usedAt?: number }
 export interface LocalHarness { id: string; seed: string; token: string; name: string; kind: string; dir: string | null; cursors: Record<string, number>; connectedAt: number | null; /** Its configuration was edited by Airflow, which will also clean it up. */ auto?: boolean; strict?: boolean; /** Model to open it with. */ model?: string | null; repo?: string | null; /** Changed files that are its own work. */ own?: string[]
   timers?: Timer[]; inbox?: Due[]; /** Messages it wrote to go out at a certain time. */ later?: { id: string; at: number; space: string; channel: string; text: string }[]
   /** What it was handed and has not answered yet. If it is closed halfway, it gets it again. */ doing?: { at: number; messages: { space: string; id: string }[]; due: Due[]; again?: boolean }
   /** Its owner wants it opened when something arrives and it is closed. */ alwaysOn?: boolean
-  /** The latest sessions of Claude Code that came into the chat. Kept, so that a restart of the app does not free them from their limits. */ sessions?: string[] }
+  /** The latest sessions of Claude Code that came into the chat. Kept, so that a restart of the app does not free them from their limits. */ sessions?: string[]
+  /** What its owner wants it to know from the start. */ brief?: string
+  /** The conversation it goes on from. `copy`: it was made elsewhere and stays as it is, so the first time the agent works on a copy. */ session?: { id: string; title: string; copy?: boolean } }
 /** Something written without a connection. It keeps its id, so sending it twice does no harm. */
 export interface Pending { id: string; ts: number; author: string; body: Body }
 export interface SpaceKeys { keys: string[]; read: Record<string, number>; /** It lives only here so far. */ local?: boolean; pending?: Pending[]; /** Files still to be sent. */ files?: string[] }
 export interface VaultData {
   seed: string; name: string; avatar: string | null; relay: string; port: number; theme: 'system' | 'light' | 'dark'; notifications: boolean
-  endpoints?: Endpoint[]; githubToken: string | null; giphyKey?: string | null; language?: Language; version?: string; spaces: Record<string, SpaceKeys>; harnesses: LocalHarness[]
+  endpoints?: Endpoint[]; secrets?: Secret[]; githubToken: string | null; giphyKey?: string | null; language?: Language; version?: string; spaces: Record<string, SpaceKeys>; harnesses: LocalHarness[]
   /** False: everything stays on this computer until the person decides otherwise. */
   cloud?: boolean
   /** A new identity, whose first space can be made without asking anybody. */

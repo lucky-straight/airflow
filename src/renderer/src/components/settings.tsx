@@ -3,12 +3,13 @@ import { Bell, Blocks, BookOpen, Bot, Boxes, Cable, Camera, Clapperboard, Extern
 import { LANGUAGES, plural, t, type Language } from '../../../shared/i18n.ts'
 import { CAPABILITIES, type DecisionRule, type Feature, type Policy, type Settings } from '../../../shared/events.ts'
 import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, votesNeeded, type SpaceState } from '../../../shared/reducer.ts'
-import { act, call, channelsOf, friendsOf, isMine, moveChannel, peerOf, show, spaceName, store, toast, useStore, prefText, setPrefText, WEB } from '../store.ts'
+import { act, call, channelsOf, friendsOf, GUIDE, isMine, moveChannel, peerOf, show, spaceName, store, toast, useStore, prefText, setPrefText, WEB } from '../store.ts'
 import { Account, WebPings } from './account.tsx'
 import { PolicyEditor } from './connect.tsx'
 import { below, fromWho, PERM_TEXT, ROLES } from './people.tsx'
 import { Scene } from './art.tsx'
 import { Endpoints } from './endpoints.tsx'
+import { Secrets } from './secrets.tsx'
 import { Avatar, Button, Choice, CopyLine, Dialog, Empty, Face, Field, GitHubMark, Grip, moved, PicturePick, ROLE, Select, Stepper, Switch, Tabs, TeamMark } from './ui.tsx'
 
 export function Rule({ title, value, onChange, people, approval, disabled }: { title: string; value: DecisionRule; onChange: (r: DecisionRule) => void; people: number; approval?: boolean; disabled: boolean }): ReactNode {
@@ -97,9 +98,9 @@ export function Invite({ s, onClose }: { s: SpaceState; onClose: () => void }): 
   )
 }
 
-const APP_TABS = [['me', 'Me', <UserRound size={16} />], ['account', 'Account', <ShieldCheck size={16} />], ['look', 'Look', <Palette size={16} />], ['pings', 'Pings', <Bell size={16} />], ['models', 'Your models', <Boxes size={16} />], ['github', 'GitHub', <GitHubMark size={16} />], ['gifs', 'GIFs', <Clapperboard size={16} />], ['wires', 'Connection', <Cable size={16} />], ['key', 'Recovery key', <KeyRound size={16} />]] as const
+const APP_TABS = [['me', 'Me', <UserRound size={16} />], ['account', 'Account', <ShieldCheck size={16} />], ['look', 'Look', <Palette size={16} />], ['pings', 'Pings', <Bell size={16} />], ['models', 'Your models', <Boxes size={16} />], ['secrets', 'Secrets', <Lock size={16} />], ['github', 'GitHub', <GitHubMark size={16} />], ['gifs', 'GIFs', <Clapperboard size={16} />], ['wires', 'Connection', <Cable size={16} />], ['key', 'Recovery key', <KeyRound size={16} />]] as const
 /** Ports and keys of models belong to a computer. */
-const SHOWN = APP_TABS.filter(([k]) => !WEB || (k !== 'models' && k !== 'wires'))
+const SHOWN = APP_TABS.filter(([k]) => !WEB || (k !== 'models' && k !== 'wires' && k !== 'secrets'))
 export function AppSettings({ onClose }: { onClose: () => void }): ReactNode {
   const { me: m, device, settings } = useStore()
   const me = m!
@@ -108,7 +109,7 @@ export function AppSettings({ onClose }: { onClose: () => void }): ReactNode {
   useEffect(() => { void call<boolean>('hasGithubCli').then(setCli, () => {}); return () => { store.device = null } }, [])
   const dirty = name !== me.name || avatar !== me.avatar, moved = Number(port) !== me.port
   return (
-    <Dialog size="tabs" title={t(APP_TABS.find((x) => x[0] === tab)![1])} onClose={onClose} nav={<><h2><span>{t('Settings')}</span></h2><Tabs value={tab} tabs={SHOWN} onChange={setTab} /><span className="grow" /><button className="navlink" onClick={() => { onClose(); show({ tour: true }) }}><Play size={14} />{t('Replay the intro')}</button><small>{`Airflow ${me.version}`}</small></>}
+    <Dialog size="tabs" title={t(APP_TABS.find((x) => x[0] === tab)![1])} onClose={onClose} nav={<><h2><span>{t('Settings')}</span></h2><Tabs value={tab} tabs={SHOWN} onChange={setTab} /><span className="grow" /><button className="navlink" onClick={() => { onClose(); show({ tour: true }) }}><Play size={14} />{t('Replay the intro')}</button><a className="navlink" href={GUIDE} target="_blank" rel="noreferrer"><BookOpen size={14} />{t('Guide')}</a><small>{`Airflow ${me.version}`}</small></>}
       foot={tab === 'me' && dirty ? <><span className="muted">{t('You changed something')}</span><span className="grow" /><button className="button" onClick={() => { setName(me.name); setAvatar(me.avatar) }}>{t('Undo')}</button><Button kind="primary" disabled={!name.trim()} run={() => call('profile', name.trim(), avatar).then(() => toast('Looking good'))}>{t('Save')}</Button></>
         : tab === 'wires' && moved ? <><span className="grow" /><Button kind="primary" disabled={!(Number(port) >= 1024 && Number(port) <= 65535)} run={() => call('settings', { port: Number(port) }).then(() => toast('Moved. Restart agents that are running'))}>{t('Use this port')}</Button></> : null}>
       {tab === 'me' && <><div className="profile"><PicturePick className="bigface" onPick={setAvatar}><Face id={me.id} avatar={avatar} size={88} /><span><Camera size={15} /></span></PicturePick><div><PicturePick onPick={setAvatar}>{t('Change picture')}</PicturePick>{avatar && <button className="link" onClick={() => setAvatar(null)}>{t('Back to the doodle')}</button>}</div></div>
@@ -131,6 +132,7 @@ export function AppSettings({ onClose }: { onClose: () => void }): ReactNode {
         <ol className="steps"><li><i>1</i><div><b>{t('Get a key from Giphy')}</b><p>{t('Sign up, press Create an App, choose API and copy the key.')}</p><a className="button" href="https://developers.giphy.com/dashboard/" target="_blank" rel="noreferrer">{t('Open Giphy')}<ExternalLink size={13} /></a></div></li>
           <li><i>2</i><div><b>{t('Paste it here')}</b><form className="inline" onSubmit={(e) => e.preventDefault()}><input type="password" autoComplete="off" aria-label={t('Giphy key')} value={gif} onChange={(e) => setGif(e.target.value)} /><Button kind="primary" disabled={!gif.trim()} run={() => call('giphyKey', gif).then(() => { setGif(''); toast('GIFs are on') })}>{t('Turn on GIFs')}</Button></form></div></li></ol></>)}
       {tab === 'models' && <Endpoints />}
+      {tab === 'secrets' && <Secrets />}
       {tab === 'wires' && <>{me.hostError && <p className="alert">{t('Agents can\'t get in.')} {t(me.hostError)}</p>}<Field label={t('Port for your agents')} hint={t('Change it only if something else is using it. Agents that Airflow set up get the new one on their own.')}><input inputMode="numeric" maxLength={5} value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))} /></Field>
         <Field label={t('Relay')} hint={t('It passes your messages along and can\'t read them')}><CopyLine text={me.relay} /></Field></>}
       {tab === 'key' && <><Empty small art={<Scene name="sky" width={200} />} title={t('This key is you')}><p>{t('Save it somewhere safe. It opens your account on another computer, and there\'s no password reset if you lose it. Never share it.')}</p>{!key && <Button kind="primary" run={async () => setKey(await call('recoveryKey'))}>{t('Show me the key')}</Button>}</Empty>{key && <CopyLine text={key} />}</>}

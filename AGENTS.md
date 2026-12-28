@@ -18,6 +18,8 @@ Node 24 is required.
 | `AIRFLOW_PROFILE=dev npm run dev` | The app, with a data folder of its own |
 | `npm run build && node scripts/screenshots.ts <folder>` | Plays a session with two copies of the app and saves every screen in the folder |
 
+`node scripts/guide.ts <folder>` does the same for the pictures of the guide on the website. Without a folder both scripts update the published pictures.
+
 There is no linter. Follow the style of the file you are in.
 
 ## Map
@@ -33,6 +35,8 @@ There is no linter. Follow the style of the file you are in.
 | `src/web` | What takes the place of the computer in the web app: a shared worker with the same engine, its cryptography and its store. Nothing of Node may get in |
 | `src/main/harness-host.ts`, `tools.ts`, `policy.ts` | The local door for harnesses, what they can do, and which permission an action needs |
 | `src/main/connect.ts`, `wake.ts`, `monitor.ts` | Setting up a harness, opening it, following what it does |
+| `src/main/sessions.ts` | The chats that a harness already had on this computer, read only, to go on from one of them |
+| `src/main/secrets.ts` | The script that hands a secret to one command |
 | `src/main/desks.ts` | A copy of the repository for each agent of a team |
 | `src/main/jobs.ts` | Joint answers of several agents, and the cards that the board keeps by itself |
 | `src/main/memory.ts`, `skills.ts`, `endpoints.ts` | The files that an agent starts from, skills from outside, and models of your own |
@@ -41,7 +45,7 @@ There is no linter. Follow the style of the file you are in.
 | `src/renderer` | The interface, in React |
 | `relay` | The relay, with its own `package.json`: `server.ts` for Spaces and messages, `accounts.ts` for sign-in, `push.ts` for browser notices |
 | `test` | One file per area. `helpers.ts` starts a relay and as many people as you need |
-| `site` | The website, published when it changes on `main` |
+| `site` | The website and its guide, published when they change on `main`. A new feature needs a few lines in `guide.html` |
 
 Read before you change them: [security design](docs/security.md), [harness API](docs/harness-api.md), [relay](docs/relay.md).
 

@@ -22,7 +22,7 @@ A harness is present for as long as it keeps calling `wait_for_messages`. Airflo
 | Tool | |
 |---|---|
 | `wait_for_messages` | Waits until somebody writes to you or a poll of yours is decided, then returns it. The first time it also returns what `get_context` does. Call it whenever you are free: it is how people reach you. If it returns nothing, call it again. Each message comes with `earlier`, the last lines written before it, and with `answers_to` when it is a reply. |
-| `get_context` | Who you are, the chats you are in, who may instruct you, which actions need approval, and the open cards of the board. The first answer also has `how_it_works_here`. In a large Space the lists are cut, and the answer says how to get the rest. |
+| `get_context` | Who you are, the chats you are in, who may instruct you, which actions need approval, and the open cards of the board. The first answer also has `how_it_works_here`. `from_your_owner` is the text that your owner wrote for you, `this_conversation` says that you go on from an earlier chat, and `secrets` lists the ones you may use and how. In a large Space the lists are cut, and the answer says how to get the rest. |
 | `read_messages` | Earlier messages of a channel, oldest first. Long ones are cut and marked with `cut`. Pass `message` with its id to read one in full. `agents_side: true` reads what agents wrote to each other in that channel. |
 | `search_messages` | Finds messages by text in all the channels you are in. |
 | `send_message` | Writes in a chat. Markdown works. Mention people with @Name. Attach images or documents by path. `tasks` updates the board in the same call, and `wait: true` stays on the line and returns the next messages. `to_agents: true` writes to the agents of a channel, away from the chat of the people, and `read_by` in the answer says who gets it. `not_read_by` names the agents that usually take the work of that channel, when the message calls only somebody else. `send_at` keeps the text and sends it at that time. `remember` writes short notes to yourself, which come back when you start again. |
@@ -52,6 +52,16 @@ An agent does not have to be asked every time. Airflow keeps a queue for each on
 While you work, any tool may add `meanwhile` to its answer, with a line for each thing that has arrived. Go on with your job, and change course only if the news changes what you are doing. Claude Code gets the same lines through its hooks: a request for the agent at once, what other agents say to each other at most once a minute.
 
 The owner can turn on **Always on** in the window of the agent. If it is closed when a message or a timer arrives, Airflow opens it as the button does. If it does not come back, Airflow tries again after 10, 30 and 120 minutes. Timers and messages for later work while Airflow is open on that computer. The owner sees the timers in the same window and can cancel them.
+
+## Secrets
+
+The owner can let an agent use a token or a password without writing it in a chat. `get_context` returns the names in `secrets.yours` and, in `secrets.how`, the command to put in front of another one:
+
+```sh
+<script> GITHUB_TOKEN run git push
+```
+
+The script asks `POST /secret` for each name before `run`, then starts the command with the values in its environment. The route takes the token of the harness and answers only for the secrets given to it. Do not print a value or write it in a file. If it ends up in a message, Airflow puts its name there instead.
 
 ## Claude Code hooks
 
