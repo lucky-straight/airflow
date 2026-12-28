@@ -10,6 +10,7 @@ import { git, Tree, type Hand } from './tree.ts'
 import type { LocalHarness } from './keep.ts'
 
 const OFFLINE_AFTER = 15 * 60_000
+const TELL_EVERY = 500
 /** `owner/name` of a GitHub address, in any of the ways git writes it. */
 export const repoOf = (url: string): string | null => url.trim().match(/^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/git@|git@)github\.com[/:]([A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/)?.[1] ?? null
 
@@ -21,7 +22,7 @@ interface Runtime {
   /** How far its own record was read. */
   mark: Mark | null; readAt: number; log: string | null; logAt: number
   halted: boolean; session: string | null; replaced: Set<string>; repoAt: number; treeAt: number
-  live: HarnessLive; seen: number; waits: number; asks: number; sent: string; sentAt: number; transcript: { path: string; offset: number; lastId: string; last: number } | null
+  live: HarnessLive; seen: number; waits: number; asks: number; sent: string; sentAt: number; toldAt: number; telling?: NodeJS.Timeout; transcript: { path: string; offset: number; lastId: string; last: number } | null
 }
 const sign = (f: HarnessLive['files'][number]): string => `${f.status} ${f.add} ${f.del}`
 
@@ -37,6 +38,7 @@ export class Monitor {
   private roots = new Map<string, { root: string | null; at: number }>()
   private looking = new Map<string, Promise<void>>()
   private busy = false
+  private stopped = false
 
   constructor(engine: Engine) {
     this.engine = engine
@@ -44,14 +46,14 @@ export class Monitor {
     this.timer = setInterval(() => void this.tick(), 4000)
     this.quick = setInterval(() => void this.follow(), 1200)
   }
-  stop(): void { clearInterval(this.timer); clearInterval(this.quick); for (const t of this.trees.values()) t.close() }
+  stop(): void { this.stopped = true; clearInterval(this.timer); clearInterval(this.quick); for (const r of this.map.values()) clearTimeout(r.telling); for (const t of this.trees.values()) t.close() }
   /** It works somewhere else now, so nothing of the old folder is its own. */
   moved(id: string): void { const r = this.rt(id); r.own.clear(); r.hands.clear(); r.before.clear(); r.live.files = []; r.live.branch = null; r.live.usage = null; r.mark = null; r.log = null; r.transcript = null; r.repoAt = 0; r.treeAt = 0; this.engine.harness(id).own = []; void this.tick() }
 
   private rt(id: string): Runtime {
     let r = this.map.get(id)
     if (!r) {
-      r = { live: { type: 'harness', harness: id, state: 'offline', text: '', channel: null, branch: null, files: [], usage: null, steps: [], since: null }, trace: [], before: new Map(), touched: new Set(), own: new Set(this.engine.data.harnesses.find((h) => h.id === id)?.own), hands: new Set(), ran: false, mark: null, readAt: 0, log: null, logAt: 0, halted: false, session: null, replaced: new Set(), repoAt: 0, treeAt: 0, seen: 0, waits: 0, asks: 0, sent: '', sentAt: 0, transcript: null }
+      r = { live: { type: 'harness', harness: id, state: 'offline', text: '', channel: null, branch: null, files: [], usage: null, steps: [], since: null }, trace: [], before: new Map(), touched: new Set(), own: new Set(this.engine.data.harnesses.find((h) => h.id === id)?.own), hands: new Set(), ran: false, mark: null, readAt: 0, log: null, logAt: 0, halted: false, session: null, replaced: new Set(), repoAt: 0, treeAt: 0, seen: 0, waits: 0, asks: 0, sent: '', sentAt: 0, toldAt: 0, transcript: null }
       this.map.set(id, r)
     }
     return r
@@ -142,10 +144,16 @@ export class Monitor {
     const text = JSON.stringify(r.live)
     if (text === r.sent && Date.now() - r.sentAt < 20_000) return
     r.sent = text; r.sentAt = Date.now()
+    for (const { space } of this.engine.homes(id)) this.engine.emit('live', space.id, id, structuredClone(r.live))
+    // Your own window follows every step. The others get them together: a team that works fast must not use up the messages that the relay lets through.
+    if (this.stopped) return
+    r.telling ??= setTimeout(() => { r.telling = undefined; r.toldAt = Date.now(); this.tell(id) }, Math.max(0, r.toldAt + TELL_EVERY - Date.now())).unref()
+  }
+  private tell(id: string): void {
+    const r = this.rt(id)
     // What happens in a channel that is not for everybody is not told to everybody.
     const homes = this.engine.homes(id), hush = homes.some(({ space }) => space.state.channels[r.live.channel ?? '']?.access)
     for (const { space } of homes) {
-      this.engine.emit('live', space.id, id, structuredClone(r.live))
       const cfg = space.state.harnesses[id].config
       this.engine.cast(space.id, {
         // Your own window shows all of it. The others get the last few steps.
