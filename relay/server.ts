@@ -329,7 +329,7 @@ export function startRelay(opts: RelayOptions): Promise<{ port: number; close: (
       })
       res.end(page); return
     }
-    if (url.pathname === '/' && req.method === 'GET') { res.writeHead(302, { location: 'https://tictacguy.github.io/airflow/' }).end(); return }
+    if (url.pathname === '/' && req.method === 'GET') { res.writeHead(302, { location: 'https://lucky-straight.github.io/airflow/' }).end(); return }
 
     const blob = url.pathname.match(/^\/blob\/([A-Za-z0-9_-]{16,64})$/)
     if (!blob) return reply(res, 404, { error: 'not found' })

@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { download, look, newer } from '../src/main/update.ts'
 import { tmp } from './helpers.ts'
 
-const HOME = 'https://github.com/tictacguy/airflow/releases/download/v0.10.0/'
+const HOME = 'https://github.com/lucky-straight/airflow/releases/download/v0.10.0/'
 const names = ['Airflow-mac-arm64.dmg', 'Airflow-mac-x64.dmg', 'Airflow-win-x64.exe', 'SHA256SUMS.txt']
 const release = (home = HOME): typeof fetch => async () => Response.json({ tag_name: 'v0.10.0', assets: names.map((name) => ({ name, browser_download_url: home + name })) })
 
@@ -18,6 +18,13 @@ test('picks the file for this computer, and only from our releases', async () =>
   assert.equal((await look('0.2.0', 'win32', 'x64', release()))?.file, 'Airflow-win-x64.exe')
   assert.equal(await look('0.10.0', 'darwin', 'arm64', release()), null)
   assert.equal(await look('0.2.0', 'darwin', 'arm64', release('https://example.com/')), null)
+  for (const home of ['https://github.com/lucky-straight/other/releases/download/v0.10.0/', 'https://github.com.example.com/lucky-straight/airflow/releases/download/v0.10.0/', 'http://github.com/lucky-straight/airflow/releases/download/v0.10.0/', 'https://example.com/https://github.com/lucky-straight/airflow/releases/download/v0.10.0/']) assert.equal(await look('0.2.0', 'darwin', 'arm64', release(home)), null, home)
+})
+test('updates keep coming when the account changes name', async () => {
+  const asked: string[] = [], home = 'https://github.com/some-new-name/airflow/releases/download/v0.10.0/'
+  const r = await look('0.2.0', 'darwin', 'arm64', async (url, init) => { asked.push(String(url)); return release(home)(url, init) })
+  assert.equal(r?.url, home + 'Airflow-mac-arm64.dmg')
+  assert.deepEqual(asked, ['https://api.github.com/repositories/1509885114/releases/latest'], 'asked by number, not by name')
 })
 test('a download that does not match its fingerprint is thrown away', async () => {
   const dir = tmp(), good = Buffer.from('new version'), r = (await look('0.2.0', 'win32', 'x64', release()))!

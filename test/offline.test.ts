@@ -52,7 +52,7 @@ test('what is written without a connection is shown at once, waits, and lands on
     await say(a, id, 'meanwhile')
     b.relay.connect()
     const want = ['one', 'meanwhile', 'from the train', 'still on the train']
-    await until(() => !b.space(id).pending.length && texts(a, id).length === 4, 'sent')
+    await until(() => !b.space(id).pending.length && texts(a, id).length === 4 && !!a.space(id).state.index.get(later)?.reactions['🚀'], 'sent')
     assert.deepEqual([texts(a, id), texts(b, id)], [want, want])
     assert.deepEqual(b.space(id).state.messages.map((m) => m.seq), a.space(id).state.messages.map((m) => m.seq), 'the same places for everybody')
     assert.equal(Math.max(...marks), 3, 'each one has its mark'); assert.equal(marks.at(-1), 0, 'and loses it')

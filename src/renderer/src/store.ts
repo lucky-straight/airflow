@@ -83,7 +83,7 @@ export function setDock(tab: typeof store.dock): void { store.dock = tab; change
 export function openSite(url: string): void { store.look = { url }; setDock('preview') }
 /** Small choices about how the window looks. They stay on this computer. */
 /** The guide on the website: every feature, with pictures. */
-export const GUIDE = 'https://tictacguy.github.io/airflow/guide.html'
+export const GUIDE = 'https://lucky-straight.github.io/airflow/guide.html'
 export const pref = (key: string, fallback: boolean): boolean => { const v = localStorage.getItem(key); return v === null ? fallback : v === '1' }
 export const prefText = <T extends string>(key: string, fallback: T): T => (localStorage.getItem(key) as T | null) ?? fallback
 export function setPrefText(key: string, value: string): void { localStorage.setItem(key, value); changed() }

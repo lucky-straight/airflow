@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
-const REPO = 'tictacguy/airflow'
-const HOME = `https://github.com/${REPO}/releases/download/`
+// The number stays the same when the account or the repository changes name, and nobody else can take it.
+const LATEST = 'https://api.github.com/repositories/1509885114/releases/latest'
+const HOME = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/airflow\/releases\/download\//
 export interface Release { version: string; file: string; url: string; sums: string }
 
 /** Compares 1.10.0 and 1.9.2 by number. Anything that is not a plain version counts as not newer. */
@@ -18,11 +19,11 @@ export function newer(a: string, b: string): boolean {
   return i >= 0 && x[i] > y[i]
 }
 export async function look(current: string, platform: NodeJS.Platform, arch: string, get: typeof fetch = fetch): Promise<Release | null> {
-  const r = await get(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'user-agent': 'airflow-desktop' }, signal: AbortSignal.timeout(15_000) })
+  const r = await get(LATEST, { headers: { 'user-agent': 'airflow-desktop' }, signal: AbortSignal.timeout(15_000) })
   if (!r.ok) return null
   const d = (await r.json()) as { tag_name: string; assets: { name: string; browser_download_url: string }[] }
   const version = d.tag_name.replace(/^v/, ''), file = platform === 'darwin' ? `Airflow-mac-${arch}.dmg` : 'Airflow-win-x64.exe'
-  const link = (n: string): string | undefined => d.assets.find((a) => a.name === n && a.browser_download_url.startsWith(HOME))?.browser_download_url
+  const link = (n: string): string | undefined => d.assets.find((a) => a.name === n && HOME.test(a.browser_download_url))?.browser_download_url
   const url = link(file), sums = link('SHA256SUMS.txt')
   return newer(version, current) && url && sums ? { version, file, url, sums } : null
 }

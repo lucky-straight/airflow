@@ -24,7 +24,7 @@ export function UpdateCard(): ReactNode {
       <svg viewBox="0 0 112 80" width="74" aria-hidden><Puff mood={busy ? 'wow' : 'happy'} className={busy ? 'hop' : 'bob'} /></svg>
       {!busy && <button className="icon small" aria-label={t('Not now')} title={t('Not now')} onClick={() => setHidden(u.version)}><X size={14} /></button>}
       <b>{u.ready ? t('Almost there!') : busy ? t('Grabbing it…') : t('Fresh Airflow just landed')}</b>
-      <p>{u.ready ? (me!.platform === 'darwin' ? t('Close Airflow, drag the new one into Applications and open it again.') : t('The installer takes it from here.')) : busy ? t('{n}% of version {version}', { n: u.percent!, version: u.version }) : <>{t('Version {version} is ready.', { version: u.version })} <a href="https://github.com/tictacguy/airflow/releases/latest" target="_blank" rel="noreferrer">{t('What\'s new?')}</a></>}</p>
+      <p>{u.ready ? (me!.platform === 'darwin' ? t('Close Airflow, drag the new one into Applications and open it again.') : t('The installer takes it from here.')) : busy ? t('{n}% of version {version}', { n: u.percent!, version: u.version }) : <>{t('Version {version} is ready.', { version: u.version })} <a href="https://github.com/lucky-straight/airflow/releases/latest" target="_blank" rel="noreferrer">{t('What\'s new?')}</a></>}</p>
       {busy ? <i className="bar" role="progressbar" aria-valuenow={u.percent!} aria-valuemin={0} aria-valuemax={100} aria-label={t('Download')}><b style={{ width: `${u.percent}%` }} /></i>
         : u.ready ? <button className="button primary" onClick={() => void call('quit')}>{t('Close Airflow')}</button>
           : <button className="button primary" onClick={() => void get()}><ArrowDownToLine size={15} />{t('Update now')}</button>}

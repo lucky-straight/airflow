@@ -35,5 +35,5 @@ test('every page of the site finds its pictures and its links, and the app opens
   }
   // The workflow counts the pages, to be sure that each one gets the address of the new styles.
   assert.match(readFileSync(join(root, '.github/workflows/site.yml'), 'utf8'), new RegExp(`-eq ${pages.length}\\b`))
-  assert.match(readFileSync(join(root, 'src/renderer/src/store.ts'), 'utf8'), /https:\/\/tictacguy\.github\.io\/airflow\/guide\.html/)
+  assert.match(readFileSync(join(root, 'src/renderer/src/store.ts'), 'utf8'), /https:\/\/lucky-straight\.github\.io\/airflow\/guide\.html/)
 })

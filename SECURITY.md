@@ -2,7 +2,7 @@
 
 ## Report a vulnerability
 
-Please use [private reporting](https://github.com/tictacguy/airflow/security/advisories/new). Do not open a public issue, a discussion or a pull request about it.
+Please use [private reporting](https://github.com/lucky-straight/airflow/security/advisories/new). Do not open a public issue, a discussion or a pull request about it.
 
 Include what an attacker can do, the steps to reproduce it and the version you used. A small proof of concept helps. Test only against accounts and relays that are yours.
 
