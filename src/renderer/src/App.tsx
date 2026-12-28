@@ -2,8 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type R
 import { AtSign, BookOpen, Bot, ChevronDown, ChevronLeft, Files as FilesIcon, FolderGit2, Hash, Inbox, KanbanSquare, Link2, Lock, MessageCircle, Pencil, ScrollText, Plug, Plus, Search, Settings, UserPlus, Users, Vote, WandSparkles } from 'lucide-react'
 import { activeMembers, atLeast, can, has, type SpaceState } from '../../shared/reducer.ts'
 import { t } from '../../shared/i18n.ts'
-import { act, agentsOf, ago, call, changed, channelsOf, conversations, go, goBack, isMine, isRequest, levelOf, liveOf, moodOf, moveChannel, nameIn, narrow, needsMe, openChannel, openRooms, peerOf, pref, roomOf, scan, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
-import { AppMark, Avatar, Button, CopyLine, Dialog, Dot, Empty, Face, Field, InApp, Logo, ROLE, Switch, TeamMark } from './components/ui.tsx'
+import { act, agentsOf, ago, call, changed, channelsOf, conversations, go, goBack, homeOf, isMine, isRequest, levelOf, liveOf, moodOf, moveChannel, nameIn, narrow, needsMe, openChannel, openRooms, orderSpaces, peerOf, pref, roomOf, scan, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
+import { AppMark, Avatar, Button, CopyLine, Dialog, Dot, Empty, Face, Field, InApp, Logo, moved, ROLE, Switch, TeamMark } from './components/ui.tsx'
 import { Crew, Scene } from './components/art.tsx'
 import { Jump } from './components/jump.tsx'
 import { UpdateCard } from './components/update.tsx'
@@ -66,7 +66,7 @@ export function App(): ReactNode {
   const badge = waiting.reduce((n, c) => n + (c.space.kind === 'dm' ? c.unread : c.decisions), 0)
   useEffect(() => { if (me) void call('badge', badge).catch(() => {}) }, [badge, !!me])
   // A new account starts in its own place, not in an empty inbox.
-  const home = me && spacesOf().find((s) => s.owner === me.id)
+  const home = me ? homeOf() : undefined
   const [arrived, setArrived] = useState(false)
   useEffect(() => { if (home && !arrived) { setArrived(true); if (!narrow.matches && view.at === 'inbox' && !view.open && !home.messages.length) openChannel(home.id, null) } }, [!!home])
   if (!ready) return <Splash />
@@ -122,20 +122,57 @@ function Titlebar({ s }: { s?: SpaceState }): ReactNode {
   return <header className="titlebar drag"><span>{s ? <><TeamMark name={s.name} id={s.id} avatar={s.avatar} size={18} />{s.name}</> : view.at === 'harnesses' ? <><Plug size={14} />{t('My agents')}</> : <><Inbox size={14} />{t('Inbox')}</>}</span>{away && <em title={t('You can read and write as usual. It all goes out as soon as we\'re back.')}>{status === 'connecting' ? t('Connecting…') : t('You\'re offline')}</em>}</header>
 }
 
+/** Spaces are moved by dragging one over another: with the mouse at once, with a finger after holding it still for a moment, so that the list can still scroll. Alt and the arrows do the same. */
+function useSpaceOrder(): { list: SpaceState[]; held: string | null; on: (id: string) => React.HTMLAttributes<HTMLButtonElement>; box: React.RefObject<HTMLElement | null> } {
+  const all = spacesOf(), [mid, setMid] = useState<string[] | null>(null), [held, setHeld] = useState<string | null>(null)
+  const box = useRef<HTMLElement>(null), grab = useRef<{ id: string; y: number; touch: boolean; on: boolean; wait?: ReturnType<typeof setTimeout> } | null>(null), just = useRef(false), order = useRef<string[]>([])
+  const list = mid ? [...all].sort((a, b) => mid.indexOf(a.id) - mid.indexOf(b.id)) : all
+  useEffect(() => {
+    // Once it is held, the finger moves the Space and not the page.
+    const still = (e: TouchEvent): void => { if (grab.current?.on) e.preventDefault() }, el = box.current!
+    el.addEventListener('touchmove', still, { passive: false })
+    return () => el.removeEventListener('touchmove', still)
+  }, [])
+  const end = (keep: boolean): void => {
+    const g = grab.current; if (!g) return
+    clearTimeout(g.wait); grab.current = null
+    if (g.on) { just.current = true; setTimeout(() => { just.current = false }); if (keep && order.current.join() !== all.map((s) => s.id).join()) orderSpaces(order.current) }
+    setHeld(null); setMid(null)
+  }
+  const take = (): void => { const g = grab.current; if (!g || g.on) return; g.on = true; order.current = all.map((s) => s.id); setMid(order.current); setHeld(g.id) }
+  return {
+    list, held, box,
+    on: (id) => ({
+      onPointerDown: (e) => { if (e.button || all.length < 2) return; const touch = e.pointerType !== 'mouse'; grab.current = { id, y: e.clientY, touch, on: false }; if (touch) grab.current.wait = setTimeout(take, 320); e.currentTarget.setPointerCapture(e.pointerId) },
+      onPointerMove: (e) => {
+        const g = grab.current; if (!g) return
+        if (!g.on) { if (Math.abs(e.clientY - g.y) < 7) return; if (g.touch) { end(false); return } take() }
+        const rows = [...box.current!.querySelectorAll<HTMLElement>('[data-space]')], at = order.current.indexOf(id)
+        const to = rows.findIndex((r) => { const b = r.getBoundingClientRect(); return e.clientY >= b.top && e.clientY <= b.bottom })
+        if (to < 0 || to === at) return
+        const b = rows[to].getBoundingClientRect(), half = b.top + b.height / 2
+        if (to > at ? e.clientY > half : e.clientY < half) { order.current = moved(order.current, at, to); setMid(order.current) }
+      },
+      onPointerUp: () => end(true), onPointerCancel: () => end(false), onContextMenu: (e) => { if (grab.current?.touch) e.preventDefault() },
+      onClickCapture: (e) => { if (just.current) { e.preventDefault(); e.stopPropagation() } },
+      onKeyDown: (e) => { const at = all.findIndex((s) => s.id === id), to = e.key === 'ArrowUp' ? at - 1 : e.key === 'ArrowDown' ? at + 1 : -1; if (e.altKey && to >= 0 && to < all.length) { e.preventDefault(); orderSpaces(moved(all.map((s) => s.id), at, to)) } }
+    })
+  }
+}
 function Rail({ waiting }: { waiting: Conversation[] }): ReactNode {
-  const { view, me } = useStore()
+  const { view, me } = useStore(), { list, held, on, box } = useSpaceOrder()
   const count = (id: string): number => waiting.filter((c) => c.space.id === id).reduce((n, c) => n + c.unread, 0)
   const mine = waiting.reduce((n, c) => n + (c.space.kind === 'dm' ? c.unread : 0) + c.decisions, 0)
   const spot = (label: string, on: boolean, click: () => void, body: ReactNode, extra: { dot?: boolean; badge?: number; className?: string } = {}): ReactNode => (
     <div key={label} className="spot"><i className={on ? 'on' : extra.dot ? 'dot' : ''} /><button className={extra.className} title={label} aria-label={label} aria-current={on} onClick={click}>{body}</button>{!!extra.badge && <em>{extra.badge > 99 ? '99+' : extra.badge}</em>}</div>
   )
   return (
-    <nav className="rail" aria-label={t('Spaces')}>
+    <nav className="rail" ref={box} aria-label={t('Spaces')}>
       {spot(t('Go anywhere ({key})', { key: me!.platform === 'darwin' ? '⌘K' : 'Ctrl+K' }), false, () => show({ jump: true }), <Search size={20} />)}
       {spot(t('Inbox'), view.at === 'inbox', () => go({ at: 'inbox', filter: 'all', open: null }, true), <MessageCircle size={21} />, { badge: mine })}
       {spot(t('My agents'), view.at === 'harnesses', () => go({ at: 'harnesses' }), <Plug size={21} />)}
       <hr />
-      {spacesOf().map((s) => <div key={s.id} className="spot"><i className={view.at === 'space' && view.space === s.id ? 'on' : count(s.id) ? 'dot' : ''} /><button className="pic" title={s.name} aria-label={s.name} aria-current={view.at === 'space' && view.space === s.id} onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: null }, true)}><TeamMark name={s.name} id={s.id} avatar={s.avatar} size={44} /></button></div>)}
+      {list.map((s) => <div key={s.id} data-space className={`spot ${held === s.id ? 'held' : ''}`}><i className={view.at === 'space' && view.space === s.id ? 'on' : count(s.id) ? 'dot' : ''} /><button className="pic" title={s.name} aria-label={s.name} aria-current={view.at === 'space' && view.space === s.id} {...on(s.id)} onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: null }, true)}><TeamMark name={s.name} id={s.id} avatar={s.avatar} size={44} /></button></div>)}
       {spot(t('Create or join a Space'), false, () => show({ add: true }), <Plus size={21} />, { className: 'plus' })}
     </nav>
   )
@@ -261,7 +298,7 @@ function SpaceView({ s, quests }: { s: SpaceState; quests: ReactNode }): ReactNo
   if (view.tab === 'log' && has(s, 'log')) return <Log key={s.id} s={s} />
   if (view.tab === 'harnesses') return <SpaceHarnesses key={s.id} s={s} />
   const channel = roomOf(s, view.channel)
-  return channel ? <Chat key={channel} s={s} channel={channel} quests={spacesOf().find((x) => x.owner === store.me!.id)?.id === s.id ? quests : null} /> : <Empty art={<Scene name="sky" />} title={t('Opening the doors…')} />
+  return channel ? <Chat key={channel} s={s} channel={channel} quests={homeOf()?.id === s.id ? quests : null} /> : <Empty art={<Scene name="sky" />} title={t('Opening the doors…')} />
 }
 
 const enter = (id: string): void => openChannel(id, null)

@@ -278,3 +278,12 @@ test('a relay cannot make the app keep a space whose name is not an id', async (
     a.stop(); const again = await w.user('Ann', dir); assert.equal(again.spaces.size, before.length, 'and it starts again')
   } finally { await w.close() }
 })
+test('a friend is invited with a message, and the link in it opens the Space once', async () => {
+  const [ann, bob, cat] = [await w.user('Ann'), await w.user('Bob'), await w.user('Cat')], id = await ann.createSpace('Crew'), direct = await ann.startDirect(bob.me.id)
+  await assert.rejects(ann.inviteFriend(id, direct), /not friends yet/)
+  await until(() => bob.spaces.get(direct), 'the request'); await bob.join(direct); await until(() => ann.space(direct).state.members[bob.me.id]?.active, 'friends')
+  await ann.inviteFriend(id, direct)
+  const text = (await until(() => bob.space(direct).state.messages[0], 'the invite')).text, link = text.match(/https?:\S+/)![0]
+  assert.match(text, /Crew/); await bob.openLink(link); await until(() => ann.space(id).state.members[bob.me.id]?.active, 'bob is in')
+  await assert.rejects(cat.openLink(link)); await assert.rejects(ann.inviteFriend(id, direct), /already in/)
+})

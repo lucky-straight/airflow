@@ -293,6 +293,9 @@ export class Engine extends EventEmitter<Events> {
         if (k && Number.isSafeInteger(seq) && seq > (k.read[ch] ?? 0)) { k.read[ch] = seq; moved = true }
       }
       if (moved) { this.vault.save(); this.emit('local') }
+    } else if (key === 'order' && value) {
+      const { ids, at } = value as { ids: unknown; at: number }
+      if (Array.isArray(ids) && at > (this.data.orderAt ?? 0)) { Object.assign(this.data, { order: ids.filter((x) => typeof x === 'string').slice(0, 1000), orderAt: at }); this.vault.save(); this.emit('local') }
     }
     this.emit('stored', key, value)
   }
@@ -532,6 +535,14 @@ export class Engine extends EventEmitter<Events> {
     if (!this.space(r.space).state.members[this.me.id]?.active) await this.join(r.space)
     return r.space
   }
+  /** Asks a friend into a Space: a link for one person, sent where the two of you already talk. */
+  async inviteFriend(id: string, direct: string): Promise<void> {
+    const d = this.space(direct).state, peer = d.peers.find((p) => p !== this.me.id), room = Object.keys(d.channels)[0]
+    if (d.kind !== 'dm' || !peer || !d.members[peer]?.active || !room) throw new Error('you two are not friends yet')
+    if (this.space(id).state.members[peer]?.active) throw new Error('they are already in')
+    const link = await this.createInvite(id, 168, 1)
+    await this.publish(direct, { type: 'message.send', channel: room, text: `${t('Come and join me in {name}', { name: this.space(id).state.name })} ${link}`, replyTo: null, mentions: [], files: [] })
+  }
   /** Fresh key for the current members. */
   async rotate(id: string): Promise<void> {
     const s = this.space(id)
@@ -575,6 +586,11 @@ export class Engine extends EventEmitter<Events> {
     this.emit('local')
   }
 
+  /** The order of the Spaces belongs to a person, not to the Spaces. It follows them on their devices. */
+  orderSpaces(ids: string[]): void {
+    Object.assign(this.data, { order: ids, orderAt: Date.now() }); this.vault.save()
+    this.store('order', { ids, at: this.data.orderAt }); this.emit('local')
+  }
   /** So that a new device knows who you are before it has read anything. */
   keepProfile(): void { this.store('profile', { name: this.data.name, avatar: this.data.avatar, at: (this.data.profileAt ??= Date.now()) }, 0) }
 

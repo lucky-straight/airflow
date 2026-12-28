@@ -2,10 +2,10 @@
 import { useState, type ReactNode } from 'react'
 import { MessageCircle } from 'lucide-react'
 import { COLUMNS, type Column } from '../../../shared/events.ts'
-import { mayInstruct, progress, type SpaceState, type Task } from '../../../shared/reducer.ts'
+import { can, mayInstruct, progress, type SpaceState, type Task } from '../../../shared/reducer.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { ago, channelsOf, liveOf, nameIn, openChannel, prefill, roomOf, store } from '../store.ts'
-import { Avatar, Dialog, Empty, Select } from './ui.tsx'
+import { ago, call, channelsOf, liveOf, nameIn, openChannel, prefill, roomOf, store } from '../store.ts'
+import { Avatar, Dialog, Empty, Select, Sure } from './ui.tsx'
 import { Scene } from './art.tsx'
 
 const TITLE: Record<Column, string> = { backlog: 'Someday', todo: 'Up next', doing: 'Cooking', review: 'Take a look', done: 'Done' }
@@ -49,9 +49,9 @@ export function Board({ s }: { s: SpaceState }): ReactNode {
 }
 function Card({ s, x, onClose }: { s: SpaceState; x: Task; onClose: () => void }): ReactNode {
   const h = x.assignee ? s.harnesses[x.assignee] : undefined, room = roomOf(s, x.channel && !s.channels[x.channel]?.agents ? x.channel : null)
-  const ask = h?.active && room && mayInstruct(s, h, store.me!.id)
+  const ask = h?.active && room && mayInstruct(s, h, store.me!.id, room)
   return (
-    <Dialog title={x.title} onClose={onClose} foot={ask && <><span className="grow" /><button className="button primary" onClick={() => { onClose(); openChannel(s.id, room); prefill(room, t('@{name} about "{title}": ', { name: h.config.name, title: x.title })) }}><MessageCircle size={15} />{t('Ask about it')}</button></>}>
+    <Dialog title={x.title} onClose={onClose} foot={(ask || can(s, store.me!.id, 'manageTasks')) && <>{can(s, store.me!.id, 'manageTasks') && <Sure ask={t('Throw it away')} yes={t('Yes, throw it away')} run={() => call('publish', s.id, { type: 'task.delete', task: x.id }).then(onClose)} />}<span className="grow" />{ask && <button className="button primary" onClick={() => { onClose(); openChannel(s.id, room); prefill(room, t('@{name} about "{title}": ', { name: h.config.name, title: x.title })) }}><MessageCircle size={15} />{t('Ask about it')}</button>}</>}>
       <div className="prog big"><i><b style={{ width: `${x.column === 'done' ? 100 : x.progress}%` }} /></i><em>{x.column === 'done' ? 100 : x.progress}%</em></div>
       <dl><dt>{t('Where is it?')}</dt><dd>{t(TITLE[x.column])}</dd>{x.assignee && <><dt>{t('Who\'s on it?')}</dt><dd><Avatar s={s} id={x.assignee} size={22} />{nameIn(s, x.assignee)}</dd></>}{x.milestone && <><dt>{t('Goal')}</dt><dd>{s.milestones[x.milestone]?.title}</dd></>}{x.channel && <><dt>{t('Channel')}</dt><dd>#{s.channels[x.channel]?.name}</dd></>}<dt>{t('Last change')}</dt><dd>{ago(x.updatedAt)}, {nameIn(s, x.updatedBy)}</dd></dl>
       {x.notes && <p className="notes">{x.notes}</p>}

@@ -10,6 +10,7 @@ export interface Me {
   language: Language; /** What the computer speaks, best first. */ languages: string[]; giphy: boolean; /** A browser without a key of its own asks a computer of the same person. */ gifsAway?: boolean
   /** Your own models. The keys never leave the main process. */ endpoints: { id: string; name: string; url: string; models: string[]; kinds: string[]; locked: boolean }[]
   github: boolean; githubApp: boolean; read: Record<string, Record<string, number>>; version: string; platform: string
+  /** Your Spaces as you put them. */ order: string[]
   /** False: nothing leaves this computer. */ cloud: boolean
   /** How you open Airflow on another device. */ account: { name: string | null; github: string | null }
   /** Other devices of yours may reach the agents here. */ remote: boolean

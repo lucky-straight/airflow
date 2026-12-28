@@ -23,6 +23,8 @@ export interface VaultData {
   fresh?: boolean
   /** The address where this browser gets woken up. */
   pushAt?: string
+  /** Spaces as this person put them, from the top. Those that are missing come after. */
+  order?: string[]; orderAt?: number
   /** False: the other devices of this person cannot ask anything of this computer. */
   remote?: boolean
   /** When the name or the picture last changed, so that the newest one wins on every device. */

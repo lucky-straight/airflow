@@ -31,6 +31,8 @@ test('a new person has a place at once, without any server, and it moves to the 
     await until(() => phone.spaces.get(home.id)?.state.messages.length === 31, 'on the phone')
     assert.deepEqual(texts(phone, home.id), texts(a, home.id)); assert.equal(new TextDecoder().decode(await phone.download(ref)), 'kept')
     assert.equal(phone.spaces.size, 1, 'and no second home')
+    // The order of the Spaces follows the person.
+    a.orderSpaces(['b', home.id]); await until(() => phone.data.order?.[0] === 'b', 'the order'); assert.deepEqual(phone.data.order, ['b', home.id])
     const bob = await w.user('Bob'); await bob.openLink(await a.createInvite(home.id, 1, 1)); assert.equal(texts(bob, home.id).at(-1), 'from the relay')
     a.stop(); phone.stop(); setTimeout(() => rmSync(dir2, { recursive: true }), 50)
   } finally { await w.close(); rmSync(dir, { recursive: true, force: true }) }

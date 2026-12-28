@@ -5,9 +5,13 @@ import { after, before, test } from 'node:test'
 import type { Engine } from '../src/main/engine.ts'
 import { GitHub } from '../src/main/github.ts'
 import { HarnessHost } from '../src/main/harness-host.ts'
-import { gather, titleOf } from '../src/main/jobs.ts'
+import { follow, gather, titleOf } from '../src/main/jobs.ts'
+import { INSTRUCTIONS } from '../src/main/tools.ts'
 import { Monitor } from '../src/main/monitor.ts'
 import type { LocalHarness } from '../src/main/keep.ts'
+import { newId } from '../src/main/crypto.ts'
+import { apply } from '../src/shared/reducer.ts'
+import type { Body } from '../src/shared/events.ts'
 import { config, team, until, world } from './helpers.ts'
 
 let w: Awaited<ReturnType<typeof world>>, ann: Engine, bob: Engine, id: string, general: string, back: string
@@ -131,6 +135,55 @@ test('a long job shows up on the board and closes by itself, a short one leaves 
   await claude.call('send_message', { text: 'fixed' })
   await claude.call('wait_for_messages', { timeout_seconds: 0 })
   await until(() => cards()[0].column === 'done', 'closed')
+})
+
+test('a slow answer is not a job, and a request that is taken back takes its card with it', async () => {
+  const cards = (): string[] => Object.values(ann.space(id).state.tasks).map((x) => x.title), busy = (over: object): void => follow(ann, claude.h.id, { ...claude.monitor.snapshot(claude.h.id), state: 'working', ...over })
+  const now = Date.now, before = cards().length
+  const test = await ask('@claude are you there? Say hi in one line. No tools, no work', [claude.h.id])
+  await claude.call('wait_for_messages', { timeout_seconds: 5 })
+  Date.now = () => now() + 45_000
+  try { busy({ steps: [{ kind: 'note', label: 'Using ToolSearch' }] }) } finally { Date.now = now }
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(cards().length, before)
+  busy({ steps: ['a', 'b', 'c'].map((label) => ({ kind: 'read', label })) })
+  await until(() => cards().includes('Are you there? Say hi in one line. No tools, no work'), 'real work gets one')
+  await ann.publish(id, { type: 'message.delete', target: test })
+  await until(() => cards().length === before, 'and it goes')
+})
+
+test('an agent knows what was said before it was called', async () => {
+  await claude.call('wait_for_messages', { timeout_seconds: 0 })
+  const first = await ask('the header is ugly on phones', [])
+  await ask('I would make it shorter. ' + 'x'.repeat(900), [])
+  await ann.publish(id, { type: 'message.send', channel: general, text: '@claude do it', mentions: [claude.h.id], replyTo: first, files: [] })
+  const m = (await claude.call('wait_for_messages', { timeout_seconds: 5 })).messages[0]
+  assert.equal(m.text, '@claude do it')
+  assert.deepEqual(m.earlier.map((x: string) => x.slice(0, 20)), ['Ann: the header is u', 'Ann: I would make it'])
+  assert.ok(m.earlier[1].length < 420)
+  await claude.call('send_message', { text: 'done' })
+  await ask('@claude again', [claude.h.id])
+  assert.equal((await claude.call('wait_for_messages', { timeout_seconds: 5 })).messages[0].earlier, undefined, 'it was there for the rest')
+  const long = await claude.call('read_messages', { channel: general, limit: 10 }), cut = long.messages.find((x: { cut?: boolean }) => x.cut)
+  assert.equal(cut, undefined)
+})
+
+test('a crowded Space does not fill the head of an agent', async () => {
+  assert.ok(INSTRUCTIONS.length < 2048, 'older versions of Claude Code cut the rest')
+  assert.match(INSTRUCTIONS, /shared_with/)
+  const big = await ann.createSpace('Big'), state = ann.space(big).state
+  await ann.attach(big, claude.h.id, config('claude', { kind: 'claude' }))
+  // Straight into the state: the relay would tell somebody this fast to slow down.
+  const put = (body: Body): void => { assert.equal(apply(state, { id: newId(), ts: Date.now(), seq: state.seq + 1, epoch: 1, author: ann.me.id, body }), null) }
+  for (let i = 0; i < 40; i++) {
+    put({ type: 'task.create', title: `Card ${i}`, notes: 'n'.repeat(4000), column: 'todo', channel: null, assignee: null, milestone: null, progress: 0 })
+    put({ type: 'page.write', page: null, base: null, title: `Page ${i}`, summary: 's'.repeat(300), text: 't' })
+    put({ type: 'skill.put', skill: null, name: `skill ${i}`, kind: i % 4 ? 'skill' : 'context', description: 'd'.repeat(1000), text: 'x'.repeat(5000), files: [], agents: null, source: null })
+  }
+  const got = await claude.call('get_context')
+  assert.ok(JSON.stringify(got).length < 50_000, `${JSON.stringify(got).length} characters`)
+  assert.equal(got.chats.find((c: { name: string }) => c.name === 'Big').skills.length, 30, 'every skill is still named')
+  assert.ok(JSON.stringify(await claude.call('update_board', { channel: got.chats.find((c: { name: string }) => c.name === 'Big').channels[0].id, tasks: [{ title: 'Card 1', status: 'done' }] })).length < 15_000)
 })
 
 test('wiki and skills reach the agents they are for', async () => {

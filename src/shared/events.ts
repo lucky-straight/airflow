@@ -29,7 +29,15 @@ export const ruleSchema = z.object({
   voters: z.enum(['member', 'moderator', 'admin', 'owner', 'harness-owner'])
 })
 export const PERMS = ['createChannels', 'invite', 'addHarness', 'manageTasks', 'linkRepos', 'createPolls', 'writeWiki', 'manageSkills'] as const
+/** Who may do something in the chats, from the bottom up. `guest` is everybody. Admins always can: they hold the keys. */
+export const FROM = ['guest', 'member', 'moderator', 'admin'] as const
+const from = z.enum(FROM)
+/** What can be decided channel by channel. Whatever is missing follows the Space. */
+export const ROOM_RULES = ['write', 'agents', 'react', 'files', 'polls'] as const
+export const roomRulesSchema = z.object({ write: from, agents: from, react: from, files: from, polls: from }).partial()
 export const settingsSchema = z.object({
+  // Who writes in the channels that say nothing about it. Missing: everybody.
+  write: from.optional(),
   perms: z.object({ createChannels: least, invite: least, addHarness: least, manageTasks: least, linkRepos: least, createPolls: least, writeWiki: least.optional(), manageSkills: least.optional() }),
   harness: z.object({ tasks: z.boolean(), polls: z.boolean(), files: z.boolean(), wiki: z.boolean().optional(), policy: policySchema }),
   polls: ruleSchema,
@@ -88,7 +96,7 @@ const bodies = [
   z.object({ type: z.literal('member.role'), user: id, role: role.exclude(['owner']) }),
   z.object({ type: z.literal('key.rotate'), epoch: epochSchema, keyHash: z.string().max(64) }),
   z.object({ type: z.literal('channel.create'), name: short, topic: z.string().max(300), /** Only agents write there. People read. */ agents: z.boolean().optional() }),
-  z.object({ type: z.literal('channel.update'), channel: id, name: short.optional(), topic: z.string().max(300).optional(), archived: z.boolean().optional(), /** Where it stands among the others, from the lowest. Without it a channel stands where it was made. */ place: z.number().min(-1e6).max(1e6).optional() }),
+  z.object({ type: z.literal('channel.update'), channel: id, name: short.optional(), topic: z.string().max(300).optional(), archived: z.boolean().optional(), /** Where it stands among the others, from the lowest. Without it a channel stands where it was made. */ place: z.number().min(-1e6).max(1e6).optional(), /** Only from admins. All of them together, every time. */ rules: roomRulesSchema.optional() }),
   z.object({ type: z.literal('message.send'), channel: id, text: z.string().max(20_000), replyTo: id.nullable(), mentions: z.array(id).max(50), files: z.array(fileSchema).max(10), work: work.optional(), /** Other agents that had a part in this answer. */ with: z.array(id).max(20).optional() }),
   z.object({ type: z.literal('message.edit'), target: id, text: z.string().min(1).max(20_000) }),
   z.object({ type: z.literal('message.delete'), target: id }),
@@ -108,7 +116,7 @@ const bodies = [
   z.object({ type: z.literal('milestone.delete'), milestone: id }),
   z.object({ type: z.literal('repo.add'), repo }),
   z.object({ type: z.literal('repo.remove'), repo }),
-  z.object({ type: z.literal('member.perms'), user: id, perms: z.partialRecord(z.enum(PERMS), z.boolean()) }),
+  z.object({ type: z.literal('member.perms'), user: id, perms: z.partialRecord(z.enum(PERMS), z.boolean()), /** Writing in the chats. On its own, because older versions refuse a list with a name they do not know. */ write: z.boolean().optional() }),
   z.object({ type: z.literal('harness.limits'), harness: id, limits: limitsSchema.nullable() }),
   // Each reader gets the keys of the channel, closed with their own box key. `hash` names the newest of them.
   z.object({ type: z.literal('channel.access'), channel: id, access: accessSchema.nullable(), n: z.number().int().min(1).max(10_000), hash: z.string().max(64), keys: z.record(id, z.string().max(100_000)) }),
@@ -137,6 +145,8 @@ export type HarnessConfig = z.infer<typeof harnessConfigSchema>
 export type Limits = z.infer<typeof limitsSchema>
 export type Level = (typeof LEVELS)[number]
 export type Access = z.infer<typeof accessSchema>
+export type From = (typeof FROM)[number]
+export type RoomRules = z.infer<typeof roomRulesSchema>
 export type Feature = (typeof FEATURES)[number]
 export type Perm = (typeof PERMS)[number]
 export type FileRef = z.infer<typeof fileSchema>

@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import { Engine } from '../src/main/engine.ts'
 import { Files } from '../src/main/log.ts'
 import { Vault } from '../src/main/vault.ts'
-import { DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, inOrder, levelIn, mayInstruct, placeOf } from '../src/shared/reducer.ts'
+import { DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, inOrder, levelIn, mayIn, mayInstruct, placeOf } from '../src/shared/reducer.ts'
 import { skillSource } from '../src/shared/source.ts'
 import { findMentions } from '../src/shared/mentions.ts'
 import { readSkill, repoName, untar } from '../src/main/skills.ts'
@@ -68,6 +68,46 @@ test('one person can have more or less than the role', async () => {
   await bob.publish(id, { type: 'channel.create', name: 'x', topic: '' })
   const h = bob.createHarness('codex', 'codex', null)
   await assert.rejects(bob.attach(id, h.id, config('codex')), /not allowed/)
+})
+
+test('who may write: the Space says it, a channel can say otherwise, and a person can be an exception', async () => {
+  const [ann, bob, cat] = [await w.user('Ann'), await w.user('Bob'), await w.user('Cat')]
+  const id = await team(ann, bob, cat), general = Object.keys(ann.space(id).state.channels)[0], side = await ann.publish(id, { type: 'channel.create', name: 'side', topic: '' })
+  const s = ann.space(id).state, level = (e: Engine, c: string): string => levelIn(s, e.me.id, c), same = (): Promise<unknown> => until(() => [bob, cat].every((e) => e.space(id).seq === ann.space(id).seq), 'same page')
+  await ann.publish(id, { type: 'space.update', settings: { ...s.settings, write: 'moderator' } }); await same()
+  assert.deepEqual([level(ann, general), level(bob, general), level(bob, side)], ['write', 'read', 'read'])
+  await assert.rejects(write(bob, id, general, 'hi'), /not allowed/)
+  await assert.rejects(bob.publish(id, { type: 'channel.update', channel: side, rules: { write: 'guest' } }), /not allowed/)
+  // One channel is open anyway, and one person may write everywhere.
+  await ann.publish(id, { type: 'channel.update', channel: side, rules: { write: 'member' } })
+  await ann.publish(id, { type: 'member.perms', user: cat.me.id, perms: {}, write: true }); await same()
+  await write(bob, id, side, 'hi'); await write(cat, id, general, 'hi')
+  // Silenced: read only, also what was already written, and its agents with it.
+  const said = await write(cat, id, side, 'one more'), h = cat.createHarness('codex', 'codex', null); await cat.attach(id, h.id, config('codex'))
+  await ann.publish(id, { type: 'member.perms', user: cat.me.id, perms: {}, write: false }); await same()
+  assert.deepEqual([level(cat, general), level(cat, side)], ['read', 'read'])
+  await assert.rejects(write(cat, id, side, 'hey'), /not allowed/); await assert.rejects(write(cat, id, side, 'hey', h.id), /not allowed/)
+  await assert.rejects(cat.publish(id, { type: 'message.edit', target: said, text: 'changed' }), /not allowed/)
+  // A name on the list of the channel is the last word.
+  await ann.setAccess(id, side, { everyone: 'write', people: { [cat.me.id]: 'write' } }); await same()
+  await write(cat, id, side, 'back')
+})
+test('a channel says who calls the agents, reacts, sends files and starts polls', async () => {
+  const [ann, bob] = [await w.user('Ann'), await w.user('Bob')]
+  const id = await team(ann, bob), room = Object.keys(ann.space(id).state.channels)[0], other = await ann.publish(id, { type: 'channel.create', name: 'other', topic: '' })
+  const h = ann.createHarness('codex', 'codex', null), mine = bob.createHarness('mine', 'codex', null)
+  await until(() => bob.space(id).state.channels[other], 'other'); await ann.attach(id, h.id, config('codex', { instruct: 'members' })); await bob.attach(id, mine.id, config('mine'))
+  const said = await write(ann, id, room, 'hello')
+  const file = await bob.upload(id, 'x.txt', 'text/plain', new Uint8Array([1])), poll = (channel: string) => ({ type: 'poll.create' as const, channel, question: 'x', options: ['a', 'b'], detail: '', capability: null, approval: false })
+  const send = (channel: string): Promise<string> => bob.publish(id, { type: 'message.send', channel, text: '', mentions: [], replyTo: null, files: [file] })
+  await ann.publish(id, { type: 'channel.update', channel: room, rules: { agents: 'admin', react: 'admin', files: 'admin', polls: 'admin' } })
+  await until(() => bob.space(id).seq === ann.space(id).seq, 'the rules')
+  const s = bob.space(id).state, [x, y] = [s.harnesses[h.id], s.harnesses[mine.id]]
+  assert.deepEqual([mayInstruct(s, x, bob.me.id, room), mayInstruct(s, x, bob.me.id, other), mayInstruct(s, x, ann.me.id, room), mayInstruct(s, y, bob.me.id, room)], [false, true, true, true])
+  assert.deepEqual([mayIn(s, bob.me.id, room, 'react'), mayIn(s, bob.me.id, other, 'react')], [false, true])
+  await assert.rejects(bob.publish(id, { type: 'message.react', target: said, emoji: '🚀' }), /not allowed/)
+  await assert.rejects(send(room), /not allowed/); await assert.rejects(bob.publish(id, poll(room)), /not allowed/)
+  await write(bob, id, room, 'words are fine'); await send(other); await bob.publish(id, poll(other))
 })
 
 test('admins limit an agent, its owner cannot undo it', async () => {

@@ -3,14 +3,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ArrowUp, AtSign, Bookmark, ChartBarBig, Clapperboard, CornerUpLeft, Paperclip, Plus, RotateCw, Sparkles, X } from 'lucide-react'
 import type { FileRef } from '../../../shared/events.ts'
 import type { Gif } from '../../../main/giphy.ts'
-import { can, crewOf, inChannel, mayInstruct, type Message, type SpaceState } from '../../../shared/reducer.ts'
+import { crewOf, has, inChannel, mayIn, mayInstruct, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { ALL, EVERY, findMentions, mentionables } from '../../../shared/mentions.ts'
 import { t } from '../../../shared/i18n.ts'
 import { gist } from '../../../shared/gif.ts'
-import { act, agentsOf, bytes, call, channelTitle, draftOf, isMine, liveOf, moodOf, nameIn, publish, setDraft, show, spaceName, useStore } from '../store.ts'
+import { act, agentsOf, bytes, call, channelTitle, draftOf, isMine, liveOf, moodOf, nameIn, publish, setDraft, show, spaceName, toast, useStore } from '../store.ts'
 import { Avatar, Button, Dialog, Dot, Empty, Field } from './ui.tsx'
 import { Scene } from './art.tsx'
 import { WakeButton } from './harness.tsx'
+import { fromWho } from './people.tsx'
 import { keepPicture, Sheet, sortOf } from './viewer.tsx'
 
 /** Ready-made requests. People can add their own, which stay on this computer. */
@@ -48,7 +49,7 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
     return () => window.removeEventListener('draft', take)
   }, [channel])
   useLayoutEffect(() => { const b = box.current!; if (!b.offsetParent) return; b.style.height = '0'; b.style.height = Math.min(b.scrollHeight, 220) + 'px' }, [text])
-  const crew = agentsOf(s).filter((h) => inChannel(s, h, channel))
+  const crew = agentsOf(s).filter((h) => inChannel(s, h, channel)), files = has(s, 'files') && mayIn(s, me!.id, channel, 'files')
 
   const people = menu?.kind === '@' ? mentionables(s).filter((p) => !isMine(p.id) && p.name.toLowerCase().includes(menu.query.toLowerCase()) && (!p.harness || inChannel(s, s.harnesses[p.id], channel))).slice(0, 8) : []
   if (menu?.kind === '@' && crew.length > 1 && ALL.some((x) => x.startsWith(menu.query.toLowerCase()))) people.unshift({ id: EVERY, name: t('everyone'), harness: true })
@@ -70,7 +71,7 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
       const x = shortcuts[i]
       if (!x) { setOpen('shortcut'); return }
       // A request needs somebody to do it.
-      const h = crew.find((y) => mayInstruct(s, y, me!.id)), next = h && !findMentions(s, x.text).length ? `@${h.config.name} ${x.text}` : x.text
+      const h = crew.find((y) => mayInstruct(s, y, me!.id, channel)), next = h && !findMentions(s, x.text).length ? `@${h.config.name} ${x.text}` : x.text
       write(next); caret(next.length)
     } else { const name = people[i].name, next = text.slice(0, m.at) + name + ' ' + text.slice(m.at + m.query.length); write(next); caret(m.at + name.length + 1) }
   }
@@ -80,6 +81,7 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
     void act(p.data.arrayBuffer().then((d) => call<FileRef>('upload', s.id, p.name, d))).then((ref) => { if (ref && p.url) keepPicture(ref, p.url); set(ref ? { ref } : { failed: true }) })
   }
   const add = (list: File[]): void => {
+    if (!files) { toast('Files are off in this channel', true); return }
     const fresh = list.slice(0, 10 - picks.length).map((f): Pick => { const name = f.name || 'image.png'; return { key: ++keys, name, size: f.size, url: isPicture(name) ? URL.createObjectURL(f) : null, data: f, ref: null, failed: false } })
     setPicks((x) => [...x, ...fresh]); fresh.forEach(upload); box.current?.focus()
   }
@@ -96,8 +98,8 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
   const send = async (): Promise<void> => { if (ready && await post(text.trim(), picks.map((p) => p.ref!))) { write(''); setPicks([]) } }
 
   const mentioned = findMentions(s, text, channel).filter((id) => s.harnesses[id]).map((id) => s.harnesses[id])
-  const deaf = mentioned.find((h) => !mayInstruct(s, h, me!.id)), away = mentioned.find((h) => ['offline', 'idle'].includes(moodOf(h.id).state))
-  const listens = deaf && { owner: nameIn(s, deaf.owner), admins: t('admins'), moderators: t('moderators'), members: t('members') }[deaf.config.instruct]
+  const deaf = mentioned.find((h) => !mayInstruct(s, h, me!.id, channel)), away = mentioned.find((h) => ['offline', 'idle'].includes(moodOf(h.id).state))
+  const listens = deaf && (mayInstruct(s, deaf, me!.id) ? fromWho().find((x) => x[0] === s.channels[channel].rules.agents)![1].toLowerCase() : undefined) || deaf && { owner: nameIn(s, deaf.owner), admins: t('admins'), moderators: t('moderators'), members: t('members') }[deaf.config.instruct]
   const crowd = mentioned.length > 1 && crewOf(s, { author: me!.id, channel, mentions: mentioned.map((h) => h.id) }).filter((x) => ['listening', 'working', 'waiting'].includes(moodOf(x).state)).length > 1
   const note = deaf ? t('{name} only listens to {who}, so it won\'t act on this.', { name: deaf.config.name, who: listens! }) : !away ? crowd ? t('They sort it out backstage and send you one answer.') : null
     : moodOf(away.id).state === 'idle' ? t('{name} is open but not listening. If it doesn\'t answer, wake it up again.', { name: away.config.name })
@@ -127,11 +129,11 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
         }} />
       <div className="bar">
         <input ref={chooser} type="file" multiple hidden onChange={(e) => { add([...e.target.files!]); e.target.value = '' }} />
-        <button className="icon" title={t('Drop a file')} aria-label={t('Attach files')} onClick={() => chooser.current!.click()}><Paperclip size={17} /></button>
+        {files && <button className="icon" title={t('Drop a file')} aria-label={t('Attach files')} onClick={() => chooser.current!.click()}><Paperclip size={17} /></button>}
         {agentsOf(s).length > 0 && <button className="icon" title={t('Call an agent')} aria-label={t('Call an agent')} onClick={() => { const v = text && !/\s$/.test(text) ? `${text} @` : `${text}@`; write(v); setMenu({ kind: '@', query: '', at: v.length, pick: 0 }); caret(v.length) }}><AtSign size={17} /></button>}
         <button className="icon" title={t('Shortcuts')} aria-label={t('Shortcuts')} onClick={() => { if (text) { setOpen('shortcut'); return } write('/'); setMenu({ kind: '/', query: '', at: 1, pick: 0 }); caret(1) }}><Bookmark size={17} /></button>
         <button className="icon" title={t('Send a GIF')} aria-label={t('Send a GIF')} aria-expanded={open === 'gif'} onClick={() => setOpen(open === 'gif' ? '' : 'gif')}><Clapperboard size={17} /></button>
-        {can(s, me!.id, 'createPolls') && <button className="icon" title={t('Start a poll')} aria-label={t('Start a poll')} onClick={() => setOpen('poll')}><ChartBarBig size={18} /></button>}
+        {has(s, 'polls') && mayIn(s, me!.id, channel, 'polls') && <button className="icon" title={t('Start a poll')} aria-label={t('Start a poll')} onClick={() => setOpen('poll')}><ChartBarBig size={18} /></button>}
         <span className="grow" />{sending && <span className="loading" />}
         <button className="send" aria-label={t('Send')} disabled={!ready} onClick={() => void send()}><ArrowUp size={17} strokeWidth={2.500} /></button>
       </div>

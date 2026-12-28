@@ -187,7 +187,7 @@ test('Stop: the job ends, the agent stays in the chat', async () => {
 
 test('a new session takes the place of the old one', async () => {
   const c = await connect()
-  await post('/hook', { hook_event_name: 'PreToolUse', session_id: 'old', tool_name: 'Read', tool_input: {} })
+  await post('/hook', { hook_event_name: 'PreToolUse', session_id: 'old', tool_name: 'mcp__airflow__wait_for_messages', tool_input: {} })
   const parked = call(c, 'wait_for_messages', { timeout_seconds: 20 })
   await until(() => monitor.snapshot(h.id).state === 'listening', 'parked')
   monitor.replace(h.id)
@@ -235,6 +235,23 @@ test('live state: working tree is measured, privacy switches are respected', asy
   await call(await connect(), 'set_status', { text: 'secret work' })
   await until(() => seen.length > 0, 'bob sees state')
   assert.ok(seen.every((x) => x.text === '' && x.files.length === 0))
+})
+
+test('a session that never came into the chat is left alone, its permissions still hold', async () => {
+  const c = await connect(), mine = async (event: string, more: object = {}): Promise<any> => (await post('/hook', { hook_event_name: event, session_id: 'private', ...more })).json()
+  await call(c, 'wait_for_messages', { timeout_seconds: 0 })
+  await say(ann, id, '@claude are you free?', [h.id])
+  const before = structuredClone(monitor.snapshot(h.id).steps)
+  assert.deepEqual(await mine('PreToolUse', { tool_name: 'Read', tool_input: { file_path: 'diary.md' } }), {})
+  assert.deepEqual(monitor.snapshot(h.id).steps, before, 'what it does is not shown')
+  assert.deepEqual(await mine('Stop'), {}, 'it can stop, even with messages waiting')
+  await mine('TaskCreated', { task_id: '1', task_subject: 'Private list' })
+  assert.equal((await mine('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: 'a' } })).hookSpecificOutput.permissionDecision, 'deny')
+  // Now it joins, and it is one of the chat.
+  await mine('PreToolUse', { tool_name: 'mcp__airflow__wait_for_messages', tool_input: {} })
+  assert.equal((await mine('Stop')).decision, 'block')
+  assert.ok(!Object.values(ann.space(id).state.tasks).some((t) => t.title === 'Private list'))
+  await call(c, 'wait_for_messages', { timeout_seconds: 5 })
 })
 
 test('plain HTTP API describes itself', async () => {

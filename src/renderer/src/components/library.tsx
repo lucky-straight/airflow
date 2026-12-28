@@ -5,27 +5,42 @@ import type { Change, FileRef, SpaceEvent } from '../../../shared/events.ts'
 import type { Message, SpaceState } from '../../../shared/reducer.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
 import { gist } from '../../../shared/gif.ts'
-import { ago, bytes, clock, isMine, levelOf, jumpTo, nameIn, store } from '../store.ts'
+import { ago, bytes, clock, isMine, levelOf, jumpTo, nameIn, needsMe, store } from '../store.ts'
 import { Touched } from './activity.tsx'
 import { Scene } from './art.tsx'
 import { PollCard } from './chat.tsx'
-import { Avatar, Choice, Empty, ROLE, Select, type Option } from './ui.tsx'
+import { Avatar, Choice, Dialog, Empty, ROLE, Select, type Option } from './ui.tsx'
 import { Sheet, sortOf, usePicture, viewFile, type Sort } from './viewer.tsx'
 
 /** Everybody who did something, with their face. */
 const whoList = (s: SpaceState, ids: string[]): Option[] => [{ value: '', label: t('Everybody') }, ...ids.map((a) => ({ value: a, label: nameIn(s, a), icon: <Avatar s={s} id={a} size={18} /> }))]
 const where = (s: SpaceState, m: Message): string => `#${s.channels[m.channel]?.name ?? ''}`
+/** How a poll ended, in a word or two. */
+const ending = (m: Message): string => { const p = m.poll!; return p.status === 'closed' || p.result === null ? t('Nobody decided') : p.approval ? t(p.options[p.result]) : p.options[p.result] }
+/** What still waits for an answer is in sight, ready to vote. What is over is a list, so that a thousand of them are as easy to look through as ten. */
 export function Polls({ s }: { s: SpaceState }): ReactNode {
-  const [show, setShow] = useState<'all' | 'open' | 'done'>('all'), [kind, setKind] = useState<'all' | 'polls' | 'asks'>('all'), [who, setWho] = useState('')
-  const all = s.messages.filter((m) => m.poll && !m.deleted)
-  const list = all.filter((m) => (show === 'all' || (m.poll!.status === 'open') === (show === 'open')) && (kind === 'all' || m.poll!.approval === (kind === 'asks')) && (!who || m.author === who)).reverse()
-  const authors = [...new Set(all.map((m) => m.author))]
+  const [show, setShow] = useState<'all' | 'open' | 'done'>('all'), [kind, setKind] = useState<'all' | 'polls' | 'asks'>('all'), [who, setWho] = useState(''), [room, setRoom] = useState(''), [q, setQ] = useState(''), [limit, setLimit] = useState(60), [more, setMore] = useState(6), [seen, setSeen] = useState<string | null>(null)
+  const all = s.messages.filter((m) => m.poll && !m.deleted), words = q.trim().toLowerCase()
+  const fits = (m: Message): boolean => { const p = m.poll!; return !words || [p.question, ...p.options, p.detail, nameIn(s, m.author), where(s, m)].some((x) => x.toLowerCase().includes(words)) }
+  const list = all.filter((m) => (kind === 'all' || m.poll!.approval === (kind === 'asks')) && (!who || m.author === who) && (!room || m.channel === room) && fits(m)).reverse()
+  const open = list.filter((m) => m.poll!.status === 'open').sort((a, b) => Number(needsMe(s, b)) - Number(needsMe(s, a))), done = list.filter((m) => m.poll!.status !== 'open')
+  const authors = [...new Set(all.map((m) => m.author))], rooms = [...new Set(all.map((m) => m.channel))], waiting = show !== 'done' ? open : [], over = show !== 'open' ? done : [], one = seen ? s.index.get(seen) : undefined
+  const from = (m: Message): ReactNode => <button className="from" onClick={() => jumpTo(s.id, m)}><Avatar s={s} id={m.author} size={26} /><b>{nameIn(s, m.author)}</b><small>{where(s, m)} · {ago(m.ts)}</small></button>
   return (
-    <div className="page"><header className="top"><h1>{t('Polls')}</h1><span className="grow" />
-      {all.length > 0 && <><Select label={t('Who asked')} value={who} options={whoList(s, authors)} onChange={setWho} />
-        <Choice label={t('Kind')} value={kind} options={[['all', t('All')], ['polls', t('Polls')], ['asks', t('Permissions')]]} onChange={setKind} /><Choice label={t('State')} value={show} options={[['all', t('All')], ['open', t('Still open')], ['done', t('Decided')]]} onChange={setShow} /></>}</header>
-      {list.length > 0 && <div className="poll-wall">{list.map((m) => <article key={m.id}><button className="from" onClick={() => jumpTo(s.id, m)}><Avatar s={s} id={m.author} size={26} /><b>{nameIn(s, m.author)}</b><small>{where(s, m)} · {ago(m.ts)}</small></button><PollCard s={s} m={m} /></article>)}</div>}
-      {!list.length && <Empty art={<Scene name="vote" width={270} />} title={all.length ? t('Nothing matches') : t('No polls yet')}><p>{all.length ? t('Try other filters.') : t('When somebody asks everybody to choose, or an agent needs a yes, you find it here forever.')}</p></Empty>}</div>
+    <div className="page"><header className="top"><h1>{t('Polls')}</h1>{all.length > 0 && <label className="searchbox slim"><Search size={14} /><input placeholder={t('Find a poll')} aria-label={t('Find a poll')} value={q} onChange={(e) => { setQ(e.target.value); setLimit(60) }} /></label>}<span className="grow" />
+      {all.length > 0 && <>{rooms.length > 1 && <Select label={t('Channel')} value={room} options={[{ value: '', label: t('All channels') }, ...rooms.map((c) => ({ value: c, label: '#' + (s.channels[c]?.name ?? '') }))]} onChange={setRoom} />}<Select label={t('Who asked')} value={who} options={whoList(s, authors)} onChange={setWho} />
+        <Choice label={t('Kind')} value={kind} options={[['all', t('All')], ['polls', t('Polls')], ['asks', t('Permissions')]]} onChange={setKind} /></>}</header>
+      {all.length > 0 && <div className="chips" role="radiogroup" aria-label={t('State')}>{([['all', t('All'), list.length], ['open', t('Still open'), open.length], ['done', t('Decided'), done.length]] as const).map(([k, label, n]) => <button key={k} role="radio" aria-checked={show === k} onClick={() => setShow(k)}>{label}<em>{n}</em></button>)}</div>}
+      {waiting.length > 0 && <div className="poll-wall">{waiting.slice(0, more).map((m) => <article key={m.id}>{from(m)}<PollCard s={s} m={m} /></article>)}</div>}
+      {waiting.length > more && <button className="link more" onClick={() => setMore(more + 20)}>{t('Show {n} more that are open', { n: waiting.length - more })}</button>}
+      {over.length > 0 && <div className="log past-polls">{over.slice(0, limit).map((m, i) => {
+        const p = m.poll!, month = (x: Message): string => new Date(x.ts).toLocaleDateString(locale(), { month: 'long', year: 'numeric' }), votes = Object.keys(p.votes).length, no = p.approval && p.result === 2
+        return <div key={m.id}>{(!i || month(over[i - 1]) !== month(m)) && <h2>{month(m)}</h2>}
+          <button className="entry" title={p.question} onClick={() => setSeen(m.id)}><Avatar s={s} id={m.author} size={24} /><span><b>{p.question}</b><small>{nameIn(s, m.author)} · {where(s, m)} · {plural(votes, '{n} vote', '{n} votes')}</small></span><strong className={no ? 'no' : p.result === null || p.status === 'closed' ? 'none' : ''}>{ending(m)}</strong><time title={new Date(m.ts).toLocaleString(locale())}>{ago(m.ts)}</time></button></div>
+      })}</div>}
+      {over.length > limit && <button className="link more" onClick={() => setLimit(limit + 200)}>{t('Older')}</button>}
+      {!waiting.length && !over.length && <Empty art={<Scene name="vote" width={270} />} title={all.length ? t('Nothing matches') : t('No polls yet')}><p>{all.length ? t('Try other filters.') : t('When somebody asks everybody to choose, or an agent needs a yes, you find it here forever.')}</p></Empty>}
+      {one?.poll && <Dialog title={one.poll.approval ? t('Permission') : t('Poll')} onClose={() => setSeen(null)} foot={<><span className="grow" /><button className="button primary" onClick={() => { setSeen(null); jumpTo(s.id, one) }}><MessageCircle size={15} />{t('Show the message')}</button></>}><div className="poll-wall one"><article>{from(one)}<PollCard s={s} m={one} /></article></div></Dialog>}</div>
   )
 }
 
