@@ -57,7 +57,7 @@ const git = (...a: string[]): void => { execFileSync('git', ['-C', project, '-c'
 mkdirSync(join(project, 'src/auth'), { recursive: true })
 writeFileSync(join(project, 'src/auth/session.ts'), 'export function readSession(token: string) {\n  return JSON.parse(atob(token))\n}\n')
 writeFileSync(join(project, 'src/routes.ts'), 'export const routes = ["/", "/login"]\n')
-git('init', '-q', '-b', 'main'); git('remote', 'add', 'origin', 'https://github.com/tictacguy/airflow.git'); git('add', '.'); git('commit', '-qm', 'start'); git('switch', '-qc', 'fix/session-expiry')
+git('init', '-q', '-b', 'main'); git('remote', 'add', 'origin', 'https://github.com/lucky-straight/airflow.git'); git('add', '.'); git('commit', '-qm', 'start'); git('switch', '-qc', 'fix/session-expiry')
 
 try {
   const [a, b] = await Promise.all(profiles.map(open))
@@ -320,7 +320,7 @@ try {
       await part('Actions', '.rows'); await shot(a, 'repo-actions'); await a.locator('.rows button').first().click(); await a.locator('.jobs').waitFor(); await shot(a, 'repo-run')
       await part('Releases', '.releases'); await shot(a, 'repo-releases'); await part('Insights', '.insights'); await shot(a, 'repo-insights'); await part('Security', '.empty, .rows'); await shot(a, 'repo-security')
       await a.locator('.repo-switch > button').click(); await shot(a, 'repo-switch'); await a.locator('.repo-switch .plus').click(); await shot(a, 'add-repo'); await a.keyboard.press('Escape')
-      await call(a, 'publish', team, { type: 'repo.add', repo: 'tictacguy/this-repo-was-deleted-a-long-time-ago' }); await a.locator('.repo-switch > button').click(); await a.locator('.repo-switch .menu button', { hasText: 'deleted' }).click(); await a.locator('.gone').waitFor({ timeout: 15_000 }); await shot(a, 'repo-gone')
+      await call(a, 'publish', team, { type: 'repo.add', repo: 'lucky-straight/this-repo-was-deleted-a-long-time-ago' }); await a.locator('.repo-switch > button').click(); await a.locator('.repo-switch .menu button', { hasText: 'deleted' }).click(); await a.locator('.gone').waitFor({ timeout: 15_000 }); await shot(a, 'repo-gone')
     }
   }
   if (full) {

@@ -1,14 +1,14 @@
 {
   "name": "airflow",
   "productName": "Airflow",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "Team chat for people and their coding agents. End-to-end encrypted, works with any harness that speaks MCP.",
   "license": "PolyForm-Noncommercial-1.0.0",
-  "author": "tictacguy",
-  "homepage": "https://tictacguy.github.io/airflow/",
+  "author": "lucky-straight",
+  "homepage": "https://lucky-straight.github.io/airflow/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tictacguy/airflow.git"
+    "url": "https://github.com/lucky-straight/airflow.git"
   },
   "type": "module",
   "main": "./out/main/index.js",

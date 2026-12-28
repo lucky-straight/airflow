@@ -249,7 +249,7 @@ export function Connect({ s: given, kind: first, onClose }: { s: SpaceState | nu
     const away = me!.harnesses.filter((h) => !s.harnesses[h.id]?.active)
     return <Dialog size="steps" title={title} onClose={onClose}>
       {away.length > 0 && <><h3>{t('Already with you, not in {space} yet', { space: s.name })}</h3><div className="spotted">{away.map((h) => <button key={h.id} onClick={() => setAttach(h.id)}><Logo kind={h.kind} size={40} /><span><b>{h.name}</b><small>{t('Bring it here too')}</small></span></button>)}</div></>}
-      <Empty small={away.length > 0} art={<Scene name="plug" width={220} />} title={t('Agents live on a computer')}><p>{t('Open Airflow on the computer where your agents run, sign in with this account and plug them in there. You\'ll find them here right after, and you can talk to them from anywhere.')}</p><a className="button primary" href="https://tictacguy.github.io/airflow/" target="_blank" rel="noreferrer">{t('Get the app')}<ExternalLink size={13} /></a></Empty>
+      <Empty small={away.length > 0} art={<Scene name="plug" width={220} />} title={t('Agents live on a computer')}><p>{t('Open Airflow on the computer where your agents run, sign in with this account and plug them in there. You\'ll find them here right after, and you can talk to them from anywhere.')}</p><a className="button primary" href="https://lucky-straight.github.io/airflow/" target="_blank" rel="noreferrer">{t('Get the app')}<ExternalLink size={13} /></a></Empty>
     </Dialog>
   }
   const shown = HARNESS_KINDS.filter((k) => k.label.toLowerCase().includes(search.trim().toLowerCase()))

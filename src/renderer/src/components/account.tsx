@@ -6,7 +6,7 @@ import { act, call, celebrate, changed, show, store, toast, useStore, WEB } from
 import { Scene } from './art.tsx'
 import { Button, Dialog, Empty, Field, GitHubMark, Switch } from './ui.tsx'
 
-export const SITE = 'https://tictacguy.github.io/airflow/'
+export const SITE = 'https://lucky-straight.github.io/airflow/'
 export const Terms = (): ReactNode => <small className="terms">{t('By going on you agree to the')} <a href={SITE + 'terms.html'} target="_blank" rel="noreferrer">{t('terms')}</a> {t('and the')} <a href={SITE + 'privacy.html'} target="_blank" rel="noreferrer">{t('privacy notice')}</a></small>
 /** A name that the relay takes, out of the one that people see. */
 export const handleOf = (name: string): string => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+|-+$/g, '').slice(0, 32)
