@@ -240,4 +240,5 @@ export class HarnessHost {
     return ['Airflow', this.monitor.snapshot(h.id).state, ...limits.map((l) => `${l.label} ${Math.round(l.used)}%`)].join(' · ')
   }
 }
-const json = (res: ServerResponse, code: number, body: unknown): void => { res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body)) }
+// PowerShell 5 reads an answer that does not say its charset as Latin-1.
+const json = (res: ServerResponse, code: number, body: unknown): void => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body)) }

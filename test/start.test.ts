@@ -13,6 +13,7 @@ import { HarnessHost } from '../src/main/harness-host.ts'
 import type { LocalHarness } from '../src/main/keep.ts'
 import { Monitor } from '../src/main/monitor.ts'
 import { classifyCommand } from '../src/main/policy.ts'
+import { helper } from '../src/main/secrets.ts'
 import { lives, past } from '../src/main/sessions.ts'
 import { bodySchema } from '../src/shared/events.ts'
 import { config, say, team, tmp, until, world } from './helpers.ts'
@@ -94,7 +95,9 @@ test('a secret goes to a command and only for who may use it', async () => {
   assert.equal((await post('/secret', { name: 'SHOP_TOKEN' }, other.token)).status, 403); assert.equal((await post('/secret', { name: 'NOPE' })).status, 403)
   const c = await (await post('/api/get_context', {})).json() as any
   assert.deepEqual(c.secrets.yours, [{ name: 'SHOP_TOKEN', for: 'the shop' }]); assert.ok(!JSON.stringify(c).includes('9f'))
-  const how = c.secrets.how.match(/needs one: (.+?) NAME run/)[1], show = put(join(data, 'show.cjs'), `require('fs').writeFileSync(process.argv[2], process.env.SHOP_TOKEN + '|' + process.argv[3])`), out = join(data, 'out')
+  const how = helper(data, h, `http://127.0.0.1:${port}`), show = put(join(data, 'show.cjs'), `require('fs').writeFileSync(process.argv[2], process.env.SHOP_TOKEN + '|' + process.argv[3])`), out = join(data, 'out')
+  assert.ok(c.secrets.how.includes(`needs one: ${how} NAME run <command>`), 'the agent is told the line that is tried here')
+  assert.match((await post('/secret', { name: 'SHOP_TOKEN' })).headers.get('content-type')!, /charset=utf-8/)
   const run = (names: string): Promise<number> => new Promise((ok) => exec(`${how} ${names} run node "${show}" "${out}" "two words"`, (e) => ok(e ? Number(e.code) : 0)))
   assert.equal(await run('SHOP_TOKEN'), 0); assert.equal(readFileSync(out, 'utf8'), VALUE + '|two words'); assert.ok(ann.data.secrets[0].usedAt)
   assert.equal(await run('NOPE'), 3)
