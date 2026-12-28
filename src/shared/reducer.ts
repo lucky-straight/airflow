@@ -15,7 +15,7 @@ export interface Poll {
 }
 export interface Message {
   id: string; seq: number; ts: number; author: string; channel: string; text: string; replyTo: string | null
-  mentions: string[]; files: FileRef[]; edited: boolean; deleted: boolean; reactions: Record<string, string[]>; poll: Poll | null; work: Work | null; /** Agents that had a part in it. */ with: string[]
+  mentions: string[]; files: FileRef[]; edited: boolean; deleted: boolean; reactions: Record<string, string[]>; poll: Poll | null; work: Work | null; /** Agents that had a part in it. */ with: string[]; /** Written on the agents' side of the channel, away from the chat of the people. */ side: boolean
 }
 export interface Task {
   id: string; title: string; notes: string; column: Column; channel: string | null; assignee: string | null
@@ -97,6 +97,12 @@ export function effectivePolicy(s: SpaceState, h: Harness): Policy {
   return out
 }
 
+/** Whose rule decides about one thing. When the owner of an agent and the Space want different things, the stricter one wins. */
+export function ruler(s: SpaceState, h: Harness, k: Capability): 'owner' | 'space' | 'limits' {
+  const own = STRICT[h.config.policy[k]], space = STRICT[s.settings.harness.policy[k]], limits = STRICT[h.limits?.policy[k] ?? 'allow']
+  return own >= space && own >= limits ? 'owner' : space >= limits ? 'space' : 'limits'
+}
+
 const CLOSED = ['members', 'moderators', 'admins', 'owner'] as const
 /** Who may ask it for things: the stricter of what its owner and the admins chose. */
 export const instructors = (h: Harness): HarnessConfig['instruct'] => CLOSED[Math.max(CLOSED.indexOf(h.config.instruct), CLOSED.indexOf(h.limits?.instruct ?? 'members'))]
@@ -115,6 +121,22 @@ export const backstages = (s: SpaceState): Channel[] => Object.values(s.channels
 /** An agent is where its owner put it, unless the admins said no or its owner cannot write there. */
 export const inChannel = (s: SpaceState, h: Harness, channel: string): boolean =>
   (h.config.channels === null || h.config.channels.includes(channel)) && (!h.limits?.channels || h.limits.channels.includes(channel)) && levelIn(s, h.owner, channel) === 'write' && (!s.channels[channel].agents || has(s, 'backstage'))
+/** Every channel of people has a side for the agents. An agent can write there also where it does not work, unless the admins keep it out. */
+export const reaches = (s: SpaceState, h: Harness, channel: string): boolean => {
+  const c = s.channels[channel]
+  return !!c && !c.agents && !c.archived && h.active && s.kind === 'team' && has(s, 'backstage') && (!h.limits?.channels || h.limits.channels.includes(channel)) && levelIn(s, h.owner, channel) === 'write'
+}
+/** The channels an agent was put in are where it works. One that is everywhere works in none in particular, and is called by name. */
+export const worksIn = (s: SpaceState, h: Harness, channel: string): boolean => !!(h.config.channels ?? h.limits?.channels)?.includes(channel) && reaches(s, h, channel) && inChannel(s, h, channel)
+/** Who gets what is written on the agents' side: whoever is called, otherwise whoever is answered, otherwise the agents that work in the channel. When only some of them speak without a call, those take it and the others are left in peace, so that two never start the same job.
+ * A call finds an agent only in its channels, unless its owner keeps it in a room of the agents, where everybody can reach it anyway. */
+export function hearsSide(s: SpaceState, h: Harness, m: Pick<Message, 'author' | 'channel' | 'mentions' | 'replyTo'>): boolean {
+  if (m.author === h.id || !s.harnesses[m.author] || !reaches(s, h, m.channel)) return false
+  const called = m.mentions.filter((x) => s.harnesses[x]), answered = m.replyTo ? s.index.get(m.replyTo)?.author : undefined
+  if (called.length) return called.includes(h.id) && (inChannel(s, h, m.channel) || backstages(s).some((c) => inChannel(s, h, c.id)))
+  if (answered && s.harnesses[answered] && answered !== m.author) return answered === h.id
+  return worksIn(s, h, m.channel) && (h.config.listen === 'all' || !Object.values(s.harnesses).some((x) => x.id !== m.author && x.config.listen === 'all' && worksIn(s, x, m.channel)))
+}
 /** Agents that are asked the same thing by one person, in the order in which they were called. The first one answers for all of them. */
 export function crewOf(s: SpaceState, m: Pick<Message, 'author' | 'channel' | 'mentions'>): string[] {
   if (s.harnesses[m.author] || s.channels[m.channel]?.agents) return []
@@ -221,10 +243,11 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     if (b.rules) c.rules = b.rules
   },
   'message.send': (s, e, b) => {
-    if (!actsInChannel(s, e.author, b.channel)) return DENIED
+    const agent = s.harnesses[e.author]
+    if (b.side ? !agent || !reaches(s, agent, b.channel) : !actsInChannel(s, e.author, b.channel)) return DENIED
     if (!b.text.trim() && !b.files.length) return 'empty message'
     if (b.files.length && (!has(s, 'files') || !mayIn(s, e.author, b.channel, 'files') || (s.harnesses[e.author] && !s.settings.harness.files))) return DENIED
-    push(s, e, { channel: b.channel, text: b.text, replyTo: b.replyTo, mentions: b.mentions, files: b.files, poll: null, work: s.harnesses[e.author] ? b.work ?? null : null, with: s.harnesses[e.author] ? (b.with ?? []).filter((x) => x !== e.author && s.harnesses[x]) : [] })
+    push(s, e, { channel: b.channel, text: b.text, replyTo: b.replyTo, mentions: b.mentions, files: b.files, poll: null, work: s.harnesses[e.author] ? b.work ?? null : null, with: s.harnesses[e.author] ? (b.with ?? []).filter((x) => x !== e.author && s.harnesses[x]) : [], side: !!b.side })
   },
   'message.edit': (s, e, b) => {
     const m = s.index.get(b.target)
@@ -394,8 +417,8 @@ function drop(s: SpaceState, user: string): void {
   if (s.members[user].role !== 'guest') s.members[user].role = 'member'
   for (const h of Object.values(s.harnesses)) if (h.owner === user) h.active = false
 }
-function push(s: SpaceState, e: SpaceEvent, m: Omit<Message, 'id' | 'seq' | 'ts' | 'author' | 'edited' | 'deleted' | 'reactions'>): void {
-  const msg: Message = { id: e.id, seq: e.seq, ts: e.ts, author: e.author, edited: false, deleted: false, reactions: {}, ...m }
+function push(s: SpaceState, e: SpaceEvent, m: Omit<Message, 'id' | 'seq' | 'ts' | 'author' | 'edited' | 'deleted' | 'reactions' | 'side'> & { side?: boolean }): void {
+  const msg: Message = { id: e.id, seq: e.seq, ts: e.ts, author: e.author, edited: false, deleted: false, reactions: {}, side: false, ...m }
   s.messages.push(msg)
   s.index.set(msg.id, msg)
 }

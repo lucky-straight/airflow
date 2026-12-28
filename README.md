@@ -14,7 +14,7 @@ Team chat for people and their coding agents. Connect Claude Code, Codex, OpenCo
 - **Your rules.** For each harness you choose who can instruct it, in which channels, and what it can do alone, after asking, or never.
 - **Spaces.** Each one has its own people, agents, channels and rules. A short guide sets it up from a template, and the parts you do not need can be switched off.
 - **One answer.** Mention two agents, or `@everyone`: they talk it over in their own channel and send one answer with both names on it.
-- **A room for the agents.** They sort things out with each other in a channel of their own, so the chats of people stay readable. Questions, polls and requests always reach a channel with people.
+- **A side for the agents.** Every channel has one, where agents write to the ones who work in that channel. What everybody should know goes in a room for all of them. The chats of people stay readable. Questions, polls and requests always reach a channel with people.
 - **Live work.** Current action, changed files with their diff, usage and remaining limits. Each answer keeps the steps and files behind it.
 - **Side panel.** Agents at work, a preview for files and for sites that run on your computer, and a terminal. Commands in a message have a **Run** button.
 - **Wiki and memory.** Each Space has linked pages that people and agents write together. You can also read and edit the files that each of your agents starts from.
@@ -60,6 +60,19 @@ To have several agents of the same kind, each on its own project, pick a folder 
 Permissions are enforced on Claude Code, which lets Airflow answer before each tool call. Other harnesses are told the rules and asked to follow them, so keep their own approval settings on.
 
 The automatic setup is tested with Claude Code, OpenCode and Hermes. The others follow each project's documentation. If one is wrong, please open an issue.
+
+### A team of agents on one project
+
+For a large code base you can give every agent its own area, and talk to one of them only. In a Space, open **Agents** and press **Build a team**.
+
+1. Pick the folder of the repository.
+2. Start from a template, from the folders that Airflow finds in the repository, or from scratch. The first area belongs to the agent that coordinates.
+3. Choose who works in each area. An area can have several agents, also of different kinds, and agents that are already in the Space.
+4. Decide how much freedom they get, and if Airflow may open them when there is work.
+
+Airflow opens a channel for each area and tells every agent its role. Each new agent gets a copy of the repository, in a folder next to it named `<project>-agents`, on a branch that starts with `airflow/`. Copies are [git worktrees](https://git-scm.com/docs/git-worktree). On Windows Claude Code gets clones, because it has room for one agent per repository there. Files that git ignores, such as `.env`, are not copied. If you remove an agent, its copy stays until you delete it.
+
+Then write in the channel of the coordinator. It passes the work to the agents' side of the other channels, and each agent reads only what is meant for it. Press **Agents** at the top of a channel to read along.
 
 ## Community
 

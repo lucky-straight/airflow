@@ -42,6 +42,7 @@ const Log = later(() => import('./components/library.tsx').then((m) => m.Log))
 const AppSettings = later(() => import('./components/settings.tsx').then((m) => m.AppSettings))
 const SpaceSettings = later(() => import('./components/settings.tsx').then((m) => m.SpaceSettings))
 const Invite = later(() => import('./components/settings.tsx').then((m) => m.Invite))
+const Team = later(() => import('./components/team.tsx').then((m) => m.Team))
 const Connect = later(() => import('./components/connect.tsx').then((m) => m.Connect))
 const NewSpace = later(() => import('./components/newspace.tsx').then((m) => m.NewSpace))
 const Welcome = lazy(() => import('./components/welcome.tsx').then((m) => ({ default: m.Welcome })))
@@ -53,7 +54,7 @@ const Tour = lazy(() => import('./components/welcome.tsx').then((m) => ({ defaul
 const Splash = (): ReactNode => <div className="full splash drag"><AppMark size={52} /></div>
 type SpaceTab = 'look' | 'people'
 export function App(): ReactNode {
-  const { ready, me, toast, link, view, connect, add, building, waker, settings, tour, fresh, jump, spaces, viewer, diff, agent, person, room, nav } = useStore()
+  const { ready, me, toast, link, view, connect, team: squad, add, building, waker, settings, tour, fresh, jump, spaces, viewer, diff, agent, person, room, nav } = useStore()
   const [invite, setInvite] = useState<string | null>(null), [team, setTeam] = useState<{ id: string; tab: SpaceTab } | null>(null)
   useEffect(() => { const d = document.documentElement.dataset; d.theme = me?.theme ?? 'system'; d.platform = me?.platform ?? (navigator.platform.startsWith('Mac') ? 'darwin' : '') }, [me?.theme, me?.platform])
   useEffect(() => { if (me) (window.requestIdleCallback ?? setTimeout)(() => { for (const l of loads) void l(); void scan() }, { timeout: 4000 }) }, [!!me])
@@ -96,6 +97,7 @@ export function App(): ReactNode {
         {connect && <Connect key={'plug' + connect.kind} s={spaces.get(connect.space ?? '') ?? null} kind={connect.kind} onClose={() => show({ connect: null })} />}
         {team && spaces.has(team.id) && <SpaceSettings s={spaces.get(team.id)!} first={team.tab} onClose={() => setTeam(null)} />}
         {invite && spaces.has(invite) && <Invite s={spaces.get(invite)!} onClose={() => setInvite(null)} />}
+        {squad && spaces.has(squad.space) && <Team s={spaces.get(squad.space)!} onClose={() => show({ team: null })} />}
         {building && <NewSpace onClose={() => show({ building: false })} />}
         {tour && <Tour last={t('Got it')} onDone={() => show({ tour: false })} />}
       </Suspense>

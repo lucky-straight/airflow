@@ -195,9 +195,17 @@ try {
   await a.locator('.touched', { hasText: 'NOTES.md' }).first().click(); await a.locator('.look h1').waitFor(); await shot(a, 'viewer'); await a.locator('.dock-tabs').getByRole('tab', { name: 'Agents' }).click()
   await call(a, 'publish', team, { type: 'message.pin', target: fix.id, on: true })
   const ask = cl.tool('hook', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push -u origin fix/session-expiry' }, session_id: 'demo', cwd: project }, '/')
+  ask.catch(() => {}) // Or it would hide what really went wrong.
   await a.getByRole('button', { name: 'Approve', exact: true }).waitFor()
   await a.locator('.hcard .changes li').first().waitFor({ timeout: 12_000 })
   await shot(a, 'chat')
+  if (full) {
+    // An agent gets a channel of its own, and another one writes to it there.
+    await a.getByTitle('Channel settings').click(); await a.getByRole('switch', { name: 'claude works here' }).check(); await sleep(400); await shot(a, 'channel-agents'); await a.keyboard.press('Escape')
+    await co.tool('send_message', { channel: 'backend', to_agents: true, text: 'The orders query is ready. Can you check that it does not slow down the sign-in?' }); await cl.tool('wait_for_messages', { timeout_seconds: 5 })
+    await cl.tool('send_message', { text: 'It is fine: 12 ms more in the worst case. I left a note in the pull request.' })
+    await a.locator('.sides').getByRole('radio', { name: 'Agents' }).click(); await a.getByText('This side is for the agents').waitFor(); await shot(a, 'agents-side'); await a.locator('.sides').getByRole('radio', { name: 'Chat' }).click()
+  }
   // The same account in a browser and on a phone. Needs the web app built for this relay, and a Chromium:
   // AIRFLOW_WEB_RELAY=ws://localhost:47990 npm run build:web, then CHROME=<path>
   if (process.env.CHROME && existsSync('out/web/index.html')) {
@@ -210,6 +218,7 @@ try {
       await p.goto(`http://localhost:${(web.address() as AddressInfo).port}/`); await p.locator('input[name=username]').fill('marta'); await p.locator('input[name=password]').fill('correct horse battery'); await p.getByRole('button', { name: 'Let me in' }).click()
       await p.locator('.app').waitFor(); await p.locator('.rail .pic', { hasText: '💎' }).or(p.getByRole('button', { name: 'Tidepool' })).first().click(); await p.locator('.side .item', { hasText: 'backend' }).click(); await p.locator('.bubble').first().waitFor(); await sleep(900)
       await p.getByText('I am adding a refresh').first().evaluate((x) => x.closest('.msg')!.scrollIntoView({ block: 'start' })); await p.addStyleTag({ content: '.cards { display: none }' }); await shot(p, name)
+      if (full) { await p.locator('.sides').getByRole('radio', { name: 'Agents' }).click(); await shot(p, name + '-agents-side') }
     }
     await browser.close(); web.close()
   }
@@ -245,6 +254,8 @@ try {
     await cl.tool('set_timer', { name: 'Morning report', note: 'Say what changed since yesterday', daily_at: '09:00', days: [1, 2, 3, 4, 5] }); await cl.tool('set_timer', { name: 'Look at the build', note: 'Is it green?', every_minutes: 30 })
     await a.locator('.side .item', { hasText: 'claude' }).first().click(); await a.locator('dialog .profile-card').waitFor(); await shot(a, 'agent-now'); await a.locator('.timers').scrollIntoViewIfNeeded(); await shot(a, 'agent-timers')
     await a.getByRole('tab', { name: 'Rules' }).click(); await shot(a, 'agent-rules'); await a.locator('dialog .select > button').first().click(); await shot(a, 'agent-spaces'); await a.keyboard.press('Escape')
+    const rules = (await call(a, 'boot')).spaces.find((x: any) => x.id === team).events.findLast((e: any) => e.body.type === 'space.update' && e.body.settings)?.body.settings
+    if (rules) { await call(a, 'publish', team, { type: 'space.update', settings: { ...rules, harness: { ...rules.harness, policy: { ...rules.harness.policy, push: 'deny', network: 'ask' } } } }); await a.locator('.policy').scrollIntoViewIfNeeded(); await shot(a, 'agent-conflict'); await call(a, 'publish', team, { type: 'space.update', settings: rules }) }
     await a.getByRole('tab', { name: 'Folder and setup' }).click(); await a.getByRole('button', { name: 'Unplug for good' }).click(); await shot(a, 'agent-setup'); await a.keyboard.press('Escape')
   }
   if (full) {
@@ -280,6 +291,18 @@ try {
     await say(a, '@claude @codex which database should we use?', [cl.id, co.id]); await both
     await co.tool('send_message', { text: 'SQLite is enough for now, the orders fit in memory.' }); const one = await cl.tool('send_message', { text: 'We looked at it together: **SQLite now**, Postgres when a second server shows up.' }); if (one.sent === false) await cl.tool('send_message', { text: 'We looked at it together: **SQLite now**, Postgres when a second server shows up.' })
     await a.locator('.who.crowd').waitFor(); await shot(a, 'joint'); await side('backstage'); await shot(a, 'joint-backstage')
+  }
+  if (full) {
+    // A team on one repository, built from the folders that are in it.
+    const shop = join(mkdtempSync(join(tmpdir(), 'airflow-shop-')), 'tidepool'); for (const f of ['apps/web', 'apps/api', 'packages/ui']) { mkdirSync(join(shop, f), { recursive: true }); writeFileSync(join(shop, f, 'index.ts'), 'export {}\n') }
+    for (const x of [['init', '-b', 'main'], ['add', '.'], ['-c', 'user.email=marta@example.com', '-c', 'user.name=Marta', 'commit', '-m', 'first']]) execFileSync('git', x, { cwd: shop, stdio: 'ignore' })
+    await apps[0].evaluate(({ dialog }, dir) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [dir] })) as never }, shop)
+    await a.locator('.side .item', { hasText: 'Agents' }).first().click(); await a.getByRole('button', { name: 'Build a team' }).click(); const team_ = a.locator('dialog'), on = (name: string): Promise<void> => team_.getByRole('button', { name, exact: true }).click()
+    await team_.locator('.folder').click(); await team_.locator('.folder.set').waitFor(); await shot(a, 'team-project'); await on('Next')
+    await shot(a, 'team-kinds'); await team_.getByRole('radio', { name: /What is in tidepool/ }).click(); await on('Next')
+    await team_.locator('.areas section').nth(1).getByRole('button', { name: 'Add an agent' }).click(); await shot(a, 'team-pick'); await team_.getByRole('option', { name: 'A new Codex' }).click(); await shot(a, 'team-areas'); await on('Next')
+    await shot(a, 'team-rules'); await on('Build the team'); await sleep(900); await shot(a, 'team-building')
+    await team_.getByText('Your team is ready!').waitFor({ timeout: 20_000 }); await sleep(2200); await shot(a, 'team-ready'); await team_.getByRole('button', { name: /^Take me to/ }).click(); await shot(a, 'team-coord')
   }
   for (const n of ['Polls', 'Files', 'Log']) { await a.locator('.item', { hasText: n }).first().click(); await shot(a, n.toLowerCase()) }
   if (full) { await call(a, 'settings', { theme: 'dark' }); for (const n of ['Agents', 'Board', 'Polls', 'Files', 'Log', 'Repos']) { await a.locator('.item', { hasText: n }).first().click(); await shot(a, n.toLowerCase() + '-dark') } await a.getByRole('button', { name: 'My agents' }).first().click(); await shot(a, 'my-agents-dark'); await call(a, 'settings', { theme: 'light' }); await shot(a, 'my-agents'); await a.locator('.rail').getByLabel('Tidepool').click() }

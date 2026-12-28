@@ -175,7 +175,8 @@ export function projectOf(dir: string): string {
     at = up
   }
 }
-const siblings = (h: LocalHarness, all: LocalHarness[]): LocalHarness[] => all.filter((x) => x.kind === 'claude-code' && x.id !== h.id && x.dir && h.dir && x.auto && projectOf(x.dir) === projectOf(h.dir))
+/** The others that are set up in the same repository. One that was already taken out does not count, even if it is still in the list. */
+const siblings = (h: LocalHarness, all: LocalHarness[]): LocalHarness[] => all.filter((x) => x.kind === 'claude-code' && x.id !== h.id && x.dir && h.dir && x.auto && projectOf(x.dir) === projectOf(h.dir) && read(join(x.dir, CLAUDE_FILE)).includes(x.token))
 /** Two of them in one repository share one entry, so the entry asks this script which key goes with the folder it was opened in. */
 function keyScript(m: Machine, list: LocalHarness[]): string {
   const file = join(m.data, 'claude-key.sh')

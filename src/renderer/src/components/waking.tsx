@@ -25,7 +25,7 @@ export function Waking({ id }: { id: string }): ReactNode {
   const say: Record<WakeStep, string> = {
     line: t('The line between us went dead while Airflow was closed. Pulling a new one'), window: t('Opening its window behind this one'), boot: t('{name} is getting out of bed', { name }),
     hello: t('Knock knock. It found our door'), in: t('{name} is in, and it\'s all ears', { name }), closed: t('It opened and closed again'), quiet: t('Still not a word. Its window may be waiting for you'),
-    trust: t('First time in this folder: its window asks if you trust it. Say yes and it comes in')
+    trust: t('First time in this folder: its window asks if you trust it. Pick Yes with the arrows, because Enter alone closes it')
   }
   const began = w.steps[0]?.at ?? Date.now(), since = last ? Math.floor((Date.now() - last.at) / 1000) : 0
   const bad = step === 'closed' || step === 'quiet'

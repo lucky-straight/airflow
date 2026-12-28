@@ -39,7 +39,7 @@ export function join(engine: Engine, monitor: Monitor, h: LocalHarness, space: S
   on.set(h.id, m.id)
   return c.all.length > 1 ? c : null
 }
-export const answerOf = (s: SpaceState, c: Crew): Message | undefined => s.messages.find((m) => m.seq > c.seq && m.author === c.lead && m.channel === c.channel && !m.poll && !m.deleted)
+export const answerOf = (s: SpaceState, c: Crew): Message | undefined => s.messages.find((m) => m.seq > c.seq && m.author === c.lead && m.channel === c.channel && !m.side && !m.poll && !m.deleted)
 /** The shared job of an agent, while it still matters for what it writes in that channel. */
 export function crewFor(engine: Engine, monitor: Monitor, h: LocalHarness, channel: string): Crew | null {
   const c = crewsOf(engine).get(on.get(h.id) ?? ''), s = c && engine.spaces.get(c.space)?.state

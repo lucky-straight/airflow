@@ -237,6 +237,16 @@ test('live state: working tree is measured, privacy switches are respected', asy
   assert.ok(seen.every((x) => x.text === '' && x.files.length === 0))
 })
 
+test('a job that runs fast is told to the others in few messages, and the last step arrives', async () => {
+  const seen: string[] = [], hear = (_s: string, _a: string, l: { type: string; text?: string }): void => { if (l.type === 'harness') seen.push(l.text!) }
+  await ann.attach(id, h.id, config('claude')); bob.on('live', hear)
+  for (let i = 0; i < 40; i++) monitor.set(h.id, { state: 'working', text: `step ${i}` })
+  assert.equal(monitor.snapshot(h.id).text, 'step 39', 'your own window has it at once')
+  await until(() => seen.at(-1) === 'step 39', 'bob sees the last step')
+  assert.ok(seen.length < 10, `${seen.length} messages for 40 steps`); bob.off('live', hear)
+  monitor.set(h.id, { state: 'idle', text: '' }); await ann.attach(id, h.id, config('claude', { shareActivity: false }))
+})
+
 test('a session that never came into the chat is left alone, and one that came in keeps its limits', async () => {
   const c = await connect(), mine = async (event: string, more: object = {}): Promise<any> => (await post('/hook', { hook_event_name: event, session_id: 'private', ...more })).json()
   await call(c, 'wait_for_messages', { timeout_seconds: 0 })

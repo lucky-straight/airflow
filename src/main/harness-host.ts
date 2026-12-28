@@ -15,7 +15,7 @@ import { answered, ask, focus, greeted, INSTRUCTIONS, knocking, overheard, pendi
 import { follow, forget, gather, handovers, keepsCards } from './jobs.ts'
 import { classify, judge } from './policy.ts'
 import { HELLO } from '../shared/harnesses.ts'
-import { approved, effectivePolicy } from '../shared/reducer.ts'
+import { approved, effectivePolicy, ruler, type Harness, type SpaceState } from '../shared/reducer.ts'
 import type { Capability, Live, SpaceEvent } from '../shared/events.ts'
 
 
@@ -25,6 +25,8 @@ const HOUR = 3_600_000
 const hash = (s: string): Buffer => createHash('sha256').update(s).digest()
 class HttpError extends Error { readonly code: number; constructor(code: number, m: string) { super(m); this.code = code } }
 
+/** So that an agent can tell people where to change it. */
+const blames = (s: SpaceState, h: Harness, k: Capability): string => ({ owner: 'Its owner decided this, in the rules of the agent.', space: `This is a rule of the Space ${s.name} for every agent, and its admins can change it.`, limits: `The admins of the Space ${s.name} decided this for you.` })[ruler(s, h, k)]
 export class HarnessHost {
   private server: Server
   private engine: Engine
@@ -186,7 +188,7 @@ export class HarnessHost {
     if (!home) return {}
     const { verdict, capability } = judge(effectivePolicy(home.space.state, home.space.state.harnesses[h.id]), needs)
     if (verdict === 'allow') return {}
-    if (verdict === 'deny') return answer('deny', `Airflow: "${capability}" is not allowed in this chat.`)
+    if (verdict === 'deny') return answer('deny', `Airflow: "${capability}" is not allowed here. ${blames(home.space.state, home.space.state.harnesses[h.id], capability!)}`)
     const grant = `${h.id}|${home.space.id}|${capability}`
     if ((this.grants.get(grant) ?? 0) > Date.now()) return answer('allow', 'Approved in Airflow for one hour.')
 

@@ -2,11 +2,12 @@
 import { useState, type ReactNode } from 'react'
 import { Bot, Hash, Lock, MessageCircle } from 'lucide-react'
 import type { Access, From, Level, Perm, Role, RoomRules } from '../../../shared/events.ts'
-import { activeMembers, atLeast, can, DEFAULT_SETTINGS, levelIn, type SpaceState } from '../../../shared/reducer.ts'
+import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, levelIn, worksIn, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { t } from '../../../shared/i18n.ts'
-import { act, call, channelsOf, isMine, nameIn, openChannel, show, store, toast, useStore } from '../store.ts'
+import { act, agentsOf, call, channelsOf, isMine, nameIn, openChannel, show, store, toast, useStore } from '../store.ts'
+import { placed } from './connect.tsx'
 import { Scene } from './art.tsx'
-import { Avatar, Button, Choice, Dialog, Empty, Field, ROLE, Select, Sure } from './ui.tsx'
+import { Avatar, Button, Choice, Dialog, Empty, Field, Logo, ROLE, Select, Sure, Toggle } from './ui.tsx'
 
 const RANK: Role[] = ['guest', 'member', 'moderator', 'admin', 'owner']
 /** Everybody decides only about people below their own place. */
@@ -59,6 +60,14 @@ export function AccessEditor({ s, value, onChange, disabled }: { s: SpaceState; 
       <p className="muted">{t('Admins can get in everywhere. Agents go where their owner can write.')}</p></>
   )
 }
+/** The agents that have this channel as their place. Each one is moved by its owner. */
+function Workers({ s, id }: { s: SpaceState; id: string }): ReactNode {
+  const list = agentsOf(s).filter((h) => isMine(h.owner) || worksIn(s, h, id))
+  if (!list.length) return null
+  const put = (h: Harness, on: boolean): void => { void act(call('publish', s.id, { type: 'harness.update', harness: h.id, config: placed(s, h, id, on) })) }
+  return <><h3>{t('Agents who work here')}</h3><p className="muted">{t('The first one answers here without being called by name, the next ones when somebody calls them. Other agents find them here too, and what they tell each other stays on the agents\' side.')}</p>
+    <div className="people">{list.map((h) => <div key={h.id}><Logo kind={h.config.kind} size={30} /><span>{h.config.name}<small>{h.config.channels ? channelsOf(s).filter((c) => !c.agents && h.config.channels!.includes(c.id)).map((c) => '#' + c.name).join(', ') || t('Nowhere yet') : t('In every channel, when somebody calls it')}</small></span>{isMine(h.owner) ? <Toggle on={h.config.channels !== null && h.config.channels.includes(id)} label={t('{name} works here', { name: h.config.name })} onChange={(on) => put(h, on)} /> : <span className="muted here">{t('Works here')}</span>}</div>)}</div></>
+}
 export function ChannelWindow({ s, id, onClose }: { s: SpaceState; id: string; onClose: () => void }): ReactNode {
   useStore()
   const c = s.channels[id], admin = atLeast(s, store.me!.id, 'admin'), edits = can(s, store.me!.id, 'createChannels')
@@ -79,6 +88,7 @@ export function ChannelWindow({ s, id, onClose }: { s: SpaceState; id: string; o
       foot={(edits || admin) && <>{edits && !last && <Sure ask={t('Archive')} yes={t('Yes, archive')} run={() => call('publish', s.id, { type: 'channel.update', channel: id, archived: true }).then(onClose)} />}<span className="grow" /><Button kind="primary" disabled={!name.trim() || (!words && !doors && !limits)} run={save}>{t('Save')}</Button></>}>
       <Field label={t('Name')}><input disabled={!edits} value={name} maxLength={80} onChange={(e) => setName(e.target.value.toLowerCase().replace(/\s+/g, '-'))} /></Field>
       <Field label={t('What\'s it about?')} hint={t('Agents read this too, so it helps them stay on topic')}><input disabled={!edits} value={topic} maxLength={300} onChange={(e) => setTopic(e.target.value)} /></Field>
+      {!c.agents && has(s, 'backstage') && <Workers s={s} id={id} />}
       <h3>{t('Who gets in')}</h3>
       <AccessEditor s={s} value={access} onChange={setAccess} disabled={!admin} />
       {admin && locked && <p className="alert">{c.access ? t('It has keys of its own: whoever is locked out can\'t open what gets written here.') : t('From now on it gets keys of its own. What was written before is hidden from whoever is locked out, but their computer already received it.')}</p>}
