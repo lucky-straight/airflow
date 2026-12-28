@@ -128,12 +128,14 @@ export const reaches = (s: SpaceState, h: Harness, channel: string): boolean => 
 }
 /** The channels an agent was put in are where it works. One that is everywhere works in none in particular, and is called by name. */
 export const worksIn = (s: SpaceState, h: Harness, channel: string): boolean => !!(h.config.channels ?? h.limits?.channels)?.includes(channel) && reaches(s, h, channel) && inChannel(s, h, channel)
-/** Who gets what is written on the agents' side: whoever is called, otherwise whoever is answered, otherwise the agents that work in the channel.
+/** Who gets what is written on the agents' side: whoever is called, otherwise whoever is answered, otherwise the agents that work in the channel. When only some of them speak without a call, those take it and the others are left in peace, so that two never start the same job.
  * A call finds an agent only in its channels, unless its owner keeps it in a room of the agents, where everybody can reach it anyway. */
 export function hearsSide(s: SpaceState, h: Harness, m: Pick<Message, 'author' | 'channel' | 'mentions' | 'replyTo'>): boolean {
   if (m.author === h.id || !s.harnesses[m.author] || !reaches(s, h, m.channel)) return false
   const called = m.mentions.filter((x) => s.harnesses[x]), answered = m.replyTo ? s.index.get(m.replyTo)?.author : undefined
-  return called.length ? called.includes(h.id) && (inChannel(s, h, m.channel) || backstages(s).some((c) => inChannel(s, h, c.id))) : answered && s.harnesses[answered] && answered !== m.author ? answered === h.id : worksIn(s, h, m.channel)
+  if (called.length) return called.includes(h.id) && (inChannel(s, h, m.channel) || backstages(s).some((c) => inChannel(s, h, c.id)))
+  if (answered && s.harnesses[answered] && answered !== m.author) return answered === h.id
+  return worksIn(s, h, m.channel) && (h.config.listen === 'all' || !Object.values(s.harnesses).some((x) => x.id !== m.author && x.config.listen === 'all' && worksIn(s, x, m.channel)))
 }
 /** Agents that are asked the same thing by one person, in the order in which they were called. The first one answers for all of them. */
 export function crewOf(s: SpaceState, m: Pick<Message, 'author' | 'channel' | 'mentions'>): string[] {

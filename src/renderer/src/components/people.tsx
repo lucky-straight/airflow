@@ -5,6 +5,7 @@ import type { Access, From, Level, Perm, Role, RoomRules } from '../../../shared
 import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, levelIn, worksIn, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { t } from '../../../shared/i18n.ts'
 import { act, agentsOf, call, channelsOf, isMine, nameIn, openChannel, show, store, toast, useStore } from '../store.ts'
+import { placed } from './connect.tsx'
 import { Scene } from './art.tsx'
 import { Avatar, Button, Choice, Dialog, Empty, Field, Logo, ROLE, Select, Sure, Toggle } from './ui.tsx'
 
@@ -63,11 +64,8 @@ export function AccessEditor({ s, value, onChange, disabled }: { s: SpaceState; 
 function Workers({ s, id }: { s: SpaceState; id: string }): ReactNode {
   const list = agentsOf(s).filter((h) => isMine(h.owner) || worksIn(s, h, id))
   if (!list.length) return null
-  const put = (h: Harness, on: boolean): void => {
-    const rooms = h.config.channels ?? channelsOf(s).filter((c) => c.agents).map((c) => c.id), next = on ? [...rooms, id] : rooms.filter((x) => x !== id), people = next.some((x) => !s.channels[x]?.agents)
-    void act(call('publish', s.id, { type: 'harness.update', harness: h.id, config: { ...h.config, channels: people ? next : null, listen: people ? 'all' : 'mentions' } }))
-  }
-  return <><h3>{t('Agents who work here')}</h3><p className="muted">{t('They answer in this channel without being called by name, and other agents find them here. What agents tell each other stays on the agents\' side.')}</p>
+  const put = (h: Harness, on: boolean): void => { void act(call('publish', s.id, { type: 'harness.update', harness: h.id, config: placed(s, h, id, on) })) }
+  return <><h3>{t('Agents who work here')}</h3><p className="muted">{t('The first one answers here without being called by name, the next ones when somebody calls them. Other agents find them here too, and what they tell each other stays on the agents\' side.')}</p>
     <div className="people">{list.map((h) => <div key={h.id}><Logo kind={h.config.kind} size={30} /><span>{h.config.name}<small>{h.config.channels ? channelsOf(s).filter((c) => !c.agents && h.config.channels!.includes(c.id)).map((c) => '#' + c.name).join(', ') || t('Nowhere yet') : t('In every channel, when somebody calls it')}</small></span>{isMine(h.owner) ? <Toggle on={h.config.channels !== null && h.config.channels.includes(id)} label={t('{name} works here', { name: h.config.name })} onChange={(on) => put(h, on)} /> : <span className="muted here">{t('Works here')}</span>}</div>)}</div></>
 }
 export function ChannelWindow({ s, id, onClose }: { s: SpaceState; id: string; onClose: () => void }): ReactNode {

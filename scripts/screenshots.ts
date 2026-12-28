@@ -292,6 +292,18 @@ try {
     await co.tool('send_message', { text: 'SQLite is enough for now, the orders fit in memory.' }); const one = await cl.tool('send_message', { text: 'We looked at it together: **SQLite now**, Postgres when a second server shows up.' }); if (one.sent === false) await cl.tool('send_message', { text: 'We looked at it together: **SQLite now**, Postgres when a second server shows up.' })
     await a.locator('.who.crowd').waitFor(); await shot(a, 'joint'); await side('backstage'); await shot(a, 'joint-backstage')
   }
+  if (full) {
+    // A team on one repository, built from the folders that are in it.
+    const shop = join(mkdtempSync(join(tmpdir(), 'airflow-shop-')), 'tidepool'); for (const f of ['apps/web', 'apps/api', 'packages/ui']) { mkdirSync(join(shop, f), { recursive: true }); writeFileSync(join(shop, f, 'index.ts'), 'export {}\n') }
+    for (const x of [['init', '-b', 'main'], ['add', '.'], ['-c', 'user.email=marta@example.com', '-c', 'user.name=Marta', 'commit', '-m', 'first']]) execFileSync('git', x, { cwd: shop, stdio: 'ignore' })
+    await apps[0].evaluate(({ dialog }, dir) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [dir] })) as never }, shop)
+    await a.locator('.side .item', { hasText: 'Agents' }).first().click(); await a.getByRole('button', { name: 'Build a team' }).click(); const team_ = a.locator('dialog'), on = (name: string): Promise<void> => team_.getByRole('button', { name, exact: true }).click()
+    await team_.locator('.folder').click(); await team_.locator('.folder.set').waitFor(); await shot(a, 'team-project'); await on('Next')
+    await shot(a, 'team-kinds'); await team_.getByRole('radio', { name: /What is in tidepool/ }).click(); await on('Next')
+    await team_.locator('.areas section').nth(1).getByRole('button', { name: 'Add an agent' }).click(); await shot(a, 'team-pick'); await team_.getByRole('option', { name: 'A new Codex' }).click(); await shot(a, 'team-areas'); await on('Next')
+    await shot(a, 'team-rules'); await on('Build the team'); await sleep(900); await shot(a, 'team-building')
+    await team_.getByText('Your team is ready!').waitFor({ timeout: 20_000 }); await sleep(2200); await shot(a, 'team-ready'); await team_.getByRole('button', { name: /^Take me to/ }).click(); await shot(a, 'team-coord')
+  }
   for (const n of ['Polls', 'Files', 'Log']) { await a.locator('.item', { hasText: n }).first().click(); await shot(a, n.toLowerCase()) }
   if (full) { await call(a, 'settings', { theme: 'dark' }); for (const n of ['Agents', 'Board', 'Polls', 'Files', 'Log', 'Repos']) { await a.locator('.item', { hasText: n }).first().click(); await shot(a, n.toLowerCase() + '-dark') } await a.getByRole('button', { name: 'My agents' }).first().click(); await shot(a, 'my-agents-dark'); await call(a, 'settings', { theme: 'light' }); await shot(a, 'my-agents'); await a.locator('.rail').getByLabel('Tidepool').click() }
   await a.getByTitle('Space settings').click(); await shot(a, 'space-settings')

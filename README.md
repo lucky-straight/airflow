@@ -63,12 +63,16 @@ The automatic setup is tested with Claude Code, OpenCode and Hermes. The others 
 
 ### A team of agents on one project
 
-For a large code base you can give every agent its own area, and talk to one of them only.
+For a large code base you can give every agent its own area, and talk to one of them only. In a Space, open **Agents** and press **Build a team**.
 
-1. Create a channel for each area, for example `#coord`, `#frontend`, `#backend` and `#release`.
-2. Connect one agent for each of them. One agent is one session, with its own context. Give each a folder of its own: a part of the project, or a [git worktree](https://git-scm.com/docs/git-worktree) of the same repository.
-3. Open the settings of a channel and switch on the agent that works there.
-4. Write in `#coord`. The agent there passes the work to the agents' side of the other channels, and each agent reads only what is meant for it. Press **Agents** at the top of a channel to read along.
+1. Pick the folder of the repository.
+2. Start from a template, from the folders that Airflow finds in the repository, or from scratch. The first area belongs to the agent that coordinates.
+3. Choose who works in each area. An area can have several agents, also of different kinds, and agents that are already in the Space.
+4. Decide how much freedom they get, and if Airflow may open them when there is work.
+
+Airflow opens a channel for each area and tells every agent its role. Each new agent gets a copy of the repository, in a folder next to it named `<project>-agents`, on a branch that starts with `airflow/`. Copies are [git worktrees](https://git-scm.com/docs/git-worktree). On Windows Claude Code gets clones, because it has room for one agent per repository there. Files that git ignores, such as `.env`, are not copied. If you remove an agent, its copy stays until you delete it.
+
+Then write in the channel of the coordinator. It passes the work to the agents' side of the other channels, and each agent reads only what is meant for it. Press **Agents** at the top of a channel to read along.
 
 ## Community
 

@@ -104,6 +104,15 @@ test('Claude Code: two folders of one repository each keep their own key', { ski
   assert.equal(get(log), '', 'the entry stays for the other one'); assert.deepEqual([key(a), key(b)], ['{}', '{"Authorization":"Bearer af_two"}'])
   assert.equal(trusted(m, a), false); put(join(m.home, '.claude.json'), JSON.stringify({ projects: { [projectOf(a)]: { hasTrustDialogAccepted: true } } })); assert.equal(trusted(m, a), true)
 })
+test('Claude Code: taking out a whole team at once leaves no entry behind', { skip: !unix }, async () => {
+  const m = machine(), repo = tmp(), log = join(m.home, 'log')
+  execFileSync('chmod', ['+x', put(join(m.home, '.local/bin/claude'), `#!/bin/sh\necho "$@" >> '${log}'\n`)]); execFileSync('git', ['init', '-q', repo])
+  const team = ['a', 'b', 'c'].map((n) => { mkdirSync(join(repo, n)); return { ...harness('claude-code', join(repo, n)), id: n, token: `af_${n}`, auto: true } })
+  for (const h of team) await connect(m, h, BASE, false, team)
+  // The list still has all of them while they go, one after the other.
+  writeFileSync(log, ''); for (const h of team) await disconnect(m, h, team)
+  assert.match(get(log), /mcp remove .*airflow/)
+})
 test('models: the ones an agent knows, with their provider when it has several', { skip: !unix }, async () => {
   const m: Machine = { ...machine(), platform: 'darwin' }
   for (const b of ['hermes', 'goose']) execFileSync('chmod', ['+x', put(join(m.home, '.local/bin', b), '#!/bin/sh\n')])

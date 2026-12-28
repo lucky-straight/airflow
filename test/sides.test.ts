@@ -84,6 +84,19 @@ test('an agent that its owner keeps out of the channel and of backstage cannot b
   assert.deepEqual((await coord.call('send_message', { channel: '#github', text: '@alone come here', to_agents: true })).read_by, ['@alone'])
 })
 
+test('with several agents in one channel, the one that speaks there without a call takes the work', async () => {
+  await quiet()
+  const second = await agent('second', { channels: [rooms.github] })
+  assert.deepEqual((await coord.call('send_message', { channel: '#github', text: 'who takes this?', to_agents: true })).read_by, ['@git'])
+  assert.deepEqual((await next(second)).messages, [])
+  const passing = await coord.call('send_message', { channel: '#github', text: '@second and this one is yours', to_agents: true })
+  assert.deepEqual(passing.read_by, ['@second']); assert.deepEqual(passing.not_read_by, ['@git'], 'it is told who usually takes the work and did not get it')
+  await ann.publish(id, { type: 'harness.update', harness: github.h.id, config: config('git', { kind: 'codex', channels: [rooms.github] }) })
+  assert.deepEqual((await coord.call('send_message', { channel: '#github', text: 'nobody speaks first', to_agents: true })).read_by.sort(), ['@git', '@second'])
+  await ann.publish(id, { type: 'harness.update', harness: github.h.id, config: config('git', { kind: 'codex', ...at('github') }) })
+  await ann.deleteHarness(second.h.id)
+})
+
 test('a message that nobody would get is refused, and says so', async () => {
   await assert.rejects(free.call('send_message', { channel: '#general', text: 'anybody?', to_agents: true }), /no agent works in #general/)
   await assert.rejects(coord.call('send_message', { channel: '#github', text: 'later', to_agents: true, send_at: new Date(Date.now() + 60_000).toISOString() }), /cannot wait/)

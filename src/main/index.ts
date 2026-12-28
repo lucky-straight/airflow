@@ -18,6 +18,7 @@ import { HarnessHost } from './harness-host.ts'
 import { Monitor } from './monitor.ts'
 import { Vault } from './vault.ts'
 import { connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, which, type Machine } from './connect.ts'
+import { desk, project } from './desks.ts'
 import { ask, extraEnv, put, slug, TAKES, tidyUrl } from './endpoints.ts'
 import { addMemory, dropMemory, memories, readMemory, writeMemory } from './memory.ts'
 import { Terminals } from './terminal.ts'
@@ -188,6 +189,9 @@ const api: Api = {
     if (there) throw new Error(folder ? t('{name} already works in that folder. Pick another one', { name: there.name }) : t('{name} already has that seat. Pick a project folder for this one', { name: there.name }))
     return E().createHarness(text.parse(name), text.parse(kind), folder, strict === true).id
   },
+  // A team on one repository: what is in it, and a copy of it for each agent.
+  project: (dir) => project(machine(), text.parse(dir)),
+  desk: (root, name, kind) => desk(machine(), text.parse(root), z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}-]{0,40}$/u).parse(name), text.parse(kind), E().data.harnesses),
   detect: () => detect(machine()),
   connect: (id) => wire(text.parse(id)),
   strict: async (id, on) => { const h = E().harness(text.parse(id)); h.strict = on === true; vault.save(); if (h.auto) await wire(h.id); pushMe() },

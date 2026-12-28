@@ -1,12 +1,12 @@
 // Plugging an agent in: pick it, say what it may do, and let the app do the wiring.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Bot, Check, ChevronDown, ChevronLeft, ExternalLink, FolderOpen, FolderPlus, Leaf, Lock, RotateCw, Search, ShieldCheck, X, Zap } from 'lucide-react'
+import { Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, FolderOpen, FolderPlus, Leaf, Lock, RotateCw, Search, ShieldCheck, Users, X, Zap } from 'lucide-react'
 import { CAPABILITIES, type Capability, type HarnessConfig, type Policy, type Verdict } from '../../../shared/events.ts'
 import { DEFAULT_POLICY, effectivePolicy, has, inChannel, instructors, type SpaceState } from '../../../shared/reducer.ts'
 import { enforces, HARNESS_KINDS, kindLabel, type SetupStep } from '../../../shared/harnesses.ts'
 import type { Found } from '../../../main/connect.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, celebrate, channelsOf, folderName, moodOf, openChannel, openRooms, publish, scan, store, spacesOf, useStore, WEB } from '../store.ts'
+import { act, agentsOf, call, celebrate, channelsOf, folderName, moodOf, openChannel, openRooms, publish, scan, show, store, spacesOf, useStore, WEB } from '../store.ts'
 import { Scene } from './art.tsx'
 import { WakeButton } from './harness.tsx'
 import { Waking } from './waking.tsx'
@@ -35,12 +35,21 @@ export function PolicyEditor({ value, floor, onChange, disabled }: { value: Poli
     })}</div></>
   )
 }
+export const Vibes = ({ value, onChange, label }: { value: Policy; onChange: (p: Policy) => void; label: string }): ReactNode => (
+  <div className="vibes" role="radiogroup" aria-label={label}>{VIBES.map(([k, title, text, icon, policy]) => <button type="button" key={k} role="radio" aria-checked={CAPABILITIES.every((x) => value[x] === policy[x])} onClick={() => onChange(policy)}>{icon}<b>{t(title)}</b><small>{t(text)}</small></button>)}</div>
+)
+/** The rules of an agent once a channel becomes its place, or stops being one. Where somebody already speaks without a call, the next one waits to be called. */
+export function placed(s: SpaceState, h: { id: string; config: HarnessConfig }, channel: string, on: boolean): HarnessConfig {
+  const rooms = h.config.channels ?? channelsOf(s).filter((c) => c.agents).map((c) => c.id), next = on ? [...new Set([...rooms, channel])] : rooms.filter((x) => x !== channel)
+  const people = (l: string[]): boolean => l.some((x) => !s.channels[x]?.agents), first = !agentsOf(s).some((x) => x.id !== h.id && x.config.listen === 'all' && x.config.channels?.includes(channel))
+  return { ...h.config, channels: people(next) ? next : null, listen: !people(next) ? 'mentions' : on && !(h.config.channels && people(h.config.channels)) ? (first ? 'all' : 'mentions') : h.config.listen }
+}
 export const configFrom = (s: SpaceState, name: string, kind: string): HarnessConfig => {
   let free = name
   for (let n = 2; agentsOf(s).some((h) => h.config.name.toLowerCase() === free.toLowerCase()); n++) free = `${name}-${n}`
   return { name: free, kind, instruct: 'owner', fromHarnesses: false, listen: 'mentions', channels: null, policy: DEFAULT_POLICY, teamApprovals: false, shareActivity: true, shareUsage: false }
 }
-const nickname = (k: string): string => kindLabel(k).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^claude-code$/, 'claude')
+export const nickname = (k: string): string => kindLabel(k).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^claude-code$/, 'claude')
 type FormProps = { s: SpaceState; /** An agent that is already there. */ id?: string; value: HarnessConfig; onChange: (c: HarnessConfig) => void }
 /** The choices everybody has to make. */
 function Basics({ s, value: c, onChange }: FormProps): ReactNode {
@@ -50,7 +59,7 @@ function Basics({ s, value: c, onChange }: FormProps): ReactNode {
       <div className="ask"><h3>{t('Who can boss it around?')}</h3><Choice label={t('Who can boss it around?')} value={c.instruct} options={[['owner', t('Just me')], ['admins', t('Admins')], ['moderators', t('Moderators')], ['members', t('Everybody')]]} onChange={(instruct) => onChange({ ...c, instruct })} /></div>
       {c.instruct !== 'owner' && <p className="alert">{t('Heads up: it runs on your computer. Anyone who can boss it around can use your files and accounts, within the limits below.')}</p>}
       <h3>{t('How much freedom does it get?')}</h3>
-      <div className="vibes" role="radiogroup" aria-label={t('How much freedom does it get?')}>{VIBES.map(([k, title, text, icon, policy]) => <button type="button" key={k} role="radio" aria-checked={CAPABILITIES.every((x) => c.policy[x] === policy[x])} onClick={() => onChange({ ...c, policy })}>{icon}<b>{t(title)}</b><small>{t(text)}</small></button>)}</div>
+      <Vibes label={t('How much freedom does it get?')} value={c.policy} onChange={(policy) => onChange({ ...c, policy })} />
       <p className="muted">{enforces(c.kind) ? t('Once it is in the chat, Claude Code checks with Airflow before every move, so these limits actually hold.') : t('{name} gets told about these limits, but Airflow can\'t physically stop it. Keep its own permission prompts on.', { name: kindLabel(c.kind) === 'Harness' ? c.name : kindLabel(c.kind) })}{Object.values(s.settings.harness.policy).some((v) => v !== 'allow') && t(' The stricter rule between yours and the Space\'s wins.')}</p>
     </>
   )
@@ -248,6 +257,7 @@ export function Connect({ s: given, kind: first, onClose }: { s: SpaceState | nu
   return (
     <Dialog size="steps" title={title} onClose={onClose}>
       <label className="searchbox big"><Search size={16} /><input autoFocus placeholder={t('Which agent do you use?')} aria-label={t('Search agents')} value={search} onChange={(e) => setSearch(e.target.value)} /></label>
+      {!search && <button className="teamup" onClick={() => { onClose(); show({ team: { space: s.id } }) }}><Users size={20} /><span><b>{t('Build a team for one project')}</b><small>{t('One coordinates, the others look after a part each. A couple of minutes, all from here.')}</small></span><ChevronRight size={16} /></button>}
       {others.length > 0 && <><h3>{t('Already with you, not in {space} yet', { space: s.name })}</h3><div className="spotted">{others.map((h) => <button key={h.id} onClick={() => setAttach(h.id)}><Logo kind={h.kind} size={40} /><span><b>{h.name}</b><small>{t('Bring it here too')}</small></span></button>)}</div></>}
       {found === null ? <p className="muted">{t('Looking around your computer…')}</p> : spotted.length > 0 && <><h3>{t('Spotted on this computer')}</h3><div className="spotted">{spotted.map((k) => <button key={k.kind} onClick={() => choose(k.kind)}><Logo kind={k.kind} size={40} /><span><b>{k.label}</b>{found.find((f) => f.kind === k.kind)!.auto ? <small className="auto"><Zap size={11} />{t('Sets itself up')}</small> : <small>{t('Two minutes, we\'ll guide you')}</small>}</span></button>)}</div></>}
       {rest.some((k) => k.group === 'coding') && <><h3>{t('Coding agents')}</h3><div className="tiles">{rest.filter((k) => k.group === 'coding').map(tile)}</div></>}

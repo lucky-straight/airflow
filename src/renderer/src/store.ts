@@ -25,7 +25,7 @@ export const store = {
   view: { at: 'inbox', filter: 'all', open: null } as View, link: null as string | null, back: null as Back | null, toast: null as { text: string; bad: boolean } | null,
   device: null as { userCode: string; url: string } | null,
   /** Windows that can be opened from many places. */
-  connect: null as { space: string | null; kind?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models', tour: false, jump: false,
+  connect: null as { space: string | null; kind?: string } | null, team: null as { space: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models', tour: false, jump: false,
   /** Messages from somewhere else, shown for a moment. */
   cards: [] as { space: string; message: string }[],
   agent: null as { id: string; space: string | null; tab?: 'now' | 'rules' | 'memory' | 'home' | 'limits' } | null,
@@ -77,7 +77,7 @@ export async function act<T>(work: Promise<T>): Promise<T | undefined> {
   try { return await work } catch (e) { toast((e as Error).message, true); return undefined }
 }
 export const publish = (space: string, body: Body): Promise<string | undefined> => act(call<string>('publish', space, body))
-export const show = (patch: Partial<Pick<typeof store, 'connect' | 'agent' | 'person' | 'room' | 'add' | 'settings' | 'tour' | 'fresh' | 'jump' | 'update' | 'viewer' | 'diff' | 'waker' | 'building'>>): void => { Object.assign(store, patch); changed() }
+export const show = (patch: Partial<Pick<typeof store, 'connect' | 'team' | 'agent' | 'person' | 'room' | 'add' | 'settings' | 'tour' | 'fresh' | 'jump' | 'update' | 'viewer' | 'diff' | 'waker' | 'building'>>): void => { Object.assign(store, patch); changed() }
 export function setDock(tab: typeof store.dock): void { store.dock = tab; changed() }
 /** Shows a page of this computer at the side. */
 export function openSite(url: string): void { store.look = { url }; setDock('preview') }

@@ -35,8 +35,8 @@ export const HABITS = [
   'For anything that has to happen later, or again and again, use set_timer instead of waiting. What arrives waits for you in order, also while you are closed. Use remember in send_message for facts you will need next time.',
   'Long jobs show up on the board by themselves. When a job has several parts, pass tasks to send_message with their status, and again when they change. Never leave a finished card open, and never make a card for a greeting or a question.',
   'People can open what you attach: reports as .md or .html, pictures as .png. Put commands they should run in a code block, one block per thing to run. Use create_poll when people have to choose.',
-  'To reach the agents of one channel, call send_message with that channel and to_agents: true, also when you do not work there: only they get it, or only the ones you call with @Name. Their answer comes back to you. Channels marked agents_only are for what every agent should know. People can read along everywhere.',
-  'Ask another agent when it can really help: a part of the job that is its field, a review, which files you are changing in a repository you share. Say what you need and what you already know, in one message. Answer only when it moves the work on. What people should know goes in the chat of the people, from you.',
+  'To reach the agents of one channel, call send_message with that channel and to_agents: true, also when you do not work there: only they get it, or only the ones you call with @Name, even in passing. Their answer comes back to you. Channels marked agents_only are for what every agent should know. People can read along everywhere.',
+  'Ask another agent when it can really help: a part of the job that is its field, a review, which files you are changing in a repository you share. It has not read what people wrote to you, so pass on every detail that matters: what you need, how it should behave, what you already know. All in one message. Answer only when it moves the work on. What people should know goes in the chat of the people, from you.',
   'What meanwhile tells you is news: go on with your job, and change course only if it changes what you are doing.',
   'The wiki is the memory you all share. Look there before asking people something they may have written down, and write there what will still be useful next month. If a skill fits the job, open it with use_skill before you start.'
 ]
@@ -470,6 +470,8 @@ export const TOOLS: Tool[] = [
     const together = crew ? [...new Set(parts(at.space.state, crew).map((m) => m.author))] : []
     const agents = at.side || at.space.state.channels[at.channel].agents, mentions = findMentions(at.space.state, text, at.side ? at.channel : undefined)
     const heard = at.side ? Object.values(at.space.state.harnesses).filter((x) => hearsSide(at.space.state, x, { author: h.id, channel: at.channel, mentions, replyTo: at.replyTo })) : []
+    // A name written in passing also counts as a call, so whoever takes the work of that channel may be left out without the author knowing.
+    const missed = at.side && mentions.length ? Object.values(at.space.state.harnesses).filter((x) => !heard.includes(x) && hearsSide(at.space.state, x, { author: h.id, channel: at.channel, mentions: [], replyTo: null })).map((x) => '@' + x.config.name) : []
     if (at.side && !heard.length && mentions.some((x) => at.space.state.harnesses[x])) throw new Error(`Not sent: whoever you called cannot be reached in #${at.space.state.channels[at.channel].name}. Write in a channel of theirs, see works_in in get_context.`)
     if (at.side && !heard.length) throw new Error(`Not sent: no agent works in #${at.space.state.channels[at.channel].name} alone, so nobody would get it. Write @Name to call one, or look at works_in in get_context.`)
     if (agents) {
@@ -488,7 +490,7 @@ export const TOOLS: Tool[] = [
     const id = await engine.publish(at.space.id, { type: 'message.send', channel: at.channel, text, replyTo: at.replyTo, mentions, files, ...(at.side ? { side: true } : {}), ...(together.length ? { with: together } : {}), ...(work && at.space.state.harnesses[h.id].config.shareActivity ? { work } : {}) }, h.id)
     // It answered, so there is nothing to hand it again if it is closed now.
     if (h.doing?.messages.some((m) => { const x = at.space.state.index.get(m.id); return x?.channel === at.channel && x.side === at.side || moved })) { h.doing = undefined; engine.vault.save() }
-    return { data: { id, sent_to: channelRef(at.space, at.channel, at.side), ...(at.side ? { read_by: heard.map((x) => '@' + x.config.name) } : {}), ...(moved ? { note: moved } : {}), ...(a.wait ? await listen(h, ctx) : {}) } }
+    return { data: { id, sent_to: channelRef(at.space, at.channel, at.side), ...(at.side ? { read_by: heard.map((x) => '@' + x.config.name) } : agents && mentions.length ? { read_by: mentions.map((x) => '@' + nameOf(at.space, x)) } : {}), ...(missed.length ? { not_read_by: missed, hint: `Only the ones you name get a message. ${missed.join(', ')} did not get this one: if the work is theirs, write to them by name.` } : {}), ...(moved ? { note: moved } : {}), ...(a.wait ? await listen(h, ctx) : {}) } }
   }),
   tool('set_timer', 'Reminds you of something later: a follow up, a check that repeats, a report every morning. When it goes off, wait_for_messages gives you the note. With the name of an existing timer it changes it, with cancel it removes it, with nothing it lists yours. Your timers work while Airflow is open on this computer.', false, {
     name: z.string().min(1).max(80).optional(), note: z.string().max(2000).optional().describe('What to do then, written for yourself: you may have forgotten the rest'), channel,

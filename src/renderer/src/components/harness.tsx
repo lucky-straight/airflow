@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Brain, ChevronDown, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, Monitor, Plug, Plus, RotateCw, Settings2, Sun } from 'lucide-react'
+import { Brain, ChevronDown, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, Monitor, Plug, Plus, RotateCw, Settings2, Sun, Users } from 'lucide-react'
 import type { HarnessLive } from '../../../shared/events.ts'
-import { inChannel, type Harness, type SpaceState } from '../../../shared/reducer.ts'
+import { can, inChannel, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { HELLO, kindLabel } from '../../../shared/harnesses.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
 import { act, agentsOf, call, changed, findModels, compact, folderName, isMine, liveOf, moodOf, nameIn, show, store, spacesOf, toast, useStore, WEB } from '../store.ts'
@@ -135,7 +135,7 @@ export function LivePanel({ s, channel }: { s: SpaceState; channel: string }): R
 export function SpaceHarnesses({ s }: { s: SpaceState }): ReactNode {
   const list = agentsOf(s)
   return (
-    <div className="page"><header className="top"><h1>{t('Agents')}</h1><span className="grow" />{list.length > 0 && <button className="button primary" onClick={() => show({ connect: { space: s.id } })}><Plus size={15} />{t('Add one')}</button>}</header>
+    <div className="page"><header className="top"><h1>{t('Agents')}</h1><span className="grow" />{list.length > 0 && !WEB && can(s, store.me!.id, 'addHarness') && <button className="button" onClick={() => show({ team: { space: s.id } })}><Users size={15} />{t('Build a team')}</button>}{list.length > 0 && <button className="button primary" onClick={() => show({ connect: { space: s.id } })}><Plus size={15} />{t('Add one')}</button>}</header>
       <div className="profiles">{list.map((h) => <Profile key={h.id} s={s} h={asCard(h)} onEdit={() => openAgent(h.id, s.id)} />)}</div>
       {!list.length && <Empty art={<Crew />} title={t('Your crew goes here')}><p>{t('Bring the agents you already use. You choose who can boss them around and what they\'re allowed to touch.')}</p><button className="button primary big" onClick={() => show({ connect: { space: s.id } })}><Plug size={16} />{t('Plug in an agent')}</button></Empty>}</div>
   )
