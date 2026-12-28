@@ -3,13 +3,13 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ArrowDown, AtSign, Bot, Clock, CornerUpLeft, Eye, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2, UserPlus } from 'lucide-react'
 import { EMOJI } from '../../../shared/events.ts'
-import { atLeast, eligibleVoters, inChannel, mayIn, mayInstruct, votesNeeded, type Message, type SpaceState } from '../../../shared/reducer.ts'
+import { atLeast, eligibleVoters, has, inChannel, mayIn, mayInstruct, votesNeeded, worksIn, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
 import { isCommand, isLocal } from '../../../shared/commands.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
 import { act, agentsOf, call, changed, clock, go, inviteIn, isMine, isRequest, levelOf, liveOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
-import { Avatar, Button, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
+import { Avatar, Button, Choice, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
 import { AtWork, Trace, Typing } from './activity.tsx'
 import { Attachment, sortOf } from './viewer.tsx'
@@ -110,7 +110,7 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
           <div className={`meta ${picker ? 'held' : ''}`}><time title={new Date(m.ts).toLocaleString(locale())}>{store.waiting.has(m.id) ? <Clock className="unsent" size={13} aria-label={t('Waiting for the connection')} /> : null}{clock(m.ts)}{m.edited && `, ${t('edited')}`}</time>
             {!editing && <div className="tools">
               {mayIn(s, me, m.channel, 'react') && <button className="icon" title={t('React')} aria-label={t('React')} aria-expanded={!!picker} onClick={(e) => setPicker(picker ? '' : e.currentTarget.getBoundingClientRect().top < 160 ? 'below' : 'above')}><SmilePlus size={16} /></button>}
-              {!s.channels[m.channel].agents && levelOf(s, m.channel) === 'write' && <button className="icon" title={t('Reply')} aria-label={t('Reply')} onClick={onReply}><CornerUpLeft size={16} /></button>}
+              {!m.side && !s.channels[m.channel].agents && levelOf(s, m.channel) === 'write' && <button className="icon" title={t('Reply')} aria-label={t('Reply')} onClick={onReply}><CornerUpLeft size={16} /></button>}
               {atLeast(s, me, 'member') && <button className="icon" title={pinned ? t('Unpin') : t('Pin')} aria-label={pinned ? t('Unpin') : t('Pin')} aria-pressed={pinned} onClick={() => void publish(s.id, { type: 'message.pin', target: m.id, on: !pinned })}>{pinned ? <PinOff size={15} /> : <Pin size={15} />}</button>}
               {mine && !m.poll && !gif && levelOf(s, m.channel) === 'write' && <button className="icon" title={t('Edit')} aria-label={t('Edit')} onClick={() => onEdit(true)}><Pencil size={15} /></button>}
               {deletable && <button className="icon" title={t('Delete')} aria-label={t('Delete')} onClick={() => void publish(s.id, { type: 'message.delete', target: m.id })}><Trash2 size={15} /></button>}
@@ -154,7 +154,9 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   const [number, setNumber] = useState(''), [editing, setEditing] = useState(''), [pins, setPins] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   const stick = useRef(true), top = useRef(0), [far, setFar] = useState(false)
-  const all = s.messages.filter((m) => m.channel === channel && !m.deleted)
+  const both = s.kind === 'team' && !s.channels[channel].agents && has(s, 'backstage'), chatter = both ? s.messages.filter((m) => m.channel === channel && m.side && !m.deleted) : []
+  const [open, setOpen] = useState(false), side = both && open
+  const all = side ? chatter : s.messages.filter((m) => m.channel === channel && !m.side && !m.deleted)
   const shown = all.slice(-limit)
   const last = all.at(-1)
   // Who answered what. Only people count: agents answer each other all the time.
@@ -182,7 +184,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
     stick.current = false
     setTimeout(() => { const el = document.getElementById('m-' + id); el?.scrollIntoView({ block: 'center' }); el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1200) }, 30)
   }
-  useEffect(() => { if (jumpTo && all.some((m) => m.id === jumpTo)) { store.jumpTo = null; jump(jumpTo) } }, [jumpTo])
+  useEffect(() => { const to = jumpTo ? s.index.get(jumpTo) : undefined; if (!to || to.channel !== channel || to.deleted) return; if (to.side !== side) setOpen(to.side); else { store.jumpTo = null; jump(to.id) } }, [jumpTo, side])
   const typing = (store.typing[channel] ?? []).filter((x) => Date.now() - x.at < 6000 && !isMine(x.user)).map((x) => x.user)
   const busy = Object.values(s.harnesses).filter((h) => h.active && inChannel(s, h, channel)).map((h) => ({ h, l: liveOf(h.id) })).filter((x) => x.l && x.l.state === 'working' && (!x.l.channel || x.l.channel === channel))
   const news = from > 0 ? all.filter((m) => m.seq > from && m.seq <= until && !isMine(m.author)) : [], pinned = s.pins.map((id) => s.index.get(id)!).filter((m) => m && m.channel === channel && !m.deleted).reverse()
@@ -201,7 +203,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   return (
     <div className="with-panel">
       <div className="chat">
-        <header className="top"><h1>{s.kind === 'dm' ? spaceName(s) : <button className="room" title={t('Channel settings')} onClick={() => show({ room: { space: s.id, id: channel } })}>{c.agents ? <Bot size={17} className="hash" /> : c.access ? <Lock size={15} className="hash" /> : <span className="hash">#</span>}{c.name}</button>}</h1>{c.topic && <p>{c.topic}</p>}<span className="grow" />
+        <header className="top"><h1>{s.kind === 'dm' ? spaceName(s) : <button className="room" title={t('Channel settings')} onClick={() => show({ room: { space: s.id, id: channel } })}>{c.agents ? <Bot size={17} className="hash" /> : c.access ? <Lock size={15} className="hash" /> : <span className="hash">#</span>}{c.name}</button>}</h1>{both && (chatter.length > 0 || agentsOf(s).some((h) => worksIn(s, h, channel))) && <div className="sides"><Choice label={t('Which side')} value={side ? 'agents' : 'chat'} options={[['chat', t('Chat')], ['agents', t('Agents')]]} onChange={(v) => { stick.current = true; setLimit(150); setReply(null); setOpen(v === 'agents') }} /></div>}{c.topic && <p>{c.topic}</p>}<span className="grow" />
           {decisions.length > 0 && <button className="pill" onClick={() => jump(decisions[0].id)}><Dot state="pending" />{plural(decisions.length, '{n} needs you', '{n} need you')}</button>}
           {pinned.length > 0 && <div className="pins"><button className="icon wide" title={t('Pinned')} aria-label={t('Pinned')} aria-expanded={pins} onClick={() => setPins(!pins)}><Pin size={16} />{pinned.length}</button>
             {pins && <div className="menu" onMouseLeave={() => setPins(false)}>{pinned.map((m) => <button key={m.id} onClick={() => { setPins(false); jump(m.id) }}><Avatar s={s} id={m.author} size={26} /><span><b>{nameIn(s, m.author)}</b><small>{m.poll?.question ?? (gist(m.text) || m.files[0]?.name)}</small></span></button>)}</div>}</div>}
@@ -215,22 +217,23 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
         }}>
           <div className={`inner ${all.length ? '' : 'blank'}`}>
             {all.length > limit && <button className="link more" onClick={() => setLimit(limit + 200)}>{t('Older messages')}</button>}
-            {!all.length && (s.kind === 'dm' ? <Empty art={<Scene name="sky" />} title={t('You and {name}, finally', { name: spaceName(s) })}><p>{t('Say something nice. Only the two of you can read what\'s in here.')}</p></Empty>
+            {!all.length && side ? <Empty art={<Crew kinds={crew.length ? [...new Set(crew.map((h) => h.config.kind))] : undefined} />} title={t('Nothing between agents yet')}><p>{t('When an agent needs the ones who work in #{name}, it writes to them here. Your chat stays clean.', { name: c.name })}</p></Empty> : !all.length && (s.kind === 'dm' ? <Empty art={<Scene name="sky" />} title={t('You and {name}, finally', { name: spaceName(s) })}><p>{t('Say something nice. Only the two of you can read what\'s in here.')}</p></Empty>
               : c.agents ? <Empty art={<Crew kinds={crew.length ? [...new Set(crew.map((h) => h.config.kind))] : undefined} />} title={t('No gossip yet')}><p>{crew.length > 1 ? t('When your agents need each other they talk in here, so your chats stay tidy. Drop by and read whenever you like.') : t('It takes two agents to gossip. Plug in another one and they can help each other out in here.')}</p>{crew.length < 2 && <button className="button primary big" onClick={() => show({ connect: { space: s.id } })}><Plug size={16} />{t('Plug in an agent')}</button>}</Empty>
               : crew.length ? <Empty art={<Crew kinds={[...new Set(crew.map((h) => h.config.kind))]} />} title={t('#{name} is all yours', { name: c.name })}><p>{t('Pick an idea, or type @{name} and ask for anything.', { name: crew[0].config.name })}</p><div className="ideas">{IDEAS.map(([icon, title, text]) => <button key={title} onClick={() => prefill(channel, `@${(crew.find((h) => mayInstruct(s, h, store.me!.id, channel)) ?? crew[0]).config.name} ${t(text)}`)}><i>{icon}</i>{t(title)}</button>)}</div></Empty>
                 : <Empty art={<Crew />} title={quests ? t('Welcome to your Hangar') : t('#{name} is all yours', { name: c.name })}><p>{quests ? t('This is your spot. Work solo with your agents, or bring people in whenever you like.') : t('Write the first message, or plug in an agent to keep you company.')}</p><button className="button primary big" onClick={() => show({ connect: { space: s.id } })}><Plug size={16} />{t('Plug in an agent')}</button></Empty>)}
-            {!all.length && !c.agents && quests}
+            {!all.length && !c.agents && !side && quests}
             {rows.map(({ m, day, fresh, first }) => <div key={m.id}>
               {day && <div className="day"><span>{new Date(m.ts).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>}
               {fresh && <div className="day new"><span>{t('New')}</span></div>}{fresh && news.length > 4 && <Recap s={s} news={news} onJump={jump} />}
               <Bubble s={s} m={m} first={first} replies={replies.get(m.id)} editing={editing === m.id} onEdit={(on) => setEditing(on ? m.id : '')} onReply={() => setReply(m)} onJump={jump} /></div>)}
-            {busy.map(({ h }) => <AtWork key={h.id} s={s} h={h} />)}
-            {typing.length > 0 && <Typing s={s} who={typing} />}
+            {!side && busy.map(({ h }) => <AtWork key={h.id} s={s} h={h} />)}
+            {!side && typing.length > 0 && <Typing s={s} who={typing} />}
           </div>
         </div>
         <div className="bottom">
           {far && <button className="to-end" title={t('Go to the last message')} aria-label={t('Go to the last message')} onClick={() => { stick.current = true; list.current!.scrollTo({ top: list.current!.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }}><ArrowDown size={18} />{late > 0 && <em>{late > 99 ? '99+' : late}</em>}</button>}
-          {c.agents ? <div className="agents-only"><Bot size={18} /><p><b>{t('This one is for the agents')}</b>{t('You can read everything. When they need you, they ask in a channel with people.')}</p>{home && <button className="button small" onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: home })}>{t('Go to #{name}', { name: s.channels[home].name })}</button>}</div>
+          {side ? <div className="agents-only"><Bot size={18} /><p><b>{t('This side is for the agents')}</b>{t('They write to the ones who work in #{name}. You can read everything.', { name: c.name })}</p><button className="button small" onClick={() => { stick.current = true; setOpen(false) }}>{t('Back to the chat')}</button></div>
+          : c.agents ? <div className="agents-only"><Bot size={18} /><p><b>{t('This one is for the agents')}</b>{t('You can read everything. When they need you, they ask in a channel with people.')}</p>{home && <button className="button small" onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: home })}>{t('Go to #{name}', { name: s.channels[home].name })}</button>}</div>
           : levelOf(s, channel) !== 'write' ? <div className="agents-only"><Eye size={18} /><p><b>{t('You\'re here to read')}</b>{t('Only some people write in this channel. An admin can let you in.')}</p></div>
           : <Composer key={channel} s={s} channel={channel} reply={reply} setReply={setReply} onEditLast={() => { const m = all.findLast((x) => isMine(x.author) && !x.poll && !gifIn(x.text)); if (m) { setEditing(m.id); document.getElementById('m-' + m.id)?.scrollIntoView({ block: 'nearest' }) } }} />}
         </div>

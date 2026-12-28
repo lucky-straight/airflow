@@ -97,8 +97,8 @@ export function Tabs<T extends string>({ value, tabs, onChange }: { value: T; ta
 export const Field = ({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }): ReactNode => (
   <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>
 )
-export function Choice<T extends string>({ value, options, onChange, disabled, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; disabled?: boolean; label: string }): ReactNode {
-  return <div className="choice" role="radiogroup" aria-label={label}>{options.map(([v, l]) => <button type="button" role="radio" aria-checked={v === value} disabled={disabled} key={v} className={v === value ? 'on ' + v : ''} onClick={() => onChange(v)}>{l}</button>)}</div>
+export function Choice<T extends string>({ value, options, onChange, disabled, label, shut }: { value: T; options: [T, string][]; onChange: (v: T) => void; disabled?: boolean; label: string; /** Options that somebody else ruled out, and why. */ shut?: { list: T[]; why: string } }): ReactNode {
+  return <div className="choice" role="radiogroup" aria-label={label}>{options.map(([v, l]) => <button type="button" role="radio" aria-checked={v === value} disabled={disabled || shut?.list.includes(v)} title={shut?.list.includes(v) ? shut.why : undefined} key={v} className={v === value ? 'on ' + v : shut?.list.includes(v) ? 'shut' : ''} onClick={() => onChange(v)}>{l}</button>)}</div>
 }
 export interface Option<T extends string = string> { value: T; label: string; icon?: ReactNode; hint?: string; /** Options in a row with the same group share a title. */ group?: string }
 /** A list to pick from, drawn by us: the one of the system looks different on every computer. With `custom`, what is typed can be picked too. */
@@ -138,6 +138,10 @@ export function Sure({ ask, yes, note, run, kind = 'danger' }: { ask: ReactNode;
 }
 export const Switch = ({ on, onChange, label, hint, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }): ReactNode => (
   <label className="switch"><span>{label}{hint && <small>{hint}</small>}</span><input type="checkbox" role="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /></label>
+)
+/** The switch alone, for a row that already says what it is about. */
+export const Toggle = ({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }): ReactNode => (
+  <span className="switch only"><input type="checkbox" role="switch" aria-label={label} checked={on} onChange={(e) => onChange(e.target.checked)} /></span>
 )
 export function CopyButton({ text, label = t('Copy') }: { text: string; label?: string }): ReactNode {
   const [done, setDone] = useState(false)

@@ -149,7 +149,7 @@ export function noticeOf(engine: Engine, space: string, ev: SpaceEvent): { title
   const wanted = m.poll ? eligibleVoters(s, m.poll, m.author).includes(engine.me.id)
     : s.kind === 'dm' || m.mentions.includes(engine.me.id) || (m.replyTo !== null && mine(s.index.get(m.replyTo)?.author ?? ''))
   // What agents say to each other never disturbs anybody.
-  if (!wanted || s.channels[m.channel].agents) return null
+  if (!wanted || m.side || s.channels[m.channel].agents) return null
   const who = s.harnesses[ev.author]?.config.name ?? s.members[ev.author]?.name ?? 'Airflow'
   return { title: m.poll ? t('{name} needs a decision', { name: who }) : who, where: s.kind === 'dm' ? undefined : `${s.name} / #${s.channels[m.channel].name}`, body: m.text.slice(0, 200) || t('Sent a file'), channel: m.channel }
 }

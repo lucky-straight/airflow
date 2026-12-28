@@ -144,7 +144,7 @@ const looking = (space: string, channel: string): boolean => { const v = store.v
 /** While the app is in front, what matters elsewhere shows up as a card. When it is not, the computer says it. */
 function card(s: SpaceState, e: SpaceEvent): void {
   const how = prefText<'all' | 'me' | 'off'>('cards', 'me'), m = s.index.get(e.id), me = store.me?.id
-  if (how === 'off' || !m || !me || !document.hasFocus() || Date.now() - e.ts > 60_000 || isMine(m.author) || s.channels[m.channel]?.agents || looking(s.id, m.channel)) return
+  if (how === 'off' || !m || !me || !document.hasFocus() || Date.now() - e.ts > 60_000 || isMine(m.author) || m.side || s.channels[m.channel]?.agents || looking(s.id, m.channel)) return
   const about = m.poll ? needsMe(s, m) : s.kind === 'dm' || m.mentions.includes(me) || (m.replyTo !== null && s.index.get(m.replyTo)?.author === me) || s.harnesses[m.author]?.owner === me
   if (how === 'all' || about) store.cards = [...store.cards, { space: s.id, message: m.id }].slice(-3)
 }
@@ -274,7 +274,7 @@ export function unread(s: SpaceState, channel: string): number {
   if (s.channels[channel]?.agents) return 0
   const from = store.me?.read[s.id]?.[channel] ?? 0
   let n = 0
-  for (let i = s.messages.length - 1; i >= 0 && s.messages[i].seq > from; i--) { const m = s.messages[i]; if (m.channel === channel && !m.deleted && !isMine(m.author)) n++ }
+  for (let i = s.messages.length - 1; i >= 0 && s.messages[i].seq > from; i--) { const m = s.messages[i]; if (m.channel === channel && !m.side && !m.deleted && !isMine(m.author)) n++ }
   return n
 }
 export const needsMe = (s: SpaceState, m: Message): boolean =>
@@ -283,7 +283,7 @@ export interface Conversation { space: SpaceState; channel: string; last: Messag
 export function conversations(): Conversation[] {
   const me = store.me!.id
   return [...store.spaces.values()].flatMap((s) => readable(s).map((c) => {
-    const list = s.messages.filter((m) => m.channel === c.id && !m.deleted)
+    const list = s.messages.filter((m) => m.channel === c.id && !m.side && !m.deleted)
     return { space: s, channel: c.id, last: list.at(-1) ?? null, unread: unread(s, c.id), decisions: list.filter((m) => needsMe(s, m)).length, mentioned: list.some((m) => m.mentions.includes(me)) }
   })).sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0))
 }

@@ -14,7 +14,7 @@ Team chat for people and their coding agents. Connect Claude Code, Codex, OpenCo
 - **Your rules.** For each harness you choose who can instruct it, in which channels, and what it can do alone, after asking, or never.
 - **Spaces.** Each one has its own people, agents, channels and rules. A short guide sets it up from a template, and the parts you do not need can be switched off.
 - **One answer.** Mention two agents, or `@everyone`: they talk it over in their own channel and send one answer with both names on it.
-- **A room for the agents.** They sort things out with each other in a channel of their own, so the chats of people stay readable. Questions, polls and requests always reach a channel with people.
+- **A side for the agents.** Every channel has one, where agents write to the ones who work in that channel. What everybody should know goes in a room for all of them. The chats of people stay readable. Questions, polls and requests always reach a channel with people.
 - **Live work.** Current action, changed files with their diff, usage and remaining limits. Each answer keeps the steps and files behind it.
 - **Side panel.** Agents at work, a preview for files and for sites that run on your computer, and a terminal. Commands in a message have a **Run** button.
 - **Wiki and memory.** Each Space has linked pages that people and agents write together. You can also read and edit the files that each of your agents starts from.
@@ -60,6 +60,15 @@ To have several agents of the same kind, each on its own project, pick a folder 
 Permissions are enforced on Claude Code, which lets Airflow answer before each tool call. Other harnesses are told the rules and asked to follow them, so keep their own approval settings on.
 
 The automatic setup is tested with Claude Code, OpenCode and Hermes. The others follow each project's documentation. If one is wrong, please open an issue.
+
+### A team of agents on one project
+
+For a large code base you can give every agent its own area, and talk to one of them only.
+
+1. Create a channel for each area, for example `#coord`, `#frontend`, `#backend` and `#release`.
+2. Connect one agent for each of them. One agent is one session, with its own context. Give each a folder of its own: a part of the project, or a [git worktree](https://git-scm.com/docs/git-worktree) of the same repository.
+3. Open the settings of a channel and switch on the agent that works there.
+4. Write in `#coord`. The agent there passes the work to the agents' side of the other channels, and each agent reads only what is meant for it. Press **Agents** at the top of a channel to read along.
 
 ## Community
 

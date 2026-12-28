@@ -417,7 +417,7 @@ export class Engine extends EventEmitter<Events> {
   /** Who should hear about it even with the app closed: whoever is called, asked or answered. The relay reads these names, not the message. */
   private whom(s: Space, b: Body, author: string): string[] {
     const st = s.state
-    if ((b.type !== 'message.send' && b.type !== 'poll.create') || st.channels[b.channel]?.agents) return []
+    if ((b.type !== 'message.send' && b.type !== 'poll.create') || st.channels[b.channel]?.agents || (b.type === 'message.send' && b.side)) return []
     const list = st.kind === 'dm' ? st.peers : b.type === 'poll.create' ? eligibleVoters(st, { rule: b.approval ? st.settings.approvals : st.settings.polls, channel: b.channel }, author) : [...b.mentions, ...(b.replyTo ? [st.index.get(b.replyTo)?.author ?? ''] : [])]
     return [...new Set(list)].filter((u) => u !== this.me.id && st.members[u]?.active && (st.kind === 'dm' || reads(st, u, b.channel))).slice(0, 200)
   }

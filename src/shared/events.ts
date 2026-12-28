@@ -97,7 +97,7 @@ const bodies = [
   z.object({ type: z.literal('key.rotate'), epoch: epochSchema, keyHash: z.string().max(64) }),
   z.object({ type: z.literal('channel.create'), name: short, topic: z.string().max(300), /** Only agents write there. People read. */ agents: z.boolean().optional() }),
   z.object({ type: z.literal('channel.update'), channel: id, name: short.optional(), topic: z.string().max(300).optional(), archived: z.boolean().optional(), /** Where it stands among the others, from the lowest. Without it a channel stands where it was made. */ place: z.number().min(-1e6).max(1e6).optional(), /** Only from admins. All of them together, every time. */ rules: roomRulesSchema.optional() }),
-  z.object({ type: z.literal('message.send'), channel: id, text: z.string().max(20_000), replyTo: id.nullable(), mentions: z.array(id).max(50), files: z.array(fileSchema).max(10), work: work.optional(), /** Other agents that had a part in this answer. */ with: z.array(id).max(20).optional() }),
+  z.object({ type: z.literal('message.send'), channel: id, text: z.string().max(20_000), replyTo: id.nullable(), mentions: z.array(id).max(50), files: z.array(fileSchema).max(10), work: work.optional(), /** On the agents' side of the channel: from an agent to the ones that work there. */ side: z.boolean().optional(), /** Other agents that had a part in this answer. */ with: z.array(id).max(20).optional() }),
   z.object({ type: z.literal('message.edit'), target: id, text: z.string().min(1).max(20_000) }),
   z.object({ type: z.literal('message.delete'), target: id }),
   z.object({ type: z.literal('message.react'), target: id, emoji: z.enum(EMOJI) }),

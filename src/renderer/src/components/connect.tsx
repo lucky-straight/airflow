@@ -26,12 +26,13 @@ const VIBES = [
 ] as const
 
 export function PolicyEditor({ value, floor, onChange, disabled }: { value: Policy; floor?: Policy; onChange: (v: Policy) => void; disabled?: boolean }): ReactNode {
+  const said: Record<Verdict, string> = { allow: t('Go for it'), ask: t('Ask first'), deny: t('Nope') }, tighter = floor ? CAPABILITIES.filter((k) => ORDER.indexOf(floor[k]) > ORDER.indexOf(value[k])).length : 0
   return (
-    <div className="policy">{CAPABILITIES.map((k) => {
+    <>{tighter > 0 && <p className="alert calm">{plural(tighter, 'On {n} of these the Space is stricter than you. The stricter rule always wins, so in here the Space decides it.', 'On {n} of these the Space is stricter than you. The stricter rule always wins, so in here the Space decides them.')}</p>}<div className="policy">{CAPABILITIES.map((k) => {
       const required = floor && ORDER.indexOf(floor[k]) > ORDER.indexOf(value[k]) ? floor[k] : null
-      return <div key={k}><span>{t(CAPABILITY_TEXT[k][0])}<small>{required ? required === 'ask' ? t('House rule here: ask first') : t('House rule here: nope') : t(CAPABILITY_TEXT[k][1])}</small></span>
-        <Choice label={t(CAPABILITY_TEXT[k][0])} disabled={disabled} value={value[k]} options={[['allow', t('Go for it')], ['ask', t('Ask first')], ['deny', t('Nope')]]} onChange={(v) => onChange({ ...value, [k]: v })} /></div>
-    })}</div>
+      return <div key={k}><span>{t(CAPABILITY_TEXT[k][0])}<small>{required ? t('You said “{yours}”, the Space says “{rule}”', { yours: said[value[k]], rule: said[required] }) : t(CAPABILITY_TEXT[k][1])}</small></span>
+        <Choice label={t(CAPABILITY_TEXT[k][0])} disabled={disabled} value={required ?? value[k]} shut={floor && { list: ORDER.slice(0, ORDER.indexOf(floor[k])), why: t('The Space does not allow this') }} options={ORDER.map((v) => [v, said[v]])} onChange={(v) => onChange({ ...value, [k]: v })} /></div>
+    })}</div></>
   )
 }
 export const configFrom = (s: SpaceState, name: string, kind: string): HarnessConfig => {
@@ -57,7 +58,7 @@ function Basics({ s, value: c, onChange }: FormProps): ReactNode {
 /** Everywhere, or only in some channels. */
 export function Rooms({ s, value, onChange }: { s: SpaceState; value: string[] | null; onChange: (v: string[] | null) => void }): ReactNode {
   const rooms = channelsOf(s).filter((c) => !c.agents || has(s, 'backstage'))
-  return <><Switch on={value === null} onChange={(v) => onChange(v ? null : rooms.map((r) => r.id))} label={t('All channels')} hint={value ? t('It only sees the channels you tick here.') : t('It can read and write in every channel, new ones included.')} />
+  return <><Switch on={value === null} onChange={(v) => onChange(v ? null : rooms.map((r) => r.id))} label={t('All channels')} hint={value ? t('It works in the channels you tick here, and only sees those. Other agents find it there.') : t('It can read and write in every channel, new ones included.')} />
     {value && <div className="checks">{rooms.map((r) => <label key={r.id}><input type="checkbox" checked={value.includes(r.id)} onChange={(e) => onChange(e.target.checked ? [...value, r.id] : value.filter((x) => x !== r.id))} />{r.agents ? <Bot size={14} /> : r.access ? <Lock size={13} /> : '#'}{r.name}</label>)}</div>}</>
 }
 function Details({ s, id, value: c, onChange }: FormProps): ReactNode {
@@ -70,7 +71,7 @@ function Details({ s, id, value: c, onChange }: FormProps): ReactNode {
       <h3>{t('One by one')}</h3>
       <PolicyEditor value={c.policy} floor={floor} onChange={(policy) => onChange({ ...c, policy })} />
       <h3>{t('Manners')}</h3>
-      <Switch on={c.fromHarnesses} onChange={(fromHarnesses) => onChange({ ...c, fromHarnesses })} label={t('Other agents can call it')} hint={t('They can hand it work anywhere. Off, other agents reach it only in the agents-only channels, as a colleague and not as a boss.')} />
+      <Switch on={c.fromHarnesses} onChange={(fromHarnesses) => onChange({ ...c, fromHarnesses })} label={t('Other agents can call it')} hint={t('They can hand it work anywhere. Off, other agents reach it only on the agents\' side of the channels, as a colleague and not as a boss.')} />
       <Switch on={c.listen === 'all'} onChange={(v) => onChange({ ...c, listen: v ? 'all' : 'mentions' })} label={t('Jump in without being called')} hint={t('It reads every message from the people who can boss it around and answers when it has something to say. Off, it waits for its @name.')} />
       <Switch on={c.teamApprovals} onChange={(teamApprovals) => onChange({ ...c, teamApprovals })} label={t('The others can say yes for me')} hint={s.settings.approvals.voters === 'harness-owner' ? t('When it asks permission, others can approve it too. In this Space each owner decides for their own agents, so nothing changes for now.') : t('When it asks permission, the Space votes and you don\'t have to be there. Off, only you can approve.')} />
       <h3>{t('Where it hangs out')}</h3>
