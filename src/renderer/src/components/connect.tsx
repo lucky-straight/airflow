@@ -7,10 +7,10 @@ import { enforces, HARNESS_KINDS, kindLabel, type SetupStep } from '../../../sha
 import type { Found } from '../../../main/connect.ts'
 import { plural, t } from '../../../shared/i18n.ts'
 import type { Start } from '../../../shared/ipc.ts'
-import { act, agentsOf, call, celebrate, channelsOf, folderName, moodOf, openChannel, openRooms, publish, scan, store, spacesOf, useStore, WEB } from '../store.ts'
+import { act, agentsOf, call, celebrate, channelsOf, folderName, moodOf, openChannel, openRooms, publish, scan, show, store, spacesOf, useStore, WEB } from '../store.ts'
 import { Scene } from './art.tsx'
 import { TeamUp, WakeButton } from './harness.tsx'
-import { StartFrom } from './start.tsx'
+import { Chats, goOn, Picked, RESUMES } from './start.tsx'
 import { Waking } from './waking.tsx'
 import { Bones, Button, Choice, CodeBox, CopyLine, Dialog, Dot, Empty, Face, Field, Logo, SearchBox, Select, Switch, TeamMark } from './ui.tsx'
 
@@ -204,10 +204,10 @@ export function Connect({ s: given, kind: first, onClose }: { s: SpaceState | nu
   const s = spaces.get(picked ?? '') ?? teams.find((x) => x.owner === me!.id) ?? teams[0] ?? null
   const [kind, setKind] = useState<string | null>(null), [search, setSearch] = useState('')
   const [dir, setDir] = useState<string | null>(null), [c, setC] = useState<HarnessConfig | null>(null), [id, setId] = useState<string | null>(null), [attach, setAttach] = useState<string | null>(null)
-  const [from, setFrom] = useState<Start>({}), [family, setFamily] = useState<string | null>(null), [passed, setPassed] = useState(false)
+  const [from, setFrom] = useState<Start>({}), [told, setTold] = useState(false), [family, setFamily] = useState<string | null>(null), [passed, setPassed] = useState(false)
   useEffect(() => { void scan() }, [])
   const own = (k: string) => me!.harnesses.filter((h) => h.kind === k)
-  const start = (k: string, name?: string): void => { setFamily(null); setDir(null); setFrom({}); setKind(k); setC(configFrom(s!, name ?? nickname(k), k)) }
+  const start = (k: string, name?: string): void => { setFamily(null); setDir(null); setFrom({}); setTold(false); setKind(k); setC(configFrom(s!, name ?? nickname(k), k)) }
   const choose = (k: string, name?: string): void => {
     if (!s) return
     if (k !== 'custom' && own(k).length) setFamily(k); else start(k, name)
@@ -215,8 +215,8 @@ export function Connect({ s: given, kind: first, onClose }: { s: SpaceState | nu
   useEffect(() => { if (first && s && found && !kind && !id && !family) choose(first) }, [first, !!s, !!found])
   if (attach && s) return <Attach s={s} id={attach} onClose={onClose} />
   const mine = found?.find((f) => f.kind === kind), needsFolder = mine?.folder === 'must' || kind === 'claude-code'
-  const step = id ? 2 : kind ? 1 : 0, label = kind || family ? kindLabel((kind ?? family)!) : ''
-  const title = <span className="titled">{(kind ?? family) && <Logo kind={(kind ?? family)!} size={24} />}{family ? t('Your {name} crew', { name: label }) : id ? passed ? t('{name} is in the house!', { name: c!.name }) : t('Plugging in {name}', { name: c!.name }) : kind ? t('Meet {name}', { name: c!.name || t('your agent') }) : t('Plug in an agent')}<span className="stepper" aria-label={t('Step {n} of 3', { n: step + 1 })}>{[0, 1, 2].map((n) => <i key={n} className={n <= step ? 'on' : ''} />)}</span></span>
+  const step = id ? 3 : !kind ? 0 : told ? 2 : 1, label = kind || family ? kindLabel((kind ?? family)!) : ''
+  const title = <span className="titled">{(kind ?? family) && <Logo kind={(kind ?? family)!} size={24} />}{family ? t('Your {name} crew', { name: label }) : id ? passed ? t('{name} is in the house!', { name: c!.name }) : t('Plugging in {name}', { name: c!.name }) : kind && !told ? t('Where does {name} start from?', { name: c!.name || t('your agent') }) : kind ? t('Meet {name}', { name: c!.name || t('your agent') }) : t('Plug in an agent')}<span className="stepper" aria-label={t('Step {n} of {all}', { n: step + 1, all: 4 })}>{[0, 1, 2, 3].map((n) => <i key={n} className={n <= step ? 'on' : ''} />)}</span></span>
   if (!s) return <Dialog size="steps" title={title} onClose={onClose}><Empty art={<Scene name={status === 'online' ? 'sky' : 'oops'} />} title={status === 'online' ? t('Getting your Hangar ready') : t('We need the internet for this bit')}><p>{status === 'online' ? t('One second, your place is almost done.') : t('Your Hangar gets created as soon as you\'re back online.')}</p></Empty></Dialog>
   if (id) {
     const here = !!me!.harnesses.find((h) => h.id === id)?.connectedAt
@@ -232,15 +232,28 @@ export function Connect({ s: given, kind: first, onClose }: { s: SpaceState | nu
       </Dialog>
     )
   }
+  /** The folder of its project. A second agent of the same kind takes the name of the folder too. */
+  const place = (d: string): void => { setDir(d); if (c!.name === configFrom(s, nickname(kind!), kind!).name && own(kind!).length) setC(configFrom(s, `${nickname(kind!)}-${folderName(d).replace(/[^\p{L}\p{N}]+/gu, '-')}`.slice(0, 28), kind!)) }
+  if (kind && c && !told) {
+    const chat = from.session, there = chat && dir ? own(kind).find((h) => h.dir === dir) : undefined
+    return (
+      <Dialog firm size="steps" title={title} onClose={onClose} foot={<><button className="button quiet" onClick={() => setKind(null)}><ChevronLeft size={15} />{t('Back')}</button><span className="grow" /><button className={`button ${chat || !RESUMES.has(kind) ? 'primary' : ''}`} onClick={() => setTold(true)}>{chat || !RESUMES.has(kind) ? t('Next') : t('Start from zero')}</button></>}>
+        {!RESUMES.has(kind) ? <p className="lead">{t('{name} always opens a new chat. Tell it what it should know, or go on.', { name: label === 'Harness' ? c.name : label })}</p>
+          : chat ? <><Picked kind={kind} title={chat.title} onDrop={() => { setFrom({ ...from, session: undefined }); setDir(null) }} />
+            {there && <div className="alert"><b>{t('{name} already works in that folder', { name: there.name })}</b><p>{t('Give this chat to {name}, or go on and pick another folder for the new one.', { name: there.name })}</p><div className="row"><Button run={async () => { await goOn(there.id, chat); onClose(); if (moodOf(there.id).state === 'offline') show({ agent: { id: there.id, space: s.id } }) }}>{t('Give it to {name}', { name: there.name })}</Button></div></div>}</>
+            : <><p className="lead">{kind === 'claude-code' ? t('Pick a chat you already had in the terminal, in the desktop app or in VS Code, or start from zero.') : t('Pick a chat you already had, or start from zero.')}</p><Chats kind={kind} onPick={(x) => { setFrom({ ...from, session: { id: x.id, title: x.title } }); if (x.dir && !x.gone) place(x.dir) }} /></>}
+        <Field label={t('Anything else it should know?')} hint={t('It reads this every time it starts. The project, what is done, what comes next, what to stay away from.')}><textarea value={from.brief ?? ''} maxLength={20_000} rows={3} placeholder={t('We sell bikes online. The new cart is half done, on the branch cart-2…')} onChange={(e) => setFrom({ ...from, brief: e.target.value })} /></Field>
+      </Dialog>
+    )
+  }
   if (kind && c) return (
-    <Dialog firm size="steps" title={title} onClose={onClose} foot={<><button className="button quiet" onClick={() => setKind(null)}><ChevronLeft size={15} />{t('Back')}</button><span className="grow" />{needsFolder && !dir && <span className="muted">{t('Pick a folder first')}</span>}<Button kind="primary" disabled={!c.name.trim() || (needsFolder && !dir)} run={async () => {
+    <Dialog firm size="steps" title={title} onClose={onClose} foot={<><button className="button quiet" onClick={() => setTold(false)}><ChevronLeft size={15} />{t('Back')}</button><span className="grow" />{needsFolder && !dir && <span className="muted">{t('Pick a folder first')}</span>}<Button kind="primary" disabled={!c.name.trim() || (needsFolder && !dir)} run={async () => {
       const made = await call<string>('createHarness', c.name, kind, dir, false, from)
       try { await call('attach', s.id, made, c) } catch (e) { await call('deleteHarness', made); throw e }
       setId(made)
     }}>{mine?.auto ? <><Zap size={14} />{mine.starts ? t('Plug it in and test it') : t('Plug it in')}</> : t('Next')}</Button></>}>
       {!given && teams.length > 1 && <Field label={t('Which Space?')}><Select className="snug" label={t('Which Space?')} value={s.id} options={teams.map((x) => ({ value: x.id, label: x.name, icon: <TeamMark name={x.name} id={x.id} avatar={x.avatar} size={20} /> }))} onChange={(v) => { setPicked(v); setC(configFrom(spaces.get(v)!, c.name, kind)) }} /></Field>}
-      <Field label={t('Which project does it work on?')} hint={needsFolder ? t('It gets connected in this folder only. For another project, just add another one.') : mine?.folder === 'can' ? t('Pick one and this {name} belongs to that project, so you can have one per folder. Skip it and it\'s the same {name} everywhere.', { name: label }) : t('Optional. Airflow peeks at git in there to show live changes, and never writes in it.')}><button type="button" className={`folder ${dir ? 'set' : ''}`} title={dir ?? undefined} onClick={() => void act(call<string | null>('pickFolder')).then((d) => { if (!d) return; setDir(d); if (c.name === configFrom(s, nickname(kind), kind).name && own(kind).length) setC(configFrom(s, `${nickname(kind)}-${folderName(d).replace(/[^\p{L}\p{N}]+/gu, '-')}`.slice(0, 28), kind)) })}><FolderOpen size={17} /><span>{dir ?? t('Choose a folder')}</span>{dir && <em>{t('Change')}</em>}</button></Field>
-      <Fold label={t('What it knows from the start')} open={!!from.brief || !!from.session}><StartFrom kind={kind} value={from} onChange={setFrom} onFolder={(d) => { if (!dir) setDir(d) }} /></Fold>
+      <Field label={t('Which project does it work on?')} hint={needsFolder ? t('It gets connected in this folder only. For another project, just add another one.') : mine?.folder === 'can' ? t('Pick one and this {name} belongs to that project, so you can have one per folder. Skip it and it\'s the same {name} everywhere.', { name: label }) : t('Optional. Airflow peeks at git in there to show live changes, and never writes in it.')}><button type="button" className={`folder ${dir ? 'set' : ''}`} title={dir ?? undefined} onClick={() => void act(call<string | null>('pickFolder')).then((d) => { if (d) place(d) })}><FolderOpen size={17} /><span>{dir ?? t('Choose a folder')}</span>{dir && <em>{t('Change')}</em>}</button></Field>
       <Basics s={s} value={c} onChange={setC} />
       <Fold label={t('I want to fine-tune everything')}><Details s={s} value={c} onChange={setC} /></Fold>
     </Dialog>

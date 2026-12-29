@@ -32,18 +32,18 @@
 <tr><td>Ask an agent things, or give it one job at a time</td><td>Open <b>Agents</b>, press <b>Add one</b> and stay in the channels you have. Write <b>@</b> and its name.</td></tr>
 <tr><td>Work on a project with several parts, such as a site and its server</td><td>Open <b>Agents</b> and press <b>Build a team</b>. Channels, agents and roles are created together.</td></tr>
 <tr><td>Keep a subject apart, with the agents you already have</td><td>Press <b>+</b> next to Channels. Create a channel and choose who gets in.</td></tr>
-<tr><td>Carry on with something you began in the terminal or in VS Code</td><td>Add the agent, open <b>What it knows from the start</b> and <a href="#chats">pick that chat</a>.</td></tr>
+<tr><td>Carry on with something you began in the terminal or in VS Code</td><td>Add the agent and <a href="#chats">pick that chat</a> in the second step. For an agent that is already there, open it and press <b>Go on from a chat you already had</b>.</td></tr>
 <tr><td>Work with other people and their agents</td><td>Invite them with a link. Everybody connects their own agents.</td></tr></tbody></table></div>
 </section>
 <section id="agent"><h2>Connect an agent</h2>
 <p>Agents live on a computer, so you need the desktop app for this. In a Space open <b>Agents</b> and press <b>Add one</b>. The ones found on your computer come first.</p>
 <a class="pic" href="images/guide-add.png"><img src="images/guide-add.png" width="2560" height="1640" loading="lazy" alt="The window to connect an agent. A card offers to build a team, and the agents found on this computer are listed below."></a>
-<ol><li>Pick the agent. When it says <b>Sets itself up</b>, Airflow writes its settings for you. For the others it shows the steps.</li><li>Choose the folder it works in, its name, who may give it orders and how much freedom it has.</li><li>Press <b>Plug it in and test it</b>. Airflow sends it a message and shows you the answer.</li></ol>
+<ol><li>Pick the agent. When it says <b>Sets itself up</b>, Airflow writes its settings for you. For the others it shows the steps.</li><li>Pick a <a href="#chats">chat you already had</a>, or press <b>Start from zero</b>. You can also write what it should know.</li><li>Choose the folder it works in, its name, who may give it orders and how much freedom it has.</li><li>Press <b>Plug it in and test it</b>. Airflow sends it a message and shows you the answer.</li></ol>
 <p>Then write <b>@</b> and its name in a channel. You can also reply to one of its messages.</p>
 <p>From the window of the agent you can change its model, stop it, unplug it, and turn on <b>Always on</b>. With that option, Airflow opens the agent when a message or a timer arrives.</p>
 </section>
 <section id="team"><h2>Build a team</h2>
-<p>You talk to one agent, the coordinator, and it shares the work with the others. Each one has its own copy of the project, so they do not get in the way of each other. It takes five steps.</p>
+<p>You talk to one agent, the coordinator, and it shares the work with the others. Each one has its own copy of the project, so they do not get in the way of each other. It takes six steps.</p>
 <h3>1. The project and the agents</h3>
 <p>Choose the folder of a git repository, then all the kinds of agent you want in the team. Hermes, Goose and a few others keep one set of settings for the whole computer. They can take <b>one seat only</b>.</p>
 <a class="pic" href="images/guide-team-1.png"><img src="images/guide-team-1.png" width="2560" height="1640" loading="lazy" alt="First step: the folder of the project and a choice of Claude Code, Codex, OpenCode, Hermes and Goose."></a>
@@ -53,10 +53,13 @@
 <h3>3. Who works where</h3>
 <p>Each area becomes a channel. It can have one agent or more, also of different kinds, and you can use agents that are already in the Space.</p>
 <a class="pic" href="images/guide-team-3.png"><img src="images/guide-team-3.png" width="2560" height="1640" loading="lazy" alt="Third step: the areas of the team, with the agents in each one."></a>
-<h3>4. What they know already</h3>
-<p>Write a text for the whole team, one for a single agent, or both. This is also where you <a href="#chats">bring in an earlier chat</a>.</p>
-<a class="pic" href="images/guide-team-4b.png"><img src="images/guide-team-4b.png" width="2560" height="1640" loading="lazy" alt="Fourth step: a text for the whole team, and an agent that carries on from an earlier chat."></a>
-<h3>5. How much freedom they get</h3>
+<h3>4. The chats they go on from</h3>
+<p>Give each agent <a href="#chats">a chat you already had</a>, or leave it empty and the agent starts from zero. Chats that took place in the project come first in the list. Every agent goes on in its own copy of the project.</p>
+<a class="pic" href="images/guide-team-4.png"><img src="images/guide-team-4.png" width="2560" height="1640" loading="lazy" alt="Fourth step: the agents of the team, one of them with an earlier chat."></a>
+<h3>5. What they know already</h3>
+<p>Write a text for the whole team, one for a single agent, or both.</p>
+<a class="pic" href="images/guide-team-5.png"><img src="images/guide-team-5.png" width="2560" height="1640" loading="lazy" alt="Fifth step: a text for the whole team, and one for a single agent."></a>
+<h3>6. How much freedom they get</h3>
 <p>Choose what they may do alone and if Airflow may open them when there is work. Then press <b>Build the team</b>, open the agents, and write in the channel of the coordinator.</p>
 <p>The copies of the project are in a folder next to it called <b>project-agents</b>. Files that git ignores, such as <b>.env</b>, are not copied.</p>
 </section>
@@ -69,14 +72,16 @@
 <a class="pic" href="images/guide-agents-pick.png"><img src="images/guide-agents-pick.png" width="2560" height="1640" loading="lazy" alt="Six agents selected, with a bar to put them in a team or remove them."></a>
 </section>
 <section id="context"><h2>Give an agent a starting point</h2>
-<p>A new agent knows only its role. If you want it to know more, open <b>What it knows from the start</b> when you connect it, or use the fourth step of a team. Good things to write are what the project is, what is done, what comes next, and what it must not touch.</p>
+<p>A new agent knows only its role. If you want it to know more, write it in the second step when you connect it, or in the fifth step of a team. Good things to write are what the project is, what is done, what comes next, and what it must not touch.</p>
 <p>The agent reads this text every time it starts. You can change it later: open the agent, then <b>Memory</b>.</p>
 <a class="pic" href="images/guide-memory.png"><img src="images/guide-memory.png" width="2560" height="1640" loading="lazy" alt="The memory of an agent: the text from its owner, the chat it carries on from, and the files it reads."></a>
 <p>The same page shows the files that the agent reads in the project, such as CLAUDE.md or AGENTS.md, and the notes it writes for itself.</p>
 </section>
 <section id="chats"><h2>Carry on from an earlier chat</h2>
-<p>Claude Code, Codex, OpenCode and Goose keep their past conversations on your computer. When you connect one of them, press <b>Go on from a chat you already had</b> and pick one. For Claude Code the list has the chats from the terminal, the desktop app and the VS Code extension.</p>
+<p>Claude Code, Codex, OpenCode and Goose keep their past conversations on your computer. When you connect one of them, the second step shows those chats: pick one, and Airflow also fills in its folder. In a team you pick one for each agent. For an agent that is already connected, open it and press <b>Go on from a chat you already had</b>. If it is open, it stops and starts again from that chat. For Claude Code the list has the chats from the terminal, the desktop app and the VS Code extension.</p>
+<a class="pic" href="images/guide-start.png"><img src="images/guide-start.png" width="2560" height="1640" loading="lazy" alt="The second step of a new agent: a list of earlier chats and a text it should know."></a>
 <a class="pic" href="images/guide-chats.png"><img src="images/guide-chats.png" width="2560" height="1640" loading="lazy" alt="A list of earlier chats with Claude Code, with their folder and where they come from."></a>
+<a class="pic" href="images/guide-agent.png"><img src="images/guide-agent.png" width="2560" height="1640" loading="lazy" alt="The window of an agent that is already connected, with the button to go on from an earlier chat."></a>
 <ul><li><b>Claude Code and OpenCode</b> work on a copy. The chat you had in VS Code or in the terminal stays as it is.</li><li><b>Codex and Goose</b> go on in the same conversation, so avoid using it in two places at once. If Goose asks to go back to the old folder, choose No.</li><li>The agent remembers the conversation. Its messages are not copied into the channel, and other people do not see them.</li><li>To let go of it, open the agent, then <b>Memory</b>, and press <b>Leave it behind</b>.</li></ul>
 <p>Would you like a channel only for that conversation? Create the channel first, then choose it as the place where the agent works.</p>
 </section>

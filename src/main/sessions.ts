@@ -3,7 +3,9 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Past } from '../shared/ipc.ts'
+import { t } from '../shared/i18n.ts'
 import type { Machine } from './connect.ts'
+import type { LocalHarness } from './keep.ts'
 import { codexFiles, peek } from './records.ts'
 
 const MOST = 200, PIECE = 64 * 1024
@@ -52,3 +54,13 @@ export const RESUMES = new Set(Object.keys(lists))
 export const past = (m: Machine, kind: string): Past[] => (lists[kind]?.(m) ?? []).filter((x) => SESSION_ID.test(x.id)).map((x) => ({ id: x.id, title: tidy(x.title) || tidy(x.id), dir: x.dir || null, at: Math.round(Number(x.at) || 0), ...(x.from ? { from: x.from } : {}) }))
 /** False when its record was deleted: opening the agent on it would only show an error. */
 export const lives = (m: Machine, kind: string, id: string): boolean => (kind === 'claude-code' ? claudeFiles(m).some((f) => idOf(f) === id) : kind === 'codex' ? codexFiles(m.home).some((f) => f.includes(id)) : past(m, kind).some((x) => x.id === id))
+/** The agent that already goes on from a conversation. */
+export const holder = (all: LocalHarness[], kind: string, id: string): LocalHarness | undefined => all.find((x) => x.kind === kind && x.session?.id === id)
+/** From the next time it opens, the agent goes on from this conversation. */
+export function goOn(m: Machine, all: LocalHarness[], h: LocalHarness, s: { id: string; title: string }): void {
+  if (!RESUMES.has(h.kind)) throw new Error('this agent cannot go on from an old chat')
+  const other = holder(all.filter((x) => x !== h), h.kind, s.id)
+  if (other) throw new Error(t('{name} already goes on from that conversation', { name: other.name }))
+  if (!lives(m, h.kind, s.id)) throw new Error('that chat is not there any more')
+  h.session = { id: s.id, title: s.title, copy: true }
+}

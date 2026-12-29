@@ -4,7 +4,7 @@ export interface LocalHarnessInfo { id: string; name: string; kind: string; dir:
   /** The title of the conversation it goes on from. */ session?: string | null; /** It gets a text from its owner every time it starts. */ briefed?: boolean
   /** Opened by itself when something arrives. */ alwaysOn?: boolean; timers?: { id: string; name: string; note: string; next: number; every?: number; daily?: string; days?: number[] }[] }
 /** A conversation that already took place on this computer, outside of Airflow. */
-export interface Past { id: string; title: string; dir: string | null; at: number; from?: string }
+export interface Past { id: string; title: string; dir: string | null; at: number; from?: string; /** Its folder is not there any more. */ gone?: boolean; /** The agent of yours that already goes on from it. */ by?: string }
 /** What a new agent starts from. */
 export interface Start { brief?: string; session?: { id: string; title: string } }
 /** A computer of yours, as it describes itself to your other devices. */

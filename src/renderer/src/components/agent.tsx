@@ -12,6 +12,7 @@ import { Scene } from './art.tsx'
 import { configFrom, Guide, PolicyEditor, Rooms, Rules, SoundCheck } from './connect.tsx'
 import { asCard, Profile, reopen } from './harness.tsx'
 import { Memory } from './memory.tsx'
+import { From } from './start.tsx'
 import { Button, Choice, Dialog, Empty, Field, Logo, Select, Sure, Switch, Tabs, TeamMark } from './ui.tsx'
 
 type Tab = 'now' | 'rules' | 'memory' | 'home' | 'limits'
@@ -62,7 +63,7 @@ function Now({ id, s }: { id: string; s: SpaceState | null }): ReactNode {
   const h = me!.harnesses.find((x) => x.id === id)!, state = moodOf(id).state
   const [testing, setTesting] = useState(false)
   return <><div className="alone"><Profile s={s} h={{ ...h, owner: me!.id }} /></div><Steps id={id} />
-    {testing && s ? <SoundCheck s={s} id={id} /> : s && state !== 'offline' && state !== 'working' && <button className="button" onClick={() => setTesting(true)}>{t('Test it')}</button>}<Always h={h} /></>
+    {testing && s ? <SoundCheck s={s} id={id} /> : s && state !== 'offline' && state !== 'working' && <button className="button" onClick={() => setTesting(true)}>{t('Test it')}</button>}{!h.session && <From h={h} />}<Always h={h} /></>
 }
 /** When a timer of an agent goes off, in words. */
 const when = (x: { next: number; every?: number; daily?: string; days?: number[] }): string => {

@@ -9,7 +9,7 @@ import { _electron, type Page } from 'playwright-core'
 import electron from 'electron'
 import { startRelay } from '../relay/server.ts'
 
-const published = ['add', 'team-1', 'team-2', 'team-3', 'team-4b', 'chats', 'groups', 'agents', 'agents-pick', 'team-remove', 'group', 'skills', 'wiki', 'secrets', 'secret', 'memory']
+const published = ['add', 'team-1', 'team-2', 'team-3', 'team-4', 'team-5', 'chats', 'start', 'agent', 'groups', 'agents', 'agents-pick', 'team-remove', 'group', 'skills', 'wiki', 'secrets', 'secret', 'memory']
 const out = process.argv[2] ?? 'docs/images', PORT = 47985, PROFILE = 'demo-guide'
 mkdirSync(out, { recursive: true })
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'airflow-guide-'))), home = join(root, 'home'), project = join(root, 'tidepool')
@@ -17,7 +17,7 @@ const put = (path: string, text: string, mode = 0o644): void => { mkdirSync(dirn
 for (const name of ['claude', 'codex', 'opencode', 'goose', 'hermes']) put(join(home, '.local/bin', name), '#!/bin/sh\nexit 0\n', 0o755)
 put(join(home, '.hermes/config.yaml'), 'model:\n  default: x\n'); put(join(home, '.config/goose/config.yaml'), 'GOOSE_MODEL: x\n')
 const chats = [['Move the cart to the new API', 'tidepool', 'claude-vscode'], ['Why do sessions expire early?', 'tidepool', 'cli'], ['Release notes for 2.4', 'tidepool', 'claude-desktop'], ['Tidy up the design tokens', 'website', 'claude-vscode'], ['Load test of the search', 'search-lab', 'cli']]
-chats.forEach(([title, folder, from], i) => put(join(home, `.claude/projects/-code-${folder}/0000000${i}-0000-4000-8000-000000000000.jsonl`), [{ type: 'user', cwd: `/code/${folder}`, entrypoint: from }, { type: 'ai-title', aiTitle: title }].map((x) => JSON.stringify(x)).join('\n') + '\n'))
+chats.forEach(([title, folder, from], i) => put(join(home, `.claude/projects/-code-${folder}/0000000${i}-0000-4000-8000-000000000000.jsonl`), [{ type: 'user', cwd: folder === 'tidepool' ? project : `/code/${folder}`, entrypoint: from }, { type: 'ai-title', aiTitle: title }].map((x) => JSON.stringify(x)).join('\n') + '\n'))
 for (const f of ['web/package.json', 'api/package.json', 'docs/index.md']) put(join(project, f), '{}\n')
 const git = (...a: string[]): void => { execFileSync('git', ['-C', project, '-c', 'user.name=demo', '-c', 'user.email=demo@example.com', ...a]) }
 git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-qm', 'start')
@@ -44,19 +44,20 @@ try {
   await p.reload(); await p.getByRole('button', { name: 'Tidepool' }).first().click()
   await p.locator('.item', { hasText: 'Agents' }).first().click(); await shot('empty')
   await press('Plug in an agent'); await p.getByText('Spotted on this computer').waitFor(); await shot('add')
+  await press(/^Claude Code/); await p.getByText('Move the cart to the new API').waitFor(); await shot('start'); await p.getByText('Move the cart to the new API').click(); await shot('start-picked'); await press('Next'); await shot('rules'); await press('Back'); await press('Back')
   await p.getByText('A team on one project').click()
   await p.locator('.folder').click(); await p.locator('.folder.set').waitFor(); for (const k of [/OpenCode/, /Hermes/]) await press(k, 'checkbox'); await shot('team-1')
   await press('Next'); await shot('team-2'); await p.getByRole('radio', { name: /App or site/ }).click(); await press('Next'); await shot('team-3'); await press('Next')
+  await press('Pick a chat'); await p.getByText('Move the cart to the new API').waitFor(); await shot('chats'); await p.getByText('Move the cart to the new API').click(); await shot('team-4'); await press('Next')
   await p.getByLabel('For the whole team').fill('Tidepool sells gear for divers. The new cart is half done, on the branch cart-2. Do not touch the payments yet.')
-  await p.locator('.briefs .fold').first().click(); await shot('team-4')
-  await press('Go on from a chat you already had'); await p.getByText('Move the cart to the new API').waitFor(); await shot('chats'); await p.getByText('Move the cart to the new API').click(); await shot('team-4b'); await press('Next'); await press('Build the team')
+  await p.locator('.briefs .fold').first().click(); await shot('team-5'); await press('Next'); await press('Build the team')
   await p.getByText('Your team is ready!').waitFor({ timeout: 40_000 }); await shot('team-ready'); await press(/^Take me to/)
   for (const [name, kind] of [['scout', 'goose'], ['pixel', 'codex']]) { const id = await call('createHarness', name, kind, null); await call('attach', space, id, { name, kind, instruct: 'owner', fromHarnesses: false, listen: 'mentions', channels: null, policy: { edit: 'allow', shell: 'allow', network: 'allow', git: 'allow', push: 'ask', destructive: 'ask', deploy: 'ask' }, teamApprovals: false, shareActivity: true, shareUsage: true }) }
   await shot('groups')
   await p.locator('.item', { hasText: 'Agents' }).first().click(); await shot('agents'); await p.locator('.squad-head').click(); await shot('agents-open'); await press('Select'); for (const b of await p.locator('.pick > button').all()) await b.click(); await shot('agents-pick'); await press('Done')
   await press('Remove the team tidepool'); await shot('team-remove'); await press('Never mind')
   await p.locator('.item', { hasText: 'Skills and roles' }).click(); await shot('skills'); await press('Select'); await press('Select all'); await shot('skills-pick'); await press('Done')
-  await p.locator('section h2', { hasText: 'Customers' }).hover(); await press('Change the group Customers'); await shot('group'); await press('Close')
+  await p.locator('section h2', { hasText: 'Customers' }).hover(); await shot('heading'); await press('Change the group Customers'); await shot('group'); await press('Close')
   await press('New channel'); await shot('channel'); await press('Close')
   await post({ type: 'page.write', page: null, base: null, title: 'Sessions', summary: 'How people stay signed in', text: 'A session lasts **30 minutes** and is refreshed five minutes before the end.\n\nSee [[Home]].' })
   await post({ type: 'page.write', page: null, base: null, title: 'Home', summary: 'Where to start', text: '## Tidepool\n\nGear for divers. Start from [[Sessions]].\n\n- The site is in `web`, the server in `api`\n- Orders live in Postgres\n- Payments change only after a review by two people\n' })
@@ -64,7 +65,7 @@ try {
   const who = (await call('boot')).me.harnesses as { id: string }[]
   await call('saveSecret', { id: null, name: 'GITHUB_TOKEN', note: 'To push to our repos', value: 'not-a-real-one', agents: who.slice(0, 3).map((h) => h.id) }); await call('saveSecret', { id: null, name: 'STAGING_DB', note: 'The database of the test site', value: 'not-a-real-one', agents: who.slice(1, 2).map((h) => h.id) })
   await press('Settings'); await p.getByRole('tab', { name: 'Secrets' }).click(); await shot('secrets'); await press('Add a secret'); await shot('secret'); await press('Close')
-  await p.locator('section', { hasText: 'Agents' }).locator('.item', { hasText: 'coord' }).last().click(); await p.getByRole('tab', { name: 'Memory' }).click(); await shot('memory')
+  await p.locator('section', { hasText: 'Agents' }).locator('.item', { hasText: 'coord' }).last().click(); await p.getByRole('tab', { name: 'Memory' }).click(); await shot('memory'); await press('Close'); await p.locator('section', { hasText: 'Agents' }).locator('.item', { hasText: 'pixel' }).last().click(); await shot('agent')
 } catch (e) { console.log(String(e).slice(0, 1500)); await (await app.firstWindow()).screenshot({ path: join(process.argv[2] ?? tmpdir(), 'guide-failed.png') }); process.exitCode = 1 } finally {
   await app.close(); await relay.close(); for (const d of [mine, root]) rmSync(d, { recursive: true, force: true })
 }

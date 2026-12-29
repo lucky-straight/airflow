@@ -1,6 +1,6 @@
 // A team of agents on one repository: one that coordinates, and the others with a part each. Every new agent gets a copy of the project and a channel.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, Check, ChevronLeft, Crown, FolderOpen, Hash, Plus, Sparkles, Sun, Trash2, X } from 'lucide-react'
+import { ArrowRight, Check, ChevronLeft, Crown, FolderOpen, Hash, History, Plus, Sparkles, Sun, Trash2, X } from 'lucide-react'
 import type { Policy } from '../../../shared/events.ts'
 import type { Project } from '../../../main/desks.ts'
 import { can, DEFAULT_POLICY, has, type SpaceState } from '../../../shared/reducer.ts'
@@ -11,7 +11,7 @@ import { act, agentsOf, call, celebrate, channelsOf, folderName, isMine, moodOf,
 import { Scene, type SceneName } from './art.tsx'
 import { configFrom, Fold, nickname, placed, Vibes } from './connect.tsx'
 import { openEach, WakeButton } from './harness.tsx'
-import { RESUMES, StartFrom } from './start.tsx'
+import { goOn, PastChats, Picked, RESUMES, type Session } from './start.tsx'
 import { Bones, Button, Dialog, Dot, Field, Logo, Select, Switch } from './ui.tsx'
 
 /** A seat in an area: a new agent of some kind, or one of yours that is already here. */
@@ -28,14 +28,14 @@ const plans = (p: Project): Plan[] => [
   { key: 'review', title: t('One builds, one checks'), text: t('Small and careful. Nobody reviews their own work'), tint: '#fbd3dd', scene: 'search', areas: [[t('build'), t('Code, and only code')], [t('reviews'), t('Reads every change before it counts as done')]] },
   { key: 'data', title: t('Data and AI'), text: t('Pipelines, models and numbers you can trust'), tint: '#c8e9ea', scene: 'terminal', areas: [[t('pipeline'), t('Where data comes from and how it gets clean')], [t('models'), t('What runs, how well, how much it costs')], [t('reports'), t('Charts and findings for everybody else')]] }
 ]
-const LEAD = 0, STEPS = 5, MOST = 10
+const LEAD = 0, STEPS = 6, MOST = 10
 const tidy = (x: string): string => x.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 20)
 
 export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): ReactNode {
   const { me, found, waking } = useStore(), next = useRef(1)
   const [step, setStep] = useState(0), [p, setP] = useState<Project | null>(null), [problem, setProblem] = useState(''), [looking, setLooking] = useState(false)
   const [chosen, setChosen] = useState<string[] | null>(null), [brief, setBrief] = useState(''), [pick, setPick] = useState(''), [areas, setAreas] = useState<Area[]>([])
-  const [policy, setPolicy] = useState<Policy>(DEFAULT_POLICY), [always, setAlways] = useState(false)
+  const [linking, setLinking] = useState<Seat | null>(null), [policy, setPolicy] = useState<Policy>(DEFAULT_POLICY), [always, setAlways] = useState(false)
   // What is already built stays built, so trying again goes on from there.
   const rooms = useRef(new Map<number, string>()), hired = useRef(new Map<number, string>()), [lines, setLines] = useState<string[]>([]), [error, setError] = useState(''), [over, setOver] = useState(false)
   useEffect(() => { void scan() }, [])
@@ -53,6 +53,8 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
   }
   const choose = (x: Plan): void => { setPick(x.key); const l: Area[] = []; for (const [name, topic] of [boss(), ...x.areas]) l.push({ key: next.current++, name, topic, seats: deal(l) }); setAreas(l) }
   const edit = (a: Area, patch: Partial<Area>): void => setAreas((l) => l.map((x) => (x.key === a.key ? { ...x, ...patch } : x)))
+  const start = (x: Seat, from: Start): void => setAreas((l) => l.map((a) => (a.seats.some((y) => y.key === x.key) ? { ...a, seats: a.seats.map((y) => (y.key === x.key ? { ...y, from: { ...y.from, ...from } } : y)) } : a)))
+  const called = (x: Seat): string => (x.id ? me!.harnesses.find((h) => h.id === x.id)?.name : null) ?? kindLabel(x.kind)
   const look = async (): Promise<void> => {
     const dir = await call<string | null>('pickFolder')
     if (!dir) return
@@ -60,6 +62,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
     try { const x = await call<Project>('project', dir); setP(x); setPick('') } catch (e) { setP(null); setProblem((e as Error).message) } finally { setLooking(false) }
   }
   const named = areas.filter((a) => tidy(a.name)), fresh = named.flatMap((a) => a.seats.filter((x) => !x.id)), people = named.reduce((n, a) => n + a.seats.length, 0)
+  const picked = named.flatMap((a) => a.seats.flatMap((x): Session[] => (x.from?.session ? [x.from.session] : [])))
   const roomOf = (name: string) => channelsOf(s).find((c) => !c.agents && c.name.toLowerCase() === name.trim().toLowerCase())
   const twice = named.some((a, i) => named.findIndex((b) => tidy(b.name) === tidy(a.name)) !== i), closed = !can(s, me!.id, 'createChannels') && named.some((a) => !roomOf(a.name))
   const wrong = twice ? t('Two areas have the same name') : closed ? t('Only admins can open new channels here. Use the names of channels that are already there') : !areas[LEAD]?.seats.length ? t('The coordinator needs an agent') : named[0] !== areas[LEAD] ? t('Give the first area a name') : named.length < 2 ? t('Add at least one more area') : ''
@@ -83,6 +86,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
             const local = me!.harnesses.find((h) => h.id === x.id)!, at = now().harnesses[x.id], c = at?.active ? at.config : { ...configFrom(now(), local.name, local.kind), policy }
             await call('attach', s.id, x.id, { ...placed(now(), { id: x.id, config: c }, channel, true), team: p!.name })
             if (know(x)) { const had = await call<string>('brief', x.id); if (!had.includes(know(x))) await call('setBrief', x.id, [had, know(x)].filter(Boolean).join('\n\n').slice(0, 20_000)) }
+            if (x.from?.session) await goOn(x.id, x.from.session)
             hired.current.set(x.key, x.id); say(t('{name} got a desk in #{channel}', { name: now().harnesses[x.id].config.name, channel: a.name.trim() })); continue
           }
           const base = i && a.seats[0].kind !== x.kind ? `${tidy(a.name)}-${nickname(x.kind)}` : tidy(a.name)
@@ -116,7 +120,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
 
   const crew = [...new Set(hired.current.values())], doors = crew.filter((id) => found?.find((f) => f.kind === me!.harnesses.find((h) => h.id === id)?.kind)?.starts && moodOf(id).state === 'offline' && !waking[id])
   const openAll = (): Promise<void> => openEach(doors.flatMap((id) => s.harnesses[id] ?? []))
-  const total = named.length + people + 1, titles = [t('Which project?'), t('What kind of team?'), t('Who looks after what?'), t('What do they know already?'), t('House rules')]
+  const total = named.length + people + 1, titles = [t('Which project?'), t('What kind of team?'), t('Who looks after what?'), t('Do they go on from a chat?'), t('What do they know already?'), t('House rules')]
   const title = <span className="titled">{over ? t('Your team is ready!') : step === STEPS ? t('Building your team') : titles[step]}<span className="stepper" aria-label={t('Step {n} of {all}', { n: Math.min(step + 1, STEPS), all: STEPS })}>{titles.map((x, n) => <i key={x} className={n <= step ? 'on' : ''} />)}</span></span>
   const go = (): void => { if (!can_go) return; if (step === STEPS - 1) void build(); else setStep(step + 1) }
   const foot = step === STEPS
@@ -138,15 +142,19 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
         {step === 2 && <><p className="lead">{t('One area, one channel. Put more than one agent in an area if you like: the first answers there, the others when they are called.')}</p>
           <div className="areas">{areas.map((a, i) => <section key={a.key} className={i === LEAD ? 'lead' : ''}>
             <div className="row">{i === LEAD ? <Crown size={16} /> : <Hash size={16} />}<input aria-label={t('Name')} value={a.name} maxLength={40} placeholder={t('Name')} onChange={(e) => edit(a, { name: e.target.value.toLowerCase().replace(/\s+/g, '-') })} /><input aria-label={t('What\'s it about?')} value={a.topic} maxLength={300} placeholder={t('What\'s it about?')} onChange={(e) => edit(a, { topic: e.target.value })} />{i !== LEAD && <button className="icon small" title={t('Remove')} aria-label={t('Remove {name}', { name: a.name || t('Name') })} onClick={() => setAreas(areas.filter((x) => x !== a))}><Trash2 size={15} /></button>}</div>
-            <div className="seats">{a.seats.map((x) => <span key={x.key}><Logo kind={x.kind} size={20} />{x.id ? me!.harnesses.find((h) => h.id === x.id)?.name : kindLabel(x.kind)}<button aria-label={t('Remove {name}', { name: kindLabel(x.kind) })} onClick={() => edit(a, { seats: a.seats.filter((y) => y !== x) })}><X size={13} /></button></span>)}
+            <div className="seats">{a.seats.map((x) => <span key={x.key}><Logo kind={x.kind} size={20} />{called(x)}<button aria-label={t('Remove {name}', { name: kindLabel(x.kind) })} onClick={() => edit(a, { seats: a.seats.filter((y) => y !== x) })}><X size={13} /></button></span>)}
               {a.seats.length < 4 && <Select className="snug" label={t('Add an agent')} value="" empty={t('Add an agent')} icon={<Plus size={14} />} options={options.filter((o) => !a.seats.some((x) => 'old:' + x.id === o.value))} onChange={(v) => { const id = v.startsWith('old:') ? v.slice(4) : undefined; edit(a, { seats: [...a.seats, seat(id ? me!.harnesses.find((h) => h.id === id)!.kind : v.slice(4), id)] }) }} />}</div></section>)}
             {areas.length < MOST && <button className="nudge" onClick={() => setAreas([...areas, { key: next.current++, name: '', topic: '', seats: deal(areas) }])}><Plus size={15} />{t('One more area')}</button>}</div>
           <p className="muted">{plural(fresh.length, '{n} new agent. It is a session of its own, and it counts on your plan when it works.', '{n} new agents. Each one is a session of its own, and it counts on your plan when it works.')}</p></>}
-        {step === 3 && <><p className="lead">{t('Skip it and they start from zero, with only their role. Whatever you write here is the first thing they read.')}</p>
+        {step === 3 && <><p className="lead">{t('Give each agent a chat you already had, and it goes on from there in its own copy of the project. Those without one start from zero.')}</p>
+          <div className="links">{named.flatMap((a) => a.seats.map((x) => <section key={x.key}><header><Logo kind={x.kind} size={30} /><b title={called(x)}>{called(x)}<small>#{a.name.trim()}</small></b>{!RESUMES.has(x.kind) ? <span className="muted">{t('Always opens a new chat')}</span> : !x.from?.session && <button className="button" onClick={() => setLinking(x)}><History size={14} />{t('Pick a chat')}</button>}</header>
+            {x.from?.session && <Picked kind={x.kind} title={x.from.session.title} onDrop={() => start(x, { session: undefined })} />}</section>))}</div>
+          {linking && <PastChats kind={linking.kind} project={p!.root} taken={picked.map((x) => x.id)} note={linking.id && moodOf(linking.id).state !== 'offline' ? t('{name} is open. Pick a chat and it stops what it is doing, then opens again from there.', { name: called(linking) }) : undefined} onClose={() => setLinking(null)} onPick={(x) => { start(linking, { session: { id: x.id, title: x.title } }); setLinking(null) }} />}</>}
+        {step === 4 && <><p className="lead">{t('Skip it and they know only their role and the chat you gave them. Whatever you write here is the first thing they read.')}</p>
           <Field label={t('For the whole team')}><textarea autoFocus rows={5} maxLength={20_000} value={brief} placeholder={t('We sell bikes online. The new cart is half done, on the branch cart-2…')} onChange={(e) => setBrief(e.target.value)} /></Field>
           <h3>{t('One by one')}</h3>
-          <div className="briefs">{named.flatMap((a) => a.seats.map((x) => <Fold key={x.key} label={<><Logo kind={x.kind} size={22} />{x.id ? me!.harnesses.find((h) => h.id === x.id)?.name : kindLabel(x.kind)}<em>#{a.name.trim()}</em>{(x.from?.brief || x.from?.session) && <Check size={14} strokeWidth={3} />}</>}><StartFrom small kind={x.id || !RESUMES.has(x.kind) ? '' : x.kind} value={x.from ?? {}} taken={named.flatMap((b) => b.seats.flatMap((y) => (y !== x && y.from?.session ? [y.from.session.id] : [])))} onChange={(from) => edit(a, { seats: a.seats.map((y) => (y === x ? { ...y, from } : y)) })} /></Fold>))}</div></>}
-        {step === 4 && <><h3>{t('How much freedom do they get?')}</h3><Vibes label={t('How much freedom do they get?')} value={policy} onChange={setPolicy} />
+          <div className="briefs">{named.flatMap((a) => a.seats.map((x) => <Fold key={x.key} label={<><Logo kind={x.kind} size={22} />{called(x)}<em>#{a.name.trim()}</em>{x.from?.brief && <Check size={14} strokeWidth={3} />}</>}><Field label={t('Only for this one')}><textarea value={x.from?.brief ?? ''} maxLength={20_000} rows={2} placeholder={t('What this one has to know, on top of the rest')} onChange={(e) => start(x, { brief: e.target.value })} /></Field></Fold>))}</div></>}
+        {step === 5 && <><h3>{t('How much freedom do they get?')}</h3><Vibes label={t('How much freedom do they get?')} value={policy} onChange={setPolicy} />
           <p className="muted">{t('Only you can boss them around, for now. You can change every agent later, in its rules.')}{Object.values(s.settings.harness.policy).some((v) => v !== 'allow') && t(' The stricter rule between yours and the Space\'s wins.')}</p>
           <Switch on={always} onChange={setAlways} label={t('Wake them up when there is work')} hint={t('Airflow opens an agent by itself when a message arrives for it. Off, you open them when you want.')} />
           {!can(s, me!.id, 'manageSkills') && <p className="alert">{t('In this Space only admins can give roles, so tell the coordinator what you expect in your first message.')}</p>}</>}
