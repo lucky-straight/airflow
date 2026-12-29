@@ -9,7 +9,7 @@ import { _electron, type Page } from 'playwright-core'
 import electron from 'electron'
 import { startRelay } from '../relay/server.ts'
 
-const published = ['add', 'team-1', 'team-2', 'team-3', 'team-4', 'team-5', 'chats', 'start', 'agent', 'groups', 'agents', 'agents-pick', 'team-remove', 'group', 'skills', 'wiki', 'secrets', 'secret', 'memory']
+const published = ['add', 'team-1', 'team-2', 'team-3', 'team-4', 'team-5', 'team-6', 'team-7', 'chats', 'start', 'agent', 'groups', 'agents', 'agents-pick', 'team-remove', 'group', 'skills', 'wiki', 'secrets', 'secret', 'memory']
 const out = process.argv[2] ?? 'docs/images', PORT = 47985, PROFILE = 'demo-guide'
 mkdirSync(out, { recursive: true })
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'airflow-guide-'))), home = join(root, 'home'), project = join(root, 'tidepool')
@@ -17,7 +17,8 @@ const put = (path: string, text: string, mode = 0o644): void => { mkdirSync(dirn
 for (const name of ['claude', 'codex', 'opencode', 'goose', 'hermes']) put(join(home, '.local/bin', name), '#!/bin/sh\nexit 0\n', 0o755)
 put(join(home, '.hermes/config.yaml'), 'model:\n  default: x\n'); put(join(home, '.config/goose/config.yaml'), 'GOOSE_MODEL: x\n')
 const chats = [['Move the cart to the new API', 'tidepool', 'claude-vscode'], ['Why do sessions expire early?', 'tidepool', 'cli'], ['Release notes for 2.4', 'tidepool', 'claude-desktop'], ['Tidy up the design tokens', 'website', 'claude-vscode'], ['Load test of the search', 'search-lab', 'cli']]
-chats.forEach(([title, folder, from], i) => put(join(home, `.claude/projects/-code-${folder}/0000000${i}-0000-4000-8000-000000000000.jsonl`), [{ type: 'user', cwd: folder === 'tidepool' ? project : `/code/${folder}`, entrypoint: from }, { type: 'ai-title', aiTitle: title }].map((x) => JSON.stringify(x)).join('\n') + '\n'))
+chats.forEach(([title, folder, from], i) => put(join(home, `.claude/projects/-code-${folder}/0000000${i}-0000-4000-8000-000000000000.jsonl`), [{ type: 'user', cwd: join(root, folder), entrypoint: from }, { type: 'ai-title', aiTitle: title }].map((x) => JSON.stringify(x)).join('\n') + '\n'))
+for (const f of ['website/index.html', 'search-lab/run.sh']) put(join(root, f), '\n')
 for (const f of ['web/package.json', 'api/package.json', 'docs/index.md']) put(join(project, f), '{}\n')
 const git = (...a: string[]): void => { execFileSync('git', ['-C', project, '-c', 'user.name=demo', '-c', 'user.email=demo@example.com', ...a]) }
 git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-qm', 'start')
@@ -45,12 +46,15 @@ try {
   await p.locator('.item', { hasText: 'Agents' }).first().click(); await shot('empty')
   await press('Plug in an agent'); await p.getByText('Spotted on this computer').waitFor(); await shot('add')
   await press(/^Claude Code/); await p.getByText('Move the cart to the new API').waitFor(); await shot('start'); await p.getByText('Move the cart to the new API').click(); await shot('start-picked'); await press('Next'); await shot('rules'); await press('Back'); await press('Back')
-  await p.getByText('A team on one project').click()
-  await p.locator('.folder').click(); await p.locator('.folder.set').waitFor(); for (const k of [/OpenCode/, /Hermes/]) await press(k, 'checkbox'); await shot('team-1')
-  await press('Next'); await shot('team-2'); await p.getByRole('radio', { name: /App or site/ }).click(); await press('Next'); await shot('team-3'); await press('Next')
-  await press('Pick a chat'); await p.getByText('Move the cart to the new API').waitFor(); await shot('chats'); await p.getByText('Move the cart to the new API').click(); await shot('team-4'); await press('Next')
-  await p.getByLabel('For the whole team').fill('Tidepool sells gear for divers. The new cart is half done, on the branch cart-2. Do not touch the payments yet.')
-  await p.locator('.briefs .fold').first().click(); await shot('team-5'); await press('Next'); await press('Build the team')
+  await p.getByText('A team of agents', { exact: true }).click()
+  for (const k of [/OpenCode/, /Hermes/]) await press(k, 'checkbox'); await shot('team-1'); await press('Next'); await shot('team-2')
+  // By hand first, up to the last step, then back to choose the chats.
+  await press(/^By hand/); await p.locator('.folder').click(); await p.locator('.folder.set').waitFor(); await p.getByRole('radio', { name: /App or site/ }).click(); await shot('team-5'); await press('Next'); await shot('team-6'); await press('Next')
+  await press('Pick a chat'); await p.getByText('Move the cart to the new API').waitFor(); await shot('chats'); await p.getByText('Move the cart to the new API').click()
+  await p.getByLabel('For the whole team').fill('Tidepool sells gear for divers. The new cart is half done, on the branch cart-2. Do not touch the payments yet.'); await shot('team-7'); await press('Next'); await shot('team-rules')
+  for (let i = 0; i < 4; i++) await press('Back')
+  await press(/^From chats I already had/); for (const x of ['Move the cart to the new API', 'Why do sessions expire early?', 'Tidy up the design tokens']) await p.getByRole('checkbox', { name: x }).click(); await shot('team-3'); await press('Next'); await p.getByText('Who coordinates?').waitFor(); await shot('team-4')
+  await press('House rules'); await shot('team-meet-rules'); await press('House rules'); await press('Build the team')
   await p.getByText('Your team is ready!').waitFor({ timeout: 40_000 }); await shot('team-ready'); await press(/^Take me to/)
   for (const [name, kind] of [['scout', 'goose'], ['pixel', 'codex']]) { const id = await call('createHarness', name, kind, null); await call('attach', space, id, { name, kind, instruct: 'owner', fromHarnesses: false, listen: 'mentions', channels: null, policy: { edit: 'allow', shell: 'allow', network: 'allow', git: 'allow', push: 'ask', destructive: 'ask', deploy: 'ask' }, teamApprovals: false, shareActivity: true, shareUsage: true }) }
   await shot('groups')

@@ -18,7 +18,7 @@ import { HarnessHost } from './harness-host.ts'
 import { Monitor } from './monitor.ts'
 import { Vault } from './vault.ts'
 import { copyChat, connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, which, type Machine } from './connect.ts'
-import { desk, project } from './desks.ts'
+import { desk, project, together } from './desks.ts'
 import { ask, extraEnv, put, slug, TAKES, tidyUrl } from './endpoints.ts'
 import { addMemory, dropMemory, memories, readMemory, writeMemory } from './memory.ts'
 import { dropHelper } from './secrets.ts'
@@ -219,9 +219,10 @@ const api: Api = {
     vault.save(); pushMe()
   },
   dropSecrets: (ids) => { const gone = z.array(text).parse(ids); E().data.secrets = (E().data.secrets ?? []).filter((x) => !gone.includes(x.id)); vault.save(); pushMe() },
-  // A team on one repository: what is in it, and a copy of it for each agent.
+  // A team: what is in its project, and a place in it for each agent.
   project: (dir) => project(machine(), text.parse(dir)),
-  desk: (root, name, kind) => desk(machine(), text.parse(root), z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}-]{0,40}$/u).parse(name), text.parse(kind), E().data.harnesses),
+  together: (dirs) => { const at = z.array(text).min(1).max(20).parse(dirs).filter((d) => existsSync(d)); return at.length ? project(machine(), together(machine(), at)) : null },
+  desk: (dir, name, kind, stay) => desk(machine(), text.parse(dir), z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}-]{0,40}$/u).parse(name), text.parse(kind), E().data.harnesses, stay === true),
   detect: () => detect(machine()),
   connect: (id) => wire(text.parse(id)),
   strict: async (id, on) => { const h = E().harness(text.parse(id)); h.strict = on === true; vault.save(); if (h.auto) await wire(h.id); pushMe() },

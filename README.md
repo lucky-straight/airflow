@@ -66,18 +66,22 @@ Permissions are enforced on Claude Code, which lets Airflow answer before each t
 
 The automatic setup is tested with Claude Code, OpenCode and Hermes. The others follow each project's documentation. If one is wrong, please open an issue.
 
-### A team of agents on one project
+### A team of agents
 
-For a large code base you can give every agent its own area, and talk to one of them only. In a Space, open **Agents** and press **Build a team**.
+You can give every agent its own area, and talk to one of them only. In a Space, open **Agents**, press **Build a team** and pick the kinds of agent you want. Then there are two ways.
 
-1. Pick the folder of the repository, and the kinds of agent you want.
-2. Start from scratch, from a template, or from the folders that Airflow finds in the repository. The first area belongs to the agent that coordinates.
-3. Choose who works in each area. An area can have several agents, also of different kinds, and agents that are already in the Space.
-4. Pick an earlier chat for each agent, if you like. It goes on from there, in its own copy of the project.
-5. Write what they have to know, for the whole team or one by one.
-6. Decide how much freedom they get, and if Airflow may open them when there is work.
+**From chats you already had.** Tick the chats, and each one becomes an agent that goes on from there, in the folder where the chat was. Names, channels and the coordinator are ready, and you can change them before you build the team. The chats can belong to different projects.
 
-Airflow opens a channel for each area, in a group with the name of the project, and tells every agent its role. Each new agent gets a copy of the repository, in a folder next to it named `<project>-agents`, on a branch that starts with `airflow/`. Copies are [git worktrees](https://git-scm.com/docs/git-worktree). On Windows Claude Code gets clones, because it has room for one agent per repository there. Files that git ignores, such as `.env`, are not copied. If you remove an agent, its copy stays until you delete it. On the page of the agents a team is one card, and you can remove it whole.
+**By hand.**
+
+1. Pick the folder of the project. Start from scratch, from a template, or from the folders that Airflow finds in it. The first area belongs to the agent that coordinates.
+2. Choose who works in each area. An area can have several agents, also of different kinds, and agents that are already in the Space.
+3. Write what they have to know, for the whole team or one by one, and give an earlier chat to those that should go on from one.
+4. Decide how much freedom they get, and if Airflow may open them when there is work.
+
+Airflow opens a channel for each area, in a group with the name of the team, and tells every agent its role. On the page of the agents a team is one card, and you can remove it whole.
+
+Any folder works. In a git repository with at least one commit, each new agent gets a copy, in a folder next to the project named `<project>-agents`, on a branch that starts with `airflow/`. In a team made from chats, the first agent of each repository works in the folder of its chat and the others get a copy. Copies are [git worktrees](https://git-scm.com/docs/git-worktree). On Windows Claude Code gets clones, because it has room for one agent per repository there. Files that git ignores, such as `.env`, are not copied. If you remove an agent, its copy stays until you delete it. Without git the agents share the files, and a second agent of the same kind starts from a small folder in `.airflow`, inside the project.
 
 Then write in the channel of the coordinator. It passes the work to the agents' side of the other channels, and each agent reads only what is meant for it. Press **Agents** at the top of a channel to read along.
 

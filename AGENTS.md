@@ -37,7 +37,7 @@ There is no linter. Follow the style of the file you are in.
 | `src/main/connect.ts`, `wake.ts`, `monitor.ts` | Setting up a harness, opening it, following what it does |
 | `src/main/sessions.ts` | The chats that a harness already had on this computer, read only, to go on from one of them |
 | `src/main/secrets.ts` | The script that hands a secret to one command |
-| `src/main/desks.ts` | A copy of the repository for each agent of a team |
+| `src/main/desks.ts` | A place to work for each agent of a team: the folder itself, a copy of the repository, or a small folder inside a project without git |
 | `src/main/jobs.ts` | Joint answers of several agents, and the cards that the board keeps by itself |
 | `src/main/memory.ts`, `skills.ts`, `endpoints.ts` | The files that an agent starts from, skills from outside, and models of your own |
 | `src/main/terminal.ts`, `src/shared/commands.ts` | The terminal at the side, and what a Run button may run |
