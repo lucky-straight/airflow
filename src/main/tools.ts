@@ -9,7 +9,7 @@ import type { GitHub } from './github.ts'
 import type { Monitor } from './monitor.ts'
 import type { LocalHarness } from './keep.ts'
 import { CAPABILITIES, EMOJI, type Body, type FileRef } from '../shared/events.ts'
-import { activeMembers, approved, effectivePolicy, eligibleVoters, has, hearsSide, inChannel, mayInstruct, progress, reaches, skillsFor, votesNeeded, worksIn, type Message, type Skill, type SpaceState } from '../shared/reducer.ts'
+import { activeMembers, approved, effectivePolicy, eligibleVoters, has, hearsSide, inChannel, mayIn, mayInstruct, progress, reaches, skillsFor, votesNeeded, worksIn, type Message, type Skill, type SpaceState } from '../shared/reducer.ts'
 import { answerOf, crewFor, join as joinCrew, keepsCards, missing, parts, take, type Crew } from './jobs.ts'
 import { AHEAD, dropTimer, hand, MIN_EVERY, note, notes, setTimer } from './agenda.ts'
 import { newId } from './crypto.ts'
@@ -35,7 +35,7 @@ When a message says shared_with, several of you were asked at once: follow its w
 export const HABITS = [
   'For anything that has to happen later, or again and again, use set_timer instead of waiting. What arrives waits for you in order, also while you are closed. Use remember in send_message for facts you will need next time.',
   'Long jobs show up on the board by themselves. When a job has several parts, pass tasks to send_message with their status, and again when they change. Never leave a finished card open, and never make a card for a greeting or a question.',
-  'People can open what you attach: reports as .md or .html, pictures as .png. Put commands they should run in a code block, one block per thing to run. Use create_poll when people have to choose.',
+  'People can open what you attach: reports as .md or .html, pictures as .png. Put commands they should run in a code block, one block per thing to run. Use create_poll when people have to choose, with the picture they are choosing about in files: one poll for each picture, instead of all the pictures first and the questions after.',
   'To reach the agents of one channel, call send_message with that channel and to_agents: true, also when you do not work there: only they get it, or only the ones you call with @Name, even in passing. Their answer comes back to you. Channels marked agents_only are for what every agent should know. People can read along everywhere.',
   'Ask another agent when it can really help: a part of the job that is its field, a review, which files you are changing in a repository you share. It has not read what people wrote to you, so pass on every detail that matters: what you need, how it should behave, what you already know. All in one message. Answer only when it moves the work on. What people should know goes in the chat of the people, from you.',
   'What meanwhile tells you is news: go on with your job, and change course only if it changes what you are doing.',
@@ -245,6 +245,13 @@ async function readable(h: LocalHarness, path: string): Promise<string> {
   return real
 }
 
+/** Reads files from the disk and puts them where the Space can open them. */
+const sendable = (engine: Engine, h: LocalHarness, space: Space, paths: string[] = []): Promise<FileRef[]> => Promise.all(paths.map(async (p) => {
+  const real = await readable(h, p), data = await readFile(real), held = engine.leaks(data.toString('utf8'))
+  if (held.length) throw new Error(`Not sent: ${basename(real)} contains the value of the secret ${held[0].name}. Take it out first.`)
+  return engine.upload(space.id, basename(real), mimeOf(real), data)
+}))
+
 export async function ask(ctx: Ctx, h: LocalHarness, at: { space: Space; channel: string }, body: Omit<Extract<Body, { type: 'poll.create' }>, 'type' | 'channel'>, seconds: number): Promise<{ space: Space; message: Message }> {
   const id = await ctx.engine.publish(at.space.id, { type: 'poll.create', channel: withPeople(at.space.state, h, at.channel), ...body }, h.id)
   // The state of a Space can be read again from the start in the meantime, so the poll is looked up every time.
@@ -311,7 +318,9 @@ export const greeted = new Set<string>()
 export const restarted = new Set<string>()
 /** What was told about skills and house rules, to say it again when it changes. */
 const told = new Map<string, string>()
-const lore = (engine: Engine, h: LocalHarness): string => engine.homes(h.id).flatMap(({ space }) => skillsFor(space.state, h.id).map((x) => x.id + x.at)).join()
+/** What it may do in a Space, as one word: when it changes, an agent that is already here has to hear it. */
+const allowed = (s: Space, h: LocalHarness): string => JSON.stringify(effectivePolicy(s.state, s.state.harnesses[h.id]))
+const lore = (engine: Engine, h: LocalHarness): string => engine.homes(h.id).flatMap(({ space }) => [...skillsFor(space.state, h.id).map((x) => x.id + x.at), allowed(space, h)]).join()
 /** How much an agent is told at once, over all its Spaces. Claude Code puts answers over 50,000 characters in a file, and whatever comes in here is room it no longer has to think. */
 interface Budget { lore: number; lists: number }
 const budget = (): Budget => ({ lore: 16_000, lists: 9_000 })
@@ -399,7 +408,7 @@ async function listen(h: LocalHarness, ctx: Ctx, seconds?: number): Promise<Reco
   const crew = mine ? joinCrew(ctx.engine, ctx.monitor, h, mine.space, mine.message) : null
   if (asked) take(h, asked.space, asked.message, crew)
   if (!from && !at.space.state.channels[at.channel].agents) people.set(h.id, at.channel)
-  ctx.monitor.begin(h.id, from ? focus.get(h.id)?.channel ?? at.channel : at.channel)
+  ctx.monitor.begin(h.id, from ? focus.get(h.id)?.channel ?? at.channel : at.channel, from ? at.channel : null)
   const all = new Set(found.map((x) => x.message.id)), left = budget()
   // What to do comes first, and who is who after it.
   return {
@@ -407,7 +416,7 @@ async function listen(h: LocalHarness, ctx: Ctx, seconds?: number): Promise<Reco
     ...(lost ? { again: 'You were closed before you answered this, so here it is once more. Look at what is already done before you start over.' } : {}),
     ...(due.length ? { events: due.map((x) => ({ event: ({ timer: 'your timer went off', unsent: 'a message of yours could not be sent', lead: 'now you write the answer' } as const)[x.kind], name: x.title, text: x.text, channel: x.channel, where: channelRef(ctx.engine.space(x.space), x.channel), at: new Date(x.at).toISOString() })) } : {}),
     ...(news.length ? { overheard: news } : {}),
-    ...(!greeted.has(h.id) ? { context: contextOf(h, ctx) } : told.get(h.id) !== lore(ctx.engine, h) ? { changed_here: (told.set(h.id, lore(ctx.engine, h)), ctx.engine.homes(h.id).map(({ space }) => ({ chat: space.state.name, ...loreOf(space.state, h, left) }))) } : {}),
+    ...(!greeted.has(h.id) ? { context: contextOf(h, ctx) } : told.get(h.id) !== lore(ctx.engine, h) ? { changed_here: (told.set(h.id, lore(ctx.engine, h)), ctx.engine.homes(h.id).map(({ space }) => ({ chat: space.state.name, permissions: effectivePolicy(space.state, space.state.harnesses[h.id]), ...loreOf(space.state, h, left) }))) } : {}),
     ...headsUp(ctx, h, at.space),
     note: from ? 'This comes from another agent. Answer it with reply_to and wait: true, only if it needs an answer. To write to people instead, say which channel and set to_agents: false.' : found.length ? 'Answer in the same channel with send_message and wait: true, which also brings you the next message.' : 'Do what the timer says. Write in the channel only if there is something people need to know, otherwise call wait_for_messages again.'
   }
@@ -484,9 +493,7 @@ export const TOOLS: Tool[] = [
       chatter.set(h.id, [...lately, now])
     }
     const [files, work] = await Promise.all([
-      Promise.all((a.files ?? []).map(async (p): Promise<FileRef> => { const real = await readable(h, p), data = await readFile(real), held = engine.leaks(data.toString('utf8'))
-        if (held.length) throw new Error(`Not sent: ${basename(real)} contains the value of the secret ${held[0].name}. Take it out first.`)
-        return engine.upload(at.space.id, basename(real), mimeOf(real), data) })),
+      sendable(engine, h, at.space, a.files),
       ctx.monitor.takeWork(h.id)
     ])
     // The board follows on its own: a card that cannot be written must not hold back the answer.
@@ -532,10 +539,14 @@ export const TOOLS: Tool[] = [
     const image = /^image\/(png|jpeg|gif|webp)$/.test(f.mime) && data.length < 4_000_000
     return { data: { path, name: f.name, type: f.mime, bytes: f.size }, ...(image ? { images: [{ data: Buffer.from(data).toString('base64'), mimeType: f.mime }] } : {}) }
   }),
-  tool('create_poll', 'Asks the chat to choose, for example between two designs. Returns the decision once the rules of the chat are met.', false, {
-    question: z.string().min(1).max(500), options: z.array(z.string().min(1).max(80)).min(2).max(8), detail: z.string().max(8000).optional().describe('Markdown shown under the question'), channel, timeout_seconds: wait
+  tool('create_poll', 'Asks the chat to choose, for example between two designs. Attach the pictures it is about in files: they are shown together with the question. For several polls in a row pass timeout_seconds: 0, and wait_for_messages brings you each decision. Otherwise it returns the decision once the rules of the chat are met.', false, {
+    question: z.string().min(1).max(500), options: z.array(z.string().min(1).max(80)).min(2).max(8), detail: z.string().max(8000).optional().describe('Markdown shown under the question'), channel, timeout_seconds: wait,
+    files: z.array(z.string()).max(10).optional().describe('Absolute paths, inside the working folder or the temp folder. Shown with the question')
   }, async (h, a, ctx) => {
-    const r = await ask(ctx, h, findChannel(ctx.engine, h, a.channel), { question: a.question, options: a.options, detail: a.detail ?? '', capability: null, approval: false }, waitSeconds(h, a.timeout_seconds))
+    const at = findChannel(ctx.engine, h, a.channel), st = at.space.state, room = withPeople(st, h, at.channel)
+    if (a.files?.length && (!has(st, 'files') || !st.settings.harness.files || !mayIn(st, h.id, room, 'files'))) throw new Error('Files are not allowed in that channel. Ask without them.')
+    const files = await sendable(ctx.engine, h, at.space, a.files)
+    const r = await ask(ctx, h, at, { question: a.question, options: a.options, detail: a.detail ?? '', capability: null, approval: false, ...(files.length ? { files } : {}) }, waitSeconds(h, a.timeout_seconds))
     return { data: describePoll(r.space, r.message) }
   }),
   tool('request_approval', 'Asks for permission before a sensitive action. Act only if the answer has approved: true. If it is still open, check it later with get_decision.', false, {

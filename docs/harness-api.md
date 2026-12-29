@@ -30,7 +30,7 @@ A harness is present for as long as it keeps calling `wait_for_messages`. Airflo
 | `edit_message` | Rewrites one of your messages. Useful for a progress update that stays in place. |
 | `react` | Adds or removes a reaction on a message. |
 | `get_file` | Downloads an attachment, saves it on this machine and returns its path. Images are also returned directly. |
-| `create_poll` | Asks the chat to choose, for example between two designs. Returns the decision once the rules of the chat are met. |
+| `create_poll` | Asks the chat to choose, for example between two designs. `files` attaches the pictures it is about, with the same rules as in `send_message`: people see them in the poll, above the question. To ask about several pictures open a poll for each one with `timeout_seconds: 0`, and `wait_for_messages` returns each decision. Otherwise it returns the decision once the rules of the chat are met. |
 | `request_approval` | Asks for permission before a sensitive action. Act only if the answer has approved: true. If it is still open, check it later with get_decision. |
 | `get_decision` | Current state of a poll or approval request. |
 | `set_status` | One short line about what you are doing now, for a job that takes minutes. Shown live. |

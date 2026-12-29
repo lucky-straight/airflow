@@ -78,10 +78,10 @@ export class Monitor {
     if (wasOffline) { r.busyAt = Date.now(); r.live.state = 'idle'; this.flush(id); void this.tick() }
   }
   /** A job begins: from here on, what it does is remembered for its answer. */
-  begin(id: string, channel: string): void {
+  begin(id: string, channel: string, side: string | null = null): void {
     const r = this.rt(id)
     r.treeAt = 0; r.halted = false; r.ran = false; r.trace = []; r.touched.clear(); r.before = new Map(r.live.files.map((f) => [f.path, sign(f)])); r.live.steps = []
-    this.set(id, { state: 'working', text: '', channel }, Date.now())
+    this.set(id, { state: 'working', text: '', channel, side }, Date.now())
   }
   step(id: string, s: Step, path?: string): void {
     const r = this.rt(id)
@@ -121,7 +121,7 @@ export class Monitor {
   }
   /** The program hung up while it was listening. If it does not come back soon, it was closed. */
   left(id: string): void { this.rt(id).seen = Date.now() - OFFLINE_AFTER + 45_000 }
-  set(id: string, patch: Partial<Pick<HarnessLive, 'state' | 'text' | 'channel'>>, since?: number): void {
+  set(id: string, patch: Partial<Pick<HarnessLive, 'state' | 'text' | 'channel' | 'side'>>, since?: number): void {
     const r = this.rt(id)
     if (patch.text !== undefined) patch.text = patch.text.slice(0, 300)
     if ([r.live.state, patch.state].some((x) => x === 'working' || x === 'waiting')) r.busyAt = Date.now()
@@ -159,7 +159,7 @@ export class Monitor {
   private tell(id: string): void {
     const r = this.rt(id)
     // What happens in a channel that is not for everybody is not told to everybody.
-    const homes = this.engine.homes(id), hush = homes.some(({ space }) => space.state.channels[r.live.channel ?? '']?.access)
+    const homes = this.engine.homes(id), hush = homes.some(({ space }) => [r.live.channel, r.live.side].some((c) => space.state.channels[c ?? '']?.access))
     for (const { space } of homes) {
       const cfg = space.state.harnesses[id].config
       this.engine.cast(space.id, {

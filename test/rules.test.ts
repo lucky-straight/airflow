@@ -108,6 +108,11 @@ test('a channel says who calls the agents, reacts, sends files and starts polls'
   await assert.rejects(bob.publish(id, { type: 'message.react', target: said, emoji: '🚀' }), /not allowed/)
   await assert.rejects(send(room), /not allowed/); await assert.rejects(bob.publish(id, poll(room)), /not allowed/)
   await write(bob, id, room, 'words are fine'); await send(other); await bob.publish(id, poll(other))
+  // Files that are not allowed are left out of a poll. The poll itself is there for everybody, as in the versions that do not know about its files.
+  await ann.publish(id, { type: 'channel.update', channel: room, rules: { files: 'admin' } }); await until(() => bob.space(id).seq === ann.space(id).seq, 'the new rules')
+  const [bare, full] = [await bob.publish(id, { ...poll(room), files: [file] }), await bob.publish(id, { ...poll(other), files: [file] })]
+  await until(() => ann.space(id).state.index.get(full), 'the polls')
+  assert.deepEqual([bare, full].map((x) => ann.space(id).state.index.get(x)!.files.length), [0, 1])
 })
 
 test('admins limit an agent, its owner cannot undo it', async () => {

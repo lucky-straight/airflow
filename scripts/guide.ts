@@ -9,7 +9,7 @@ import { _electron, type Page } from 'playwright-core'
 import electron from 'electron'
 import { startRelay } from '../relay/server.ts'
 
-const published = ['add', 'team-1', 'team-2', 'team-3', 'team-4', 'team-5', 'team-6', 'team-7', 'chats', 'start', 'agent', 'groups', 'agents', 'agents-pick', 'team-remove', 'group', 'skills', 'wiki', 'secrets', 'secret', 'memory']
+const published = ['add', 'team-1', 'team-2', 'team-3', 'team-4', 'team-5', 'team-6', 'team-7', 'chats', 'start', 'agent', 'groups', 'agents', 'agents-pick', 'free', 'team-remove', 'group', 'skills', 'wiki', 'secrets', 'secret', 'memory']
 const out = process.argv[2] ?? 'docs/images', PORT = 47985, PROFILE = 'demo-guide'
 mkdirSync(out, { recursive: true })
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'airflow-guide-'))), home = join(root, 'home'), project = join(root, 'tidepool')
@@ -58,7 +58,7 @@ try {
   await p.getByText('Your team is ready!').waitFor({ timeout: 40_000 }); await shot('team-ready'); await press(/^Take me to/)
   for (const [name, kind] of [['scout', 'goose'], ['pixel', 'codex']]) { const id = await call('createHarness', name, kind, null); await call('attach', space, id, { name, kind, instruct: 'owner', fromHarnesses: false, listen: 'mentions', channels: null, policy: { edit: 'allow', shell: 'allow', network: 'allow', git: 'allow', push: 'ask', destructive: 'ask', deploy: 'ask' }, teamApprovals: false, shareActivity: true, shareUsage: true }) }
   await shot('groups')
-  await p.locator('.item', { hasText: 'Agents' }).first().click(); await shot('agents'); await p.locator('.squad-head').click(); await shot('agents-open'); await press('Select'); for (const b of await p.locator('.pick > button').all()) await b.click(); await shot('agents-pick'); await press('Done')
+  await p.locator('.item', { hasText: 'Agents' }).first().click(); await shot('agents'); await p.locator('.squad').getByRole('button', { name: /^Freedom/ }).click(); await shot('free'); await press('Never mind'); await p.locator('.squad-head').click(); await shot('agents-open'); await press('Select'); for (const b of await p.locator('.pick > button').all()) await b.click(); await shot('agents-pick'); await press('Done')
   await press('Remove the team tidepool'); await shot('team-remove'); await press('Never mind')
   await p.locator('.item', { hasText: 'Skills and roles' }).click(); await shot('skills'); await press('Select'); await press('Select all'); await shot('skills-pick'); await press('Done')
   await p.locator('section h2', { hasText: 'Customers' }).hover(); await shot('heading'); await press('Change the group Customers'); await shot('group'); await press('Close')

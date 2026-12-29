@@ -1,6 +1,6 @@
 // What an agent is doing right now, and what it did before each answer.
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, Square } from 'lucide-react'
+import { ChevronDown, ChevronRight, Square } from 'lucide-react'
 import type { Change, Step, Work } from '../../../shared/events.ts'
 import type { Harness, SpaceState } from '../../../shared/reducer.ts'
 import { enforces } from '../../../shared/harnesses.ts'
@@ -15,7 +15,7 @@ export const say = (s: Step): string => { const v = s.kind === 'note' && !s.labe
 export const took = (ms: number): string => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` }
 
 const page = <path className="ink" d="M9 5h10l6 6v16H9Z" />
-const DRAWINGS: Record<Step['kind'] | 'think', ReactNode> = {
+const DRAWINGS: Record<Step['kind'] | 'think' | 'talk', ReactNode> = {
   run: <><rect className="ink" x="5" y="7" width="24" height="20" rx="4" /><path className="ink thin" d="m10 14 4 3-4 3" /><path className="ink thin caret" d="M17 21h6" /></>,
   create: <>{page}<path className="ink thin write" d="M13 14h8M13 18h8M13 22h5" /></>,
   edit: <>{page}<path className="ink thin" d="M13 15h6M13 19h4" /><path className="ink thin pen" d="m18 24 8-8 3 3-8 8-4 1Z" /></>,
@@ -24,9 +24,10 @@ const DRAWINGS: Record<Step['kind'] | 'think', ReactNode> = {
   web: <><circle className="ink" cx="17" cy="17" r="11" /><path className="ink thin turn" d="M17 6c-7 6-7 16 0 22M17 6c7 6 7 16 0 22" /><path className="ink thin" d="M6 17h22" /></>,
   delegate: <><circle className="ink" cx="10" cy="17" r="4" /><circle className="ink" cx="25" cy="9" r="3.5" /><circle className="ink" cx="25" cy="25" r="3.5" /><path className="ink thin flow" d="m14 15 8-4M14 19l8 4" /></>,
   note: <><path className="ink" d="M6 9h22v14H16l-5 5v-5H6Z" /><path className="ink thin write" d="M11 14h12M11 18h8" /></>,
+  talk: <><g className="turn-a"><path className="ink" d="M4 6h17v11H11l-4 4v-4H4Z" /><path className="ink thin" d="M8.500 11.500h8" /></g><g className="turn-b"><path className="ink warm" d="M14 15h16v11h-3v4l-4-4h-9Z" /><path className="ink thin" d="M18 20.500h8" /></g></>,
   think: <><path className="ink" d="M8 17h18l-1.500 9.500h-15Z" /><path className="ink" d="M5 17h24" /><path className="ink thin steam" d="M12 12q-2-3 0-6M17 12q2-3 0-6M22 12q-2-3 0-6" /></>
 }
-const Doing = ({ kind }: { kind: Step['kind'] | 'think' }): ReactNode => <svg className="doing" viewBox="0 0 34 34" width="40" height="40" aria-hidden>{DRAWINGS[kind]}</svg>
+const Doing = ({ kind }: { kind: Step['kind'] | 'think' | 'talk' }): ReactNode => <svg className="doing" viewBox="0 0 34 34" width="40" height="40" aria-hidden>{DRAWINGS[kind]}</svg>
 function Clock({ since }: { since: number }): ReactNode {
   const [, tick] = useState(0)
   useEffect(() => { const i = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(i) }, [])
@@ -51,6 +52,18 @@ export function AtWork({ s, h }: { s: SpaceState; h: Harness }): ReactNode {
           {more && <button className="fold small" aria-expanded={all} onClick={() => setAll(!all)}><ChevronDown size={13} />{all ? t('Only the latest') : t('All {n} steps', { n: l.steps.length })}</button>}</div>
       </div></div>
     </article>
+  )
+}
+/** In the chat of the people: agents that are busy with each other, somewhere people do not write. A press goes there. */
+export function Backstage({ s, crew, room, onGo }: { s: SpaceState; crew: Harness[]; room: string; onGo?: () => void }): ReactNode {
+  const names = crew.map((h) => h.config.name), since = Math.min(...crew.map((h) => liveOf(h.id)?.since ?? Date.now())), c = s.channels[room], where = c?.agents ? t('In #{name}', { name: c.name }) : t('On the agents\' side of #{name}', { name: c?.name ?? '' })
+  const now = crew.map((h) => liveOf(h.id)?.steps.at(-1)).find(Boolean), who = names.length > 3 ? t('{names} and {n} more', { names: names.slice(0, 2).join(', '), n: names.length - 2 }) : names.length > 1 ? t('{a} and {b}', { a: names.slice(0, -1).join(', '), b: names.at(-1)! }) : names[0]
+  return (
+    <button className="backstage" disabled={!onGo} title={onGo && t('See what they write to each other')} onClick={onGo} aria-live="polite">
+      <span className="pals">{crew.slice(0, 4).map((h) => <Avatar key={h.id} s={s} id={h.id} size={30} />)}</span><Doing kind="talk" />
+      <span className="cut"><b className="shimmer">{names.length > 1 ? t('{names} are working backstage', { names: who }) : t('{name} is working backstage', { name: who })}</b><small>{now ? `${say(now)} · ` : ''}{where}</small></span>
+      <Clock since={since} />{onGo && <ChevronRight size={16} />}
+    </button>
   )
 }
 /** Who is writing, face first. */

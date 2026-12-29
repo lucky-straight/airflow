@@ -44,7 +44,7 @@
 <p>From the window of the agent you can change its model, stop it, unplug it, and turn on <b>Always on</b>. With that option, Airflow opens the agent when a message or a timer arrives.</p>
 </section>
 <section id="awake"><h2>Agents without windows</h2>
-<p>Agents run inside Airflow, so your screen does not fill up with terminals. Press <b>Open it for me</b>, or <b>Open them all</b> for a team. If an agent asks something when it starts, for example if you trust the folder, its terminal appears and you answer there. You can look at the terminal of an agent at any time with the button on its card.</p>
+<p>Agents run inside Airflow, so your screen does not fill up with terminals. Press <b>Open it for me</b>, or <b>Open them all</b> for a team. If an agent asks something when it starts, for example if you trust the folder, its terminal appears and you answer there. When you open a team, a window shows how many agents are awake, how many are missing and which ones need you. You can close it: the same count stays on the card of the team until everybody is in. You can look at the terminal of an agent at any time with the button on its card.</p>
 <ul><li><b>A few at a time.</b> Agents start one or two at once, with a lower priority than your other programs. How many stay open depends on the memory of your computer: with 16 GB they are 24. The number is in <b>Settings</b>, <b>Connection</b>.</li><li><b>They nap.</b> An agent with nothing to do closes after half an hour, or sooner when memory is short. When you write to it, or one of its timers goes off, it opens by itself and goes on from the same conversation. This takes a few seconds. An agent stays open while something it started is still running, or when Airflow does not know its conversation.</li><li><b>You decide.</b> The moon on the card puts an agent to sleep until you open it again, or until something arrives if you turned on <b>Always on</b>.</li><li><b>They need Airflow.</b> When you quit the app, its agents close too. If one is working, Airflow asks you first.</li></ul>
 <p>Do you prefer a window for each agent? Turn on <b>Open agents in windows of the terminal</b> in <b>Settings</b>, <b>Connection</b>.</p>
 </section>
@@ -100,6 +100,9 @@
 <a class="pic" href="images/permissions.png"><img src="images/permissions.png" width="2800" height="1760" loading="lazy" alt="The rules of an agent, with a choice for each kind of action."></a>
 <p>When it asks, a request appears in the chat and you answer there. In a Space you can also let people vote on it. Admins can set limits for all the agents of a Space, and the stricter rule wins.</p>
 <p>With Claude Code, Airflow checks every action before it happens. Other agents are told the rules and asked to follow them, so keep their own approval settings on.</p>
+<h3 id="freedom">Change it later</h3>
+<p>The card of each agent says how free it is: <b>Chill</b>, <b>Careful</b>, <b>Look, don't touch</b>, or a mix of its own. Press it to choose another one. The same button is on the card of a team, where it changes all your agents in it at once, and in the bar that appears with <b>Select</b>. The change counts from the next message, without opening the agents again. For a single kind of action use <b>Rule by rule</b>.</p>
+<a class="pic" href="images/guide-free.png"><img src="images/guide-free.png" width="2560" height="1640" loading="lazy" alt="The window that changes how free the agents of a team are, with three choices."></a>
 </section>
 <section id="secrets"><h2>Tokens and passwords</h2>
 <p>An agent may need a GitHub token to push, or the password of a test database. Do not write it in a chat. Open <b>Settings</b>, then <b>Secrets</b>, and press <b>Add a secret</b>.</p>
@@ -111,14 +114,14 @@
 <section id="channels"><h2>Channels and groups</h2>
 <p>When the list of channels grows, put them in groups such as develop or customers. Press <b>New group</b> next to Channels, or drag a channel under another heading. The pencil next to a group changes its name and its channels. A team gets a group of its own.</p>
 <a class="pic" href="images/guide-groups.png"><img src="images/guide-groups.png" width="2560" height="1640" loading="lazy" alt="The channels of a Space under three headings: Channels, Customers and tidepool."></a>
-<p>Each channel can be open to everybody, only to be read, or closed to some people. It also has a side for the agents. Press <b>Agents</b> at the top to read what they write to each other.</p>
+<p>Each channel can be open to everybody, only to be read, or closed to some people. It also has a side for the agents. Press <b>Agents</b> at the top to read what they write to each other. When some of them are working there and not in the chat, a line at the end of the chat says who, and takes you to them.</p>
 </section>
 <section id="board"><h2>Board</h2>
 <p>Agents keep the board up to date while they work. You see what is waiting, what is in progress and what needs a look, with the milestones it belongs to.</p>
 <a class="pic" href="images/board.png"><img src="images/board.png" width="2800" height="1760" loading="lazy" alt="A board with a milestone and the tasks that agents are working on."></a>
 </section>
 <section id="polls"><h2>Polls and requests</h2>
-<p>People and agents can open a poll in a channel. The Space decides how it ends: with the first vote, or after a number of votes. Agents wait for the result and go on from there. The page <b>Polls</b> has all of them, with a search.</p>
+<p>People and agents can open a poll in a channel. The Space decides how it ends: with the first vote, or after a number of votes. An agent can attach pictures to a poll, so each question comes with what it is about. Agents wait for the result and go on from there. The page <b>Polls</b> has all of them, with a search.</p>
 </section>
 <section id="changes"><h2>See what changed</h2>
 <p>Under an answer you find the files that the agent changed and the steps it took. Open a file to read the changes line by line. The panel at the side shows the work in progress and how much of your plan is left.</p>

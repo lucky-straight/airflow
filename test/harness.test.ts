@@ -213,6 +213,19 @@ test('files: sent from the working folder only, received on disk', async () => {
   assert.match((await call(c, 'get_file', { message: m.id })).path, /a\.png$/)
 })
 
+test('a poll carries its pictures, and each one stays with its question', async () => {
+  const c = await connect(), shot = join(dir, 'shots', 'a.png'), s = () => ann.space(id)
+  for (const question of ['Blue?', 'Red?']) await call(c, 'create_poll', { question, options: ['Yes', 'No'], files: [shot], timeout_seconds: 0 })
+  assert.deepEqual(s().state.messages.slice(-2).map((m) => [m.poll!.question, m.files.map((f) => f.name)]), [['Blue?', ['a.png']], ['Red?', ['a.png']]])
+  assert.match((await call(c, 'get_file', { message: s().state.messages.at(-1)!.id })).path, /a\.png$/)
+  await assert.rejects(call(c, 'create_poll', { question: 'x', options: ['a', 'b'], files: [join(dir, '.env')], timeout_seconds: 0 }), /secrets/)
+  const settings = structuredClone(s().state.settings)
+  await ann.publish(id, { type: 'space.update', settings: { ...settings, harness: { ...settings.harness, files: false } } })
+  await assert.rejects(call(c, 'create_poll', { question: 'x', options: ['a', 'b'], files: [shot], timeout_seconds: 0 }), /Files are not allowed/)
+  await call(c, 'create_poll', { question: 'Without?', options: ['a', 'b'], timeout_seconds: 0 })
+  await ann.publish(id, { type: 'space.update', settings })
+})
+
 test('live state: working tree is measured, privacy switches are respected', async () => {
   await hook('Write', { file_path: join(dir, 'a.txt') })
   await hook('Write', { file_path: join(dir, 'shots', 'a.png') })
@@ -305,11 +318,21 @@ test('agents talk in their own room, and people are asked where they can answer'
   await say(bob, other.id, back.id, '@claude who takes the tests?', [h.id])
   const got = (await wait(5)).messages
   assert.deepEqual([got.length, got[0].agents_only, got[0].from_role], [1, true, 'harness'])
+  assert.deepEqual([monitor.snapshot(h.id).channel, monitor.snapshot(h.id).side], [back.id, null])
   await call(c, 'send_message', { text: 'me' })
   assert.equal(s().state.messages.at(-1)!.channel, back.id, 'the answer stays between agents')
   await call(c, 'create_poll', { question: 'Ship it?', options: ['Yes', 'No'], timeout_seconds: 0 })
   assert.equal(s().state.messages.at(-1)!.channel, general.id, 'a poll goes where people are')
   await assert.rejects(ann.publish(id, { type: 'poll.create', channel: back.id, question: 'x', options: ['a', 'b'], detail: '', capability: null, approval: false }, h.id), /not allowed/)
+  // A job from a colleague goes on where the agents are, and a job from a person in the chat.
+  await bob.publish(id, { type: 'message.send', channel: general.id, text: '@claude have a look', mentions: [h.id], replyTo: null, files: [], side: true }, other.id)
+  assert.equal((await wait(5)).messages.length, 1); assert.equal(monitor.snapshot(h.id).side, general.id)
+  await say(ann, ann.me.id, general.id, '@claude and this', [h.id])
+  assert.equal((await wait(5)).messages.length, 1); assert.equal(monitor.snapshot(h.id).side, null)
+  // Whoever is already here hears that its freedom changed.
+  await ann.attach(id, h.id, config('claude', { policy: { ...DEFAULT_POLICY, network: 'deny' } }))
+  await say(ann, ann.me.id, general.id, '@claude one more', [h.id])
+  assert.deepEqual((await wait(5)).changed_here.map((x: { permissions: { network: string } }) => x.permissions.network), ['deny'])
   // An agent that is only backstage cannot ask anybody: what needs a yes is refused.
   await ann.attach(id, h.id, config('claude', { channels: [back.id] }))
   const refused = await hook('Bash', { command: 'npm publish' })
