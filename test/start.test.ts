@@ -106,7 +106,7 @@ test('a secret goes to a command and only for who may use it', async () => {
   ann.data.secrets = [{ id: 's', name: 'SHOP_TOKEN', note: 'the shop', value: VALUE, agents: [h.id] }]
   assert.equal((await post('/secret', { name: 'SHOP_TOKEN' }, other.token)).status, 403); assert.equal((await post('/secret', { name: 'NOPE' })).status, 403)
   const c = await (await post('/api/get_context', {})).json() as any
-  assert.deepEqual(c.secrets.yours, [{ name: 'SHOP_TOKEN', for: 'the shop' }]); assert.ok(!JSON.stringify(c).includes('9f'))
+  assert.deepEqual(c.secrets.yours, [{ name: 'SHOP_TOKEN', for: 'the shop' }]); for (const piece of ['tok-', `$HOME'-9f`]) assert.ok(!JSON.stringify(c).includes(piece), piece)
   const how = helper(data, h, `http://127.0.0.1:${port}`), show = put(join(data, 'show.cjs'), `require('fs').writeFileSync(process.argv[2], process.env.SHOP_TOKEN + '|' + process.argv[3])`), out = join(data, 'out')
   assert.ok(c.secrets.how.includes(`needs one: ${how} NAME run <command>`), 'the agent is told the line that is tried here')
   assert.match((await post('/secret', { name: 'SHOP_TOKEN' })).headers.get('content-type')!, /charset=utf-8/)
