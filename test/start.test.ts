@@ -14,7 +14,7 @@ import type { LocalHarness } from '../src/main/keep.ts'
 import { Monitor } from '../src/main/monitor.ts'
 import { classifyCommand } from '../src/main/policy.ts'
 import { helper } from '../src/main/secrets.ts'
-import { lives, past } from '../src/main/sessions.ts'
+import { goOn, holder, lives, past } from '../src/main/sessions.ts'
 import { bodySchema } from '../src/shared/events.ts'
 import { config, say, team, tmp, until, world } from './helpers.ts'
 
@@ -39,6 +39,18 @@ test('old conversations are found, with a title, a folder and a date', () => {
   db(join(m.home, '.local/share/goose/sessions/sessions.db'), `CREATE TABLE sessions (id, name, description, working_dir, updated_at, session_type, archived_at); CREATE TABLE messages (session_id); INSERT INTO sessions VALUES ('20261201_1', '', 'From the text', '/g', '2026-12-01 10:00:00', 'user', NULL), ('20261201_2', 'Empty', '', '/g', '2026-12-01 11:00:00', 'user', NULL); INSERT INTO messages VALUES ('20261201_1')`)
   assert.deepEqual(past(m, 'goose'), [{ id: '20261201_1', title: 'From the text', dir: '/g', at: Date.UTC(2026, 11, 1, 10) }])
   assert.deepEqual(past(m, 'zed'), [])
+})
+
+test('an agent that is already here goes on from a chat, and two never share one', () => {
+  const m = machine('darwin'), one = '11111111-2222-4333-8444-555555555555', of = (id: string, kind: string): LocalHarness => ({ id, seed: '', token: id, name: id, kind, dir: null, cursors: {}, connectedAt: null })
+  put(join(m.home, '.claude/projects/-code-shop', one + '.jsonl'), line({ type: 'user', cwd: '/code/shop' }) + line({ type: 'ai-title', aiTitle: 'Cart' })); put(join(m.home, '.local/bin/claude'), '')
+  const a = of('a', 'claude-code'), b = of('b', 'claude-code'), c = of('c', 'hermes-agent'), all = [a, b, c]
+  a.session = { id: 'before', title: 'Another' }
+  goOn(m, all, a, { id: one, title: 'Cart' })
+  assert.deepEqual(a.session, { id: one, title: 'Cart', copy: true }); assert.match(starter(m, a)!.line, new RegExp(`--resume ${one} --fork-session`)); assert.equal(holder(all, 'claude-code', one), a)
+  goOn(m, all, a, { id: one, title: 'Cart' })
+  assert.throws(() => goOn(m, all, b, { id: one, title: 'Cart' }), /a already goes on/); assert.throws(() => goOn(m, all, b, { id: 'gone', title: 'x' }), /not there any more/); assert.throws(() => goOn(m, all, c, { id: one, title: 'x' }), /cannot go on/)
+  assert.deepEqual([b.session, c.session], [undefined, undefined])
 })
 
 test('an agent is opened on its old conversation, and on a copy where that is possible', () => {
@@ -94,7 +106,7 @@ test('a secret goes to a command and only for who may use it', async () => {
   ann.data.secrets = [{ id: 's', name: 'SHOP_TOKEN', note: 'the shop', value: VALUE, agents: [h.id] }]
   assert.equal((await post('/secret', { name: 'SHOP_TOKEN' }, other.token)).status, 403); assert.equal((await post('/secret', { name: 'NOPE' })).status, 403)
   const c = await (await post('/api/get_context', {})).json() as any
-  assert.deepEqual(c.secrets.yours, [{ name: 'SHOP_TOKEN', for: 'the shop' }]); assert.ok(!JSON.stringify(c).includes('9f'))
+  assert.deepEqual(c.secrets.yours, [{ name: 'SHOP_TOKEN', for: 'the shop' }]); for (const piece of ['tok-', `$HOME'-9f`]) assert.ok(!JSON.stringify(c).includes(piece), piece)
   const how = helper(data, h, `http://127.0.0.1:${port}`), show = put(join(data, 'show.cjs'), `require('fs').writeFileSync(process.argv[2], process.env.SHOP_TOKEN + '|' + process.argv[3])`), out = join(data, 'out')
   assert.ok(c.secrets.how.includes(`needs one: ${how} NAME run <command>`), 'the agent is told the line that is tried here')
   assert.match((await post('/secret', { name: 'SHOP_TOKEN' })).headers.get('content-type')!, /charset=utf-8/)

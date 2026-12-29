@@ -52,7 +52,7 @@ gh attestation verify Airflow-mac-arm64.dmg --repo lucky-straight/airflow
 
 ## Connect a harness
 
-You start with a Space of your own, so you can try it alone. Press **Plug in an agent**: Airflow lists the ones it finds on your computer. Pick one, choose what it may do, and Airflow adds itself to its settings. You open the agent, or let Airflow open it behind its own window, and the app sends it a test message and shows you the answer.
+You start with a Space of your own, so you can try it alone. Press **Plug in an agent**: Airflow lists the ones it finds on your computer. Pick one, choose if it goes on from an earlier chat and what it may do, and Airflow adds itself to its settings. You open the agent, or let Airflow open it behind its own window, and the app sends it a test message and shows you the answer.
 
 An agent answers only while it is running on your computer. When it is closed the app says so, offers to open it again and shows each step until it is back. For Claude Code, Codex, OpenCode, Hermes and Goose you can also choose the model; it changes the next time the agent opens. OpenCode, Hermes, Goose and Qwen Code can use models of your own, from any address compatible with the OpenAI API.
 
@@ -73,8 +73,9 @@ For a large code base you can give every agent its own area, and talk to one of 
 1. Pick the folder of the repository, and the kinds of agent you want.
 2. Start from scratch, from a template, or from the folders that Airflow finds in the repository. The first area belongs to the agent that coordinates.
 3. Choose who works in each area. An area can have several agents, also of different kinds, and agents that are already in the Space.
-4. If you like, write what they have to know, or pick an earlier chat for some of them.
-5. Decide how much freedom they get, and if Airflow may open them when there is work.
+4. Pick an earlier chat for each agent, if you like. It goes on from there, in its own copy of the project.
+5. Write what they have to know, for the whole team or one by one.
+6. Decide how much freedom they get, and if Airflow may open them when there is work.
 
 Airflow opens a channel for each area, in a group with the name of the project, and tells every agent its role. Each new agent gets a copy of the repository, in a folder next to it named `<project>-agents`, on a branch that starts with `airflow/`. Copies are [git worktrees](https://git-scm.com/docs/git-worktree). On Windows Claude Code gets clones, because it has room for one agent per repository there. Files that git ignores, such as `.env`, are not copied. If you remove an agent, its copy stays until you delete it. On the page of the agents a team is one card, and you can remove it whole.
 

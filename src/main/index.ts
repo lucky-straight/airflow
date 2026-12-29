@@ -22,7 +22,7 @@ import { desk, project } from './desks.ts'
 import { ask, extraEnv, put, slug, TAKES, tidyUrl } from './endpoints.ts'
 import { addMemory, dropMemory, memories, readMemory, writeMemory } from './memory.ts'
 import { dropHelper } from './secrets.ts'
-import { lives, past, RESUMES, SESSION_ID } from './sessions.ts'
+import { goOn, holder, lives, past, RESUMES, SESSION_ID } from './sessions.ts'
 import { Terminals } from './terminal.ts'
 import { isLocal } from '../shared/commands.ts'
 import { fromFolder, fromGitHub, offers, search } from './skills.ts'
@@ -173,7 +173,7 @@ async function wipe(): Promise<void> {
   if (!process.env.AIRFLOW_HIDDEN) app.relaunch()
   setTimeout(() => app.exit(), 300)
 }
-const briefText = z.string().trim().max(20_000), startSchema = z.object({ brief: briefText.optional(), session: z.object({ id: z.string().regex(SESSION_ID), title: z.string().max(200) }).optional() })
+const briefText = z.string().trim().max(20_000), sessionSchema = z.object({ id: z.string().regex(SESSION_ID), title: z.string().max(200) }), startSchema = z.object({ brief: briefText.optional(), session: sessionSchema.optional() })
 /** Everything the window can ask for. Nothing else crosses the bridge. */
 const api: Api = {
   ...common({ engine: () => E(), github: () => github, changed: () => pushMe(), wipe }),
@@ -197,14 +197,15 @@ const api: Api = {
 
   pickFolder: async () => (await dialog.showOpenDialog(win!, { properties: ['openDirectory'] })).filePaths[0] ?? null,
   createHarness: (name, kind, dir: string | null, strict, start) => {
-    const from = startSchema.parse(start ?? {}), going = from.session && E().data.harnesses.find((x) => x.kind === kind && x.session?.id === from.session!.id)
+    const from = startSchema.parse(start ?? {}), going = from.session && holder(E().data.harnesses, text.parse(kind), from.session.id)
     if (going) throw new Error(t('{name} already goes on from that conversation', { name: going.name }))
     const folder = dir && existsSync(dir) ? dir : null, there = seated(machine(), text.parse(kind), folder, E().data.harnesses)
     if (there) throw new Error(folder ? t('{name} already works in that folder. Pick another one', { name: there.name }) : t('{name} already has that seat. Pick a project folder for this one', { name: there.name }))
     return E().createHarness(text.parse(name), text.parse(kind), folder, strict === true, { ...(from.brief ? { brief: from.brief } : {}), ...(from.session ? { session: { ...from.session, copy: true } } : {}) }).id
   },
   // Conversations that took place on this computer, for an agent that should not start from zero.
-  past: (kind) => (RESUMES.has(text.parse(kind)) ? past(machine(), text.parse(kind)) : null),
+  past: (kind) => (RESUMES.has(text.parse(kind)) ? past(machine(), text.parse(kind)).map((x) => { const by = holder(E().data.harnesses, text.parse(kind), x.id)?.name; return { ...x, ...(x.dir && !existsSync(x.dir) ? { gone: true } : {}), ...(by ? { by } : {}) } }) : null),
+  goOn: (id, from) => { goOn(machine(), E().data.harnesses, E().harness(text.parse(id)), sessionSchema.parse(from)); vault.save(); pushMe() },
   brief: (id) => E().harness(text.parse(id)).brief ?? '',
   setBrief: (id, value) => { E().harness(text.parse(id)).brief = briefText.parse(value) || undefined; vault.save(); pushMe() },
   forgetSession: (id) => { E().harness(text.parse(id)).session = undefined; vault.save(); pushMe() },

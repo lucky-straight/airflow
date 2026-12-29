@@ -107,6 +107,7 @@ try {
   await a.locator('.nudge', { hasText: 'Plug in an agent' }).click()
   await a.getByText('Spotted on this computer').waitFor(); await shot(a, 'connect')
   await a.getByRole('button', { name: 'Codex' }).click()
+  await shot(a, 'start'); await a.getByRole('button', { name: 'Start from zero' }).click()
   await a.getByRole('radio', { name: 'Everybody' }).first().click()
   await shot(a, 'permissions')
   await a.getByRole('button', { name: 'Plug it in and test it' }).click()
@@ -126,7 +127,7 @@ try {
   await a.getByRole('button', { name: 'Take me to the chat' }).click(); await a.getByText('#general is all yours').waitFor(); await shot(a, 'ideas')
   if (process.argv[2]) {
     await a.getByRole('button', { name: 'Plug in an agent' }).first().click()
-    await a.getByRole('button', { name: 'Warp' }).click(); await a.getByRole('button', { name: 'Next', exact: true }).click(); await a.getByText('Or paste it all at once').waitFor(); await shot(a, 'guide')
+    await a.getByRole('button', { name: 'Warp' }).click(); await a.getByRole('button', { name: 'Next', exact: true }).click(); await a.getByRole('button', { name: 'Next', exact: true }).click(); await a.getByText('Or paste it all at once').waitFor(); await shot(a, 'guide')
     await a.getByRole('button', { name: 'I\'ll finish later' }).click()
   }
 
@@ -274,7 +275,7 @@ try {
     await side('plans'); await a.getByTitle('Channel settings').click(); await shot(a, 'channel'); await a.keyboard.press('Escape')
     await b.locator('.side .item', { hasText: 'plans' }).click(); await shot(b, 'locked'); await b.locator('.side .item', { hasText: 'general' }).click(); await shot(b, 'read-only'); await call(a, 'setAccess', team, general, null)
     await side('claude'); await a.getByRole('tab', { name: 'House limits' }).click(); await shot(a, 'agent-limits')
-    writeFileSync(join(project, 'CLAUDE.md'), '# Tidepool\n\nRun `npm test` before you say it is done.\n'); await a.getByRole('tab', { name: 'Memory' }).click(); await a.locator('.mind').first().waitFor(); await shot(a, 'memory'); await a.locator('.mind > button').first().click(); await a.locator('.mind-edit textarea').waitFor(); await shot(a, 'memory-edit'); await a.keyboard.press('Escape')
+    writeFileSync(join(project, 'CLAUDE.md'), '# Tidepool\n\nRun `npm test` before you say it is done.\n'); await a.getByRole('tab', { name: 'Memory' }).click(); await a.locator('.mind').first().waitFor(); await shot(a, 'memory'); await a.locator('.mind > button:not(.nudge)').first().click(); await a.locator('.mind-edit textarea').waitFor(); await shot(a, 'memory-edit'); await a.keyboard.press('Escape')
     const models = createServer((_q, r) => { r.end(JSON.stringify({ data: ['qwen3-coder', 'glm-4.7', 'gpt-oss-120b'].map((id) => ({ id })) })) }); await new Promise<void>((ok) => models.listen(0, '127.0.0.1', ok)); const at = `http://127.0.0.1:${(models.address() as AddressInfo).port}/v1`
     await a.getByRole('button', { name: 'Settings', exact: true }).click(); await a.getByRole('tab', { name: 'Your models' }).click(); await shot(a, 'models-empty'); await a.getByRole('button', { name: 'Add models' }).click(); await a.getByLabel('Address').fill(at); await a.getByRole('button', { name: 'See which models are there' }).click(); await a.locator('.ticks button').first().waitFor(); await a.getByLabel('Name', { exact: true }).fill('Office server'); await shot(a, 'models-form')
     await a.getByRole('button', { name: 'Save' }).click(); await a.locator('.offers').waitFor(); await shot(a, 'models'); await a.keyboard.press('Escape')
@@ -300,7 +301,7 @@ try {
     await a.locator('.side .item', { hasText: 'Agents' }).first().click(); await a.getByRole('button', { name: 'Build a team' }).click(); const team_ = a.locator('dialog'), on = (name: string): Promise<void> => team_.getByRole('button', { name, exact: true }).click()
     await team_.locator('.folder').click(); await team_.locator('.folder.set').waitFor(); await shot(a, 'team-project'); await on('Next')
     await shot(a, 'team-kinds'); await team_.getByRole('radio', { name: /What is in tidepool/ }).click(); await on('Next')
-    await team_.locator('.areas section').nth(1).getByRole('button', { name: 'Add an agent' }).click(); await shot(a, 'team-pick'); await team_.getByRole('option', { name: 'A new Codex' }).click(); await shot(a, 'team-areas'); await on('Next'); await shot(a, 'team-start'); await on('Next')
+    await team_.locator('.areas section').nth(1).getByRole('button', { name: 'Add an agent' }).click(); await shot(a, 'team-pick'); await team_.getByRole('option', { name: 'A new Codex' }).click(); await shot(a, 'team-areas'); await on('Next'); await shot(a, 'team-chats'); await on('Next'); await shot(a, 'team-start'); await on('Next')
     await shot(a, 'team-rules'); await on('Build the team'); await sleep(900); await shot(a, 'team-building')
     await team_.getByText('Your team is ready!').waitFor({ timeout: 20_000 }); await sleep(2200); await shot(a, 'team-ready'); await team_.getByRole('button', { name: /^Take me to/ }).click(); await shot(a, 'team-coord')
   }

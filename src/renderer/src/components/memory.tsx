@@ -1,10 +1,11 @@
 // What an agent remembers and what it reads when it starts. The files are its own: here a person reads and changes them.
 import { useEffect, useState, type ReactNode } from 'react'
-import { Brain, ChevronLeft, FileText, Globe, History, MessageSquareText, NotebookPen, Plus, RotateCw } from 'lucide-react'
+import { Brain, ChevronLeft, FileText, Globe, MessageSquareText, NotebookPen, Plus, RotateCw } from 'lucide-react'
 import type { MemoryFile } from '../../../shared/ipc.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { ago, call, compact, folderName, liveOf, store, toast, WEB } from '../store.ts'
+import { ago, call, compact, folderName, liveOf, store, toast } from '../store.ts'
 import { Meter, reopen } from './harness.tsx'
+import { From } from './start.tsx'
 import { Bones, Button, Choice, Field, Sure } from './ui.tsx'
 import { Doc } from './viewer.tsx'
 
@@ -44,9 +45,8 @@ function Brief({ id }: { id: string }): ReactNode {
   useEffect(() => { void call<string>('brief', id).then((x) => { setWas(x); setText(x) }, () => {}) }, [id])
   return <section className="mind"><header><MessageSquareText size={18} /><div><h3>{t('From you')}</h3><p className="muted">{t('It reads this first, every time it starts.')}</p></div></header>
     {was === null ? <Bones as="text" n={2} /> : <><textarea aria-label={t('From you')} value={text} rows={4} maxLength={20_000} placeholder={t('The project, what is done, what comes next, what to stay away from.')} onChange={(e) => setText(e.target.value)} />{text !== was && <div className="row end"><button className="button quiet" onClick={() => setText(was)}>{t('Undo')}</button><Button kind="primary" run={() => call('setBrief', id, text).then(() => { setWas(text); toast('Saved') })}>{t('Save')}</Button></div>}</>}
-    {h.session && <div className="resumed"><History size={17} /><span><b title={h.session}>{h.session}</b><small>{t('It goes on from this chat every time it opens. Start fresh leaves it behind.')}</small></span>{!open(id) && !WEB && <Button kind="small" run={() => call('forgetSession', id)}>{t('Leave it behind')}</Button>}</div>}</section>
+    <From h={h} /></section>
 }
-const open = (id: string): boolean => (liveOf(id)?.state ?? 'offline') !== 'offline'
 function Edit({ id, f, onClose }: { id: string; f: MemoryFile; onClose: () => void }): ReactNode {
   const [was, setWas] = useState<{ text: string; stamp: string } | null>(null), [text, setText] = useState(''), [problem, setProblem] = useState(''), [look, setLook] = useState(false)
   const load = (): Promise<void> => call<{ text: string; stamp: string }>('readMemory', id, f.path).then((x) => { setWas(x); setText(x.text); setProblem('') }, (e: Error) => setProblem(e.message))
