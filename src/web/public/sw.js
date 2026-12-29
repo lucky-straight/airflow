@@ -14,5 +14,5 @@ const WORDS = { it: 'Hai un messaggio nuovo', es: 'Tienes un mensaje nuevo', fr:
 self.addEventListener('push', (e) => e.waitUntil(self.registration.showNotification('Airflow', { body: WORDS[navigator.language.slice(0, 2)] || 'You have a new message', icon: '/icon-192.png', badge: '/icon-192.png', tag: 'airflow' })))
 self.addEventListener('notificationclick', (e) => {
   e.notification.close()
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((all) => { const c = all[0]; if (!c) return self.clients.openWindow('/'); if (e.notification.data) c.postMessage({ show: e.notification.data }); return c.focus() }))
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((all) => { const c = all[0], to = e.notification.data; if (!c) return self.clients.openWindow(to ? `/#show/${to.space}/${to.channel}` : '/'); if (to) c.postMessage({ show: to }); return c.focus() }))
 })

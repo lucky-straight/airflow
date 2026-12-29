@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { locale, setLanguage, t } from '../../shared/i18n.ts'
 import type { Body, HarnessLive, SpaceEvent } from '../../shared/events.ts'
 import type { Back, Boot, Me, Push, SpaceDump, WakeStep } from '../../shared/ipc.ts'
-import { apply, emptySpace, eligibleVoters, inOrder, levelIn, placeOf, reads, type Message, type SpaceState } from '../../shared/reducer.ts'
+import { apply, arranged, emptySpace, eligibleVoters, inOrder, levelIn, placeOf, reads, type Message, type SpaceState } from '../../shared/reducer.ts'
 import type { Found } from '../../main/connect.ts'
 import type { Viewing } from './components/viewer.tsx'
 
@@ -92,6 +92,12 @@ export const pref = (key: string, fallback: boolean): boolean => { const v = loc
 export const prefText = <T extends string>(key: string, fallback: T): T => (localStorage.getItem(key) as T | null) ?? fallback
 export function setPrefText(key: string, value: string): void { localStorage.setItem(key, value); changed() }
 export function setPref(key: string, on: boolean): void { localStorage.setItem(key, on ? '1' : '0'); changed() }
+/** How wide the columns are. The first number is how they start. */
+const COLUMNS = { side: [252, 200, 460], convs: [320, 220, 560], nav: [236, 190, 480] } as const
+export function columnOf(key: keyof typeof COLUMNS): { width: number; base: number; min: number; max: () => number; onSet: (w: number) => void } {
+  const [base, min, top] = COLUMNS[key], max = (): number => Math.max(min, Math.min(top, window.innerWidth - 72 - 380 - (key === 'side' ? 0 : columnOf('side').width)))
+  return { base, min, max, width: Math.min(max(), Math.max(min, Number(prefText(`width-${key}`, String(base))) || base)), onSet: (w) => setPrefText(`width-${key}`, String(w)) }
+}
 /** Looks for agents on this computer. The last answer stays on screen in the meantime. */
 export const scan = (): Promise<void> => call<Found[]>('detect').then((f) => { store.found = f }, () => { store.found ??= [] }).then(changed)
 /** A bit of paper in the air, for things that went well. */
@@ -145,12 +151,17 @@ const learn = (me: Me): void => {
   if (WEB && me.harnesses.length && !store.found?.length && Date.now() - asked > 10_000) { asked = Date.now(); void scan() }
 }
 
+const thumb = matchMedia('(pointer: coarse)')
+/** Somebody is in front of this window. A phone shows one app at a time, and does not always say that the page has the focus. */
+export const present = (): boolean => !document.hidden && (document.hasFocus() || thumb.matches)
+/** On a phone the chat waits behind the lists until somebody opens it. */
+export const chatInSight = (): boolean => !(narrow.matches && store.nav)
 /** The channel that is on screen right now. */
-const looking = (space: string, channel: string): boolean => { const v = store.view, open = v.at === 'space' ? (v.tab === 'chat' ? v : null) : v.at === 'inbox' ? v.open : null, s = store.spaces.get(space); return !!open && open.space === space && !!s && roomOf(s, open.channel) === channel }
+const looking = (space: string, channel: string): boolean => { if (!chatInSight()) return false; const v = store.view, open = v.at === 'space' ? (v.tab === 'chat' ? v : null) : v.at === 'inbox' ? v.open : null, s = store.spaces.get(space); return !!open && open.space === space && !!s && roomOf(s, open.channel) === channel }
 /** While the app is in front, what matters elsewhere shows up as a card. When it is not, the computer says it. */
 function card(s: SpaceState, e: SpaceEvent): void {
   const how = prefText<'all' | 'me' | 'off'>('cards', 'me'), m = s.index.get(e.id), me = store.me?.id
-  if (how === 'off' || !m || !me || !document.hasFocus() || Date.now() - e.ts > 60_000 || isMine(m.author) || m.side || s.channels[m.channel]?.agents || looking(s.id, m.channel)) return
+  if (how === 'off' || !m || !me || !present() || Date.now() - e.ts > 60_000 || isMine(m.author) || m.side || s.channels[m.channel]?.agents || looking(s.id, m.channel)) return
   const about = m.poll ? needsMe(s, m) : s.kind === 'dm' || m.mentions.includes(me) || (m.replyTo !== null && s.index.get(m.replyTo)?.author === me) || s.harnesses[m.author]?.owner === me
   if (how === 'all' || about) store.cards = [...store.cards, { space: s.id, message: m.id }].slice(-3)
 }
@@ -274,6 +285,8 @@ export const agentsOf = (s: SpaceState): SpaceState['harnesses'][string][] => Ob
 export const channelsOf = (s: SpaceState): SpaceState['channels'][string][] => inOrder(s).filter((c) => !c.archived)
 /** The headings that people gave to their channels, in the order of the first channel under each. */
 export const groupsOf = (s: SpaceState): string[] => [...new Set(channelsOf(s).flatMap((c) => c.group ?? []))]
+/** The sections of the list at the side, as the admins put them. */
+export const sectionsOf = (s: SpaceState, order = s.settings.sections): string[] => arranged(['channels', ...groupsOf(s).map((g) => 'g:' + g), 'backstage', 'agents', 'people'], order)
 /** The relay takes only so much in a second, so this waits when it is told to. */
 export async function patiently<T>(run: () => Promise<T>): Promise<T> {
   for (let n = 0; ; n++) try { return await run() } catch (e) { if ((e as Error).message !== 'slow down' || n >= 20) throw e; await new Promise((r) => setTimeout(r, 1500)) }

@@ -3,9 +3,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BookOpen, ChevronLeft, FilePlus2, History, Link2, ListChecks, Pencil, Search } from 'lucide-react'
 import { can, has, type Page, type SpaceState } from '../../../shared/reducer.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
-import { ago, agentsOf, call, each, isMine, nameIn, openRooms, prefill, openChannel, store, toast, useStep, useStore } from '../store.ts'
+import { ago, agentsOf, call, columnOf, each, isMine, nameIn, openRooms, prefill, openChannel, store, toast, useStep, useStore } from '../store.ts'
 import { Scene } from './art.tsx'
-import { Avatar, Button, Choice, Empty, Field, Pick, PickBar, Sure, usePicks } from './ui.tsx'
+import { Avatar, Button, Choice, Edge, Empty, Field, Pick, PickBar, Sure, usePicks } from './ui.tsx'
 import { Doc } from './viewer.tsx'
 
 const LINK = /\[\[([^[\]|\n]{1,120})(?:\|([^[\]\n]{1,120}))?\]\]/g
@@ -25,15 +25,15 @@ export function Wiki({ s }: { s: SpaceState }): ReactNode {
   const from = useMemo(() => (page ? pages.filter((p) => p !== page && linksOf(p.text).some((x) => x.toLowerCase() === page.title.toLowerCase())) : []), [page?.rev, s.seq])
   const write = (title = ''): void => setDraft({ page: null, title, summary: '', text: '' })
   const visit = (href: string): boolean => { if (!href.startsWith('#wiki/')) return false; const title = decodeURIComponent(href.slice(6)), there = find(title); if (there) { setOpen(there.id); setPast(false) } else if (may) write(title); else toast(t('Nobody wrote "{title}" yet', { title })); return true }
-  const crew = agentsOf(s).length, room = openRooms(s)[0]
+  const crew = agentsOf(s).length, room = openRooms(s)[0], wide = columnOf('nav')
   // On a phone the list and the page take turns.
   useStep(open !== null && !draft, () => { setOpen(null); setPast(false) }); useStep(!!draft, () => setDraft(null))
   if (draft) return <Editor s={s} first={draft} onClose={(id) => { setDraft(null); if (id) setOpen(id) }} />
   if (!pages.length) return <div className="page"><header className="top"><h1>{t('Wiki')}</h1></header><Empty art={<Scene name="wiki" width={270} />} title={t('Nothing to remember yet')}><p>{t('Things worth knowing next month go here: how the project works, what you decided and why. Agents read it before they ask, and write in it as they learn.')}</p>
     {may && <div className="row center"><button className="button primary" onClick={() => write(t('Home'))}><FilePlus2 size={15} />{t('Write the first page')}</button>{crew > 0 && room && has(s, 'wiki') && <button className="button" onClick={() => { prefill(room.id, `@${t('everyone')} ${t('look at this project and start our wiki: a Home page with links, how it is built, how to run it, and the decisions you can find')}`); openChannel(s.id, room.id) }}>{t('Ask your agents to start it')}</button>}</div>}</Empty></div>
   return (
-    <div className={`repo-page wiki ${open ? 'reading' : ''}`}>
-      <aside className="repo-nav"><header className="top"><h1>{t('Wiki')}</h1><span className="grow" />{may && pages.length > 1 && <button className="icon" aria-pressed={p.on} title={t('Select')} aria-label={t('Select')} onClick={() => (p.on ? p.stop() : p.start())}><ListChecks size={17} /></button>}{may && <button className="icon" title={t('New page')} aria-label={t('New page')} onClick={() => write()}><FilePlus2 size={17} /></button>}</header>
+    <div className={`repo-page wiki ${open ? 'reading' : ''}`} style={{ '--nav-w': `${wide.width}px` } as React.CSSProperties}>
+      <aside className="repo-nav"><Edge label={t('Width of the lists')} on=".repo-page" name="--nav-w" {...wide} /><header className="top"><h1>{t('Wiki')}</h1><span className="grow" />{may && pages.length > 1 && <button className="icon" aria-pressed={p.on} title={t('Select')} aria-label={t('Select')} onClick={() => (p.on ? p.stop() : p.start())}><ListChecks size={17} /></button>}{may && <button className="icon" title={t('New page')} aria-label={t('New page')} onClick={() => write()}><FilePlus2 size={17} /></button>}</header>
         <div className="scroll"><label className="searchbox"><Search size={14} /><input placeholder={t('Find a page')} aria-label={t('Find a page')} value={q} onChange={(e) => setQ(e.target.value)} /></label>
           <nav>{shown.map((x) => <Pick key={x.id} p={p} id={x.id} name={x.title}><button className="item" aria-current={x === page} title={x.summary || x.title} onClick={() => { setOpen(x.id); setPast(false) }}><BookOpen size={16} /><span>{x.title}</span></button></Pick>)}{!shown.length && <p className="hint">{t('Nope, nothing')}</p>}</nav></div><PickBar p={p} all={shown.map((x) => x.id)} remove={(ids) => each(ids, (id) => call('publish', s.id, { type: 'page.delete', page: id }))} /></aside>
       <div className="page"><header className="top"><h1 title={page.title}>{page.title}</h1><span className="grow" /><span className="muted by-line"><Avatar s={s} id={page.by} size={20} />{t('{name}, {when}', { name: isMine(page.by) ? t('You') : nameIn(s, page.by), when: ago(page.at) })}</span>

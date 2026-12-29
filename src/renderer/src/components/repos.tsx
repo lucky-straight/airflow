@@ -5,10 +5,10 @@ import type { GhMine, GhRepo, Section } from '../../../main/github.ts'
 import type { Harness, SpaceState } from '../../../shared/reducer.ts'
 import { can } from '../../../shared/reducer.ts'
 import { t } from '../../../shared/i18n.ts'
-import { act, agentsOf, ago, call, each, folderName, isMine, liveOf, moodOf, nameIn, show, store, toast, useStore } from '../store.ts'
+import { columnOf, act, agentsOf, ago, call, each, folderName, isMine, liveOf, moodOf, nameIn, show, store, toast, useStore } from '../store.ts'
 import { say } from './activity.tsx'
 import { countOf, Oops, PARTS, RepoView, whyNot } from './repo-view.tsx'
-import { Bones, Button, Dialog, Dot, Empty, GitHubMark, Logo, matches, Pick, PickBar, SearchBox, Sure, usePicks } from './ui.tsx'
+import { Edge, Bones, Button, Dialog, Dot, Empty, GitHubMark, Logo, matches, Pick, PickBar, SearchBox, Sure, usePicks } from './ui.tsx'
 import { Scene } from './art.tsx'
 
 /** The repo of an agent, or the name of its folder when the code is not on GitHub. Folders are only known for your own agents. */
@@ -21,7 +21,7 @@ function placeOf(h: Harness): { repo: string | null; folder: string } {
 function AtWork({ s, h }: { s: SpaceState; h: Harness }): ReactNode {
   const l = liveOf(h.id), mood = moodOf(h.id), { folder } = placeOf(h), step = l?.steps.at(-1)
   const add = l?.files.reduce((n, f) => n + f.add, 0) ?? 0, del = l?.files.reduce((n, f) => n + f.del, 0) ?? 0
-  return <div className="at-repo" title={mood.hint}><Logo kind={h.config.kind} size={30} /><span><b>{h.config.name}</b><small className="cut-line">{mood.state === 'working' && step ? say(step) : l?.branch ? l.branch : isMine(h.owner) ? folder || mood.label : t('with {name}', { name: nameIn(s, h.owner) })}</small></span>{!!l?.files.length && <em><b className="add">+{add}</b> <b className="del">-{del}</b></em>}<Dot state={mood.state} /></div>
+  return <div className="at-repo" title={mood.hint}><Logo kind={h.config.kind} size={30} /><span><b>{h.config.name}</b><small className="cut-line">{mood.state === 'working' && step ? say(step) : l?.branch ? l.branch : isMine(h.owner) ? (folder !== h.config.name && folder) || mood.label : t('with {name}', { name: nameIn(s, h.owner) })}</small></span>{!!l?.files.length && <em><b className="add">+{add}</b> <b className="del">-{del}</b></em>}<Dot state={mood.state} /></div>
 }
 export function Repos({ s }: { s: SpaceState }): ReactNode {
   const { me } = useStore()
@@ -42,16 +42,15 @@ export function Repos({ s }: { s: SpaceState }): ReactNode {
   const here = crew.filter((h) => placeOf(h).repo === current), local = crew.filter((h) => !placeOf(h).repo)
   const drop = (): Promise<unknown> => call('publish', s.id, { type: 'repo.remove', repo: current })
   const pick = (x: string): void => { setRepo(x); setPicking(false); setPart('code') }
-  const plus = allowed && <button className="button primary" onClick={() => setAdding(true)}><Plus size={15} />{t('Add one')}</button>
   if (!list.length) return (
-    <div className="page"><header className="top"><h1>{t('Repos')}</h1><span className="grow" />{local.length > 0 && plus}</header>
-      <Empty art={<Scene name="repo" width={270} />} title={local.length ? t('Your agents work off the grid') : t('No repos yet')}><p>{local.length ? t('Their folders are only on this computer, not on GitHub. Add a repo to see its code, issues and builds here.') : t('As soon as an agent works in a repo, it shows up here with its pull requests, issues, builds and releases. You can add others yourself.')}</p>{local.length > 0 && <div className="locals">{local.map((h) => <AtWork key={h.id} s={s} h={h} />)}</div>}{allowed && <button className="button primary big" onClick={() => setAdding(true)}><Plus size={16} />{t('Add a repo')}</button>}</Empty>
+    <div className="page"><header className="top"><h1>{t('Repos')}</h1></header>
+      <Empty art={<Scene name="repo" width={270} />} title={local.length ? t('Your agents work off the grid') : t('No repos yet')}><p>{local.length ? t('Their folders are only on this computer, not on GitHub. Add a repo to see its code, issues and builds here.') : t('As soon as an agent works in a repo, it shows up here with its pull requests, issues, builds and releases. You can add others yourself.')}</p>{allowed && <button className="button primary big" onClick={() => setAdding(true)}><Plus size={16} />{t('Add a repo')}</button>}{local.length > 0 && <div className={`locals ${local.length > 5 ? 'many' : ''}`}>{local.map((h) => <AtWork key={h.id} s={s} h={h} />)}</div>}</Empty>
       {adding && <Link s={s} known={list} onClose={() => setAdding(false)} done={pick} />}</div>
   )
-  const [owner, name] = current.split('/')
+  const [owner, name] = current.split('/'), wide = columnOf('nav')
   return (
-    <div className="repo-page">
-      <aside className="repo-nav" aria-label={t('Repo')}>
+    <div className="repo-page" style={{ '--nav-w': `${wide.width}px` } as React.CSSProperties}>
+      <aside className="repo-nav" aria-label={t('Repo')}><Edge label={t('Width of the lists')} on=".repo-page" name="--nav-w" {...wide} />
         <div className="repo-switch"><button aria-expanded={picking} onClick={() => setPicking(!picking)} title={current}><GitHubMark size={20} /><span><small>{owner}</small><b>{name}</b></span><ChevronsUpDown size={15} /></button>
           {picking && <div className="menu" onMouseLeave={() => { if (!p.on && !q) setPicking(false) }}>{list.length > 1 && <div className="menu-top"><SearchBox size="" value={q} onChange={setQ} label={t('Find a repo')} />{allowed && <button className="icon" aria-pressed={p.on} title={t('Select')} aria-label={t('Select')} onClick={() => (p.on ? p.stop() : p.start())}><ListChecks size={16} /></button>}</div>}{shown.map((x) => <Pick key={x} p={p} id={x} name={x}><button className={x === current ? 'on' : ''} title={x} onClick={() => pick(x)}>{errors[x]?.startsWith('Repository not found') ? <Unplug size={16} /> : <GitHubMark size={16} />}<span>{x}</span>{crew.filter((h) => placeOf(h).repo === x).slice(0, 3).map((h) => <Logo key={h.id} kind={h.config.kind} size={20} />)}</button></Pick>)}{!shown.length && <p className="hint">{t('Nope, nothing')}</p>}<PickBar p={p} all={shown} ask={t('Remove')} remove={(names) => each(names, (x) => call('publish', s.id, { type: 'repo.remove', repo: x }))} />{allowed && !p.on && <button className="plus" onClick={() => { setPicking(false); setAdding(true) }}><Plus size={16} /><span>{t('Add a repo')}</span></button>}{allowed && !gone && <div className="only-phone"><Sure kind="quiet" ask={<><Trash2 size={15} />{t('Remove {name}', { name })}</>} yes={t('Yes, remove')} run={drop} /></div>}</div>}</div>
         <div className="scroll">

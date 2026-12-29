@@ -184,6 +184,20 @@ export function Grip({ at, size, onMove, label }: { at: number; size: number; on
     onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setHeld(true) }} onPointerMove={drag} onPointerUp={() => setHeld(false)} onPointerCancel={() => setHeld(false)}
     onKeyDown={(e) => { const to = e.key === 'ArrowUp' ? at - 1 : e.key === 'ArrowDown' ? at + 1 : -1; if (to >= 0 && to < size) { e.preventDefault(); onMove(at, to) } }}><GripVertical size={15} /></button>
 }
+/** The edge of a column, to make it wider or narrower: by dragging it, or with the arrows. A double click puts it back. While it moves only the style changes, so a long chat does not hold it up. */
+export function Edge({ label, on, name, width, base, min, max, start, onSet, onPull }: { label: string; /** The element that carries the width, and the name of the property. */ on: string; name: string; width: number; base: number; min: number; max: () => number; /** The edge is where the column starts, not where it ends. */ start?: boolean; onSet: (w: number) => void; onPull?: (on: boolean) => void }): ReactNode {
+  const held = useRef<{ x: number; w: number; now: number } | null>(null), fit = (w: number): number => Math.round(Math.max(min, Math.min(w, max())))
+  const end = (e: ReactPointerEvent<HTMLDivElement>, keep: boolean): void => {
+    const h = held.current; if (!h) return
+    held.current = null; e.currentTarget.classList.remove('held'); onPull?.(false)
+    if (!keep) e.currentTarget.closest<HTMLElement>(on)!.style.setProperty(name, `${h.w}px`); else if (h.now !== h.w) onSet(h.now)
+  }
+  return <div className={`grip ${start ? '' : 'end'}`} role="separator" aria-orientation="vertical" aria-label={label} title={label} aria-valuenow={width} aria-valuemin={min} aria-valuemax={max()} tabIndex={0}
+    onPointerDown={(e) => { if (e.button) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.classList.add('held'); held.current = { x: e.clientX, w: width, now: width }; onPull?.(true) }}
+    onPointerMove={(e) => { const h = held.current; if (!h) return; h.now = fit(h.w + (e.clientX - h.x) * (start ? -1 : 1)); e.currentTarget.closest<HTMLElement>(on)!.style.setProperty(name, `${h.now}px`) }}
+    onPointerUp={(e) => end(e, true)} onPointerCancel={(e) => end(e, false)} onDoubleClick={() => onSet(fit(base))}
+    onKeyDown={(e) => { const by = e.key === 'ArrowLeft' ? -24 : e.key === 'ArrowRight' ? 24 : 0; if (by) { e.preventDefault(); onSet(fit(width + (start ? -by : by))) } }} />
+}
 /** A box that filters what is on the page. */
 export const SearchBox = ({ value, onChange, label, size = 'slim', focus }: { value: string; onChange: (v: string) => void; label: string; size?: 'slim' | 'big' | ''; focus?: boolean }): ReactNode => (
   <label className={`searchbox ${size}`}><Search size={size === 'big' ? 16 : 14} /><input autoFocus={focus} placeholder={label} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && value) { e.stopPropagation(); onChange('') } }} />{value && <button type="button" className="icon small" aria-label={t('Clear')} title={t('Clear')} onClick={() => onChange('')}><X size={13} /></button>}</label>

@@ -23,16 +23,22 @@ function pushed(p: Push): void {
 }
 const nobody = hear
 navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ show?: { space: string; channel: string } }>) => { if (e.data?.show) hear({ t: 'show', ...e.data.show }) })
-const wake = (): void => { if (!document.hidden) void ask('nudge') }
+/** Notices about what is on the screen by now go away by themselves. The one that comes with the app closed says nothing about where. */
+const clear = (tag: string): void => { void sw.then((r) => r?.getNotifications?.({ tag })).then((l) => l?.forEach((n) => n.close())).catch(() => {}) }
+const wake = (): void => { if (!document.hidden) { clear('airflow'); void ask('nudge') } }
 document.addEventListener('visibilitychange', wake); window.addEventListener('online', wake); window.addEventListener('pageshow', (e) => { if (e.persisted) wake() })
 
 /** What only a page can do: it has a screen, files to save and a permission to ask for. */
 const here: Record<string, (...a: any[]) => unknown> = {
   boot: async () => {
-    const from = await returned(), r = await ask('boot', [...navigator.languages]), b = r.ok as Boot | undefined
+    const to = location.hash.match(/^#show\/([\w-]+)\/([\w-]+)$/), from = await returned(), r = await ask('boot', [...navigator.languages]), b = r.ok as Boot | undefined
+    clear('airflow')
+    // Opened from a notice: straight to its channel, as soon as the page knows its Spaces.
+    if (to && b?.me) setTimeout(() => hear({ t: 'show', space: to[1], channel: to[2] }))
     if (b) { b.link = takeLink(); b.back = from; if (b.me) stay() }
     return r
   },
+  markRead: (space: string, channel: string) => { clear(channel); return ask('markRead', space, channel) },
   linkSeen: () => { sessionStorage.removeItem('link'); return {} },
   tripStart: (relay: string | null) => leave('in', relay, false),
   linkStart: (relay: string | null, first: boolean) => leave('link', relay, first),
