@@ -104,7 +104,7 @@ const bodies = [
   z.object({ type: z.literal('message.delete'), target: id }),
   z.object({ type: z.literal('message.react'), target: id, emoji: z.enum(EMOJI) }),
   z.object({ type: z.literal('message.pin'), target: id, on: z.boolean() }),
-  z.object({ type: z.literal('poll.create'), channel: id, question: z.string().trim().min(1).max(500), options: z.array(short).min(2).max(8), detail: z.string().max(8000), capability: z.enum(CAPABILITIES).nullable(), approval: z.boolean() }),
+  z.object({ type: z.literal('poll.create'), channel: id, question: z.string().trim().min(1).max(500), options: z.array(short).min(2).max(8), detail: z.string().max(8000), capability: z.enum(CAPABILITIES).nullable(), approval: z.boolean(), /** What there is to look at before voting. */ files: z.array(fileSchema).max(10).optional() }),
   z.object({ type: z.literal('poll.vote'), poll: id, option: z.number().int().min(0).max(7) }),
   z.object({ type: z.literal('poll.close'), poll: id }),
   z.object({ type: z.literal('harness.add'), harness: id, config: harnessConfigSchema }),
@@ -170,6 +170,8 @@ export const liveSchema = z.discriminatedUnion('type', [
     type: z.literal('harness'), harness: id,
     state: z.enum(['offline', 'idle', 'listening', 'working', 'waiting']),
     text: z.string().max(300), channel: id.nullable(),
+    /** The channel on whose agents' side the job is going on. Null: the job is for the people. */
+    side: id.nullable().optional(),
     branch: z.string().max(200).nullable(),
     files: z.array(change).max(200),
     // The last few things it did in this job, and when the job began.

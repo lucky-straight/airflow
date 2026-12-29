@@ -8,10 +8,10 @@ import { splitMentions } from '../../../shared/mentions.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
 import { isCommand, isLocal } from '../../../shared/commands.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, clock, go, inviteIn, isMine, isRequest, levelOf, liveOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
+import { act, agentsOf, call, changed, clock, go, inviteIn, isMine, jumpTo as goTo, isRequest, levelOf, liveOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
 import { Avatar, Button, Choice, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
-import { AtWork, Trace, Typing } from './activity.tsx'
+import { AtWork, Backstage, Trace, Typing } from './activity.tsx'
 import { Attachment, sortOf } from './viewer.tsx'
 import { Composer } from './compose.tsx'
 import { Shut } from './people.tsx'
@@ -60,6 +60,7 @@ export function PollCard({ s, m }: { s: SpaceState; m: Message }): ReactNode {
   return (
     <section className={`poll ${p.approval ? 'approval' : ''} ${p.status} ${p.approval && p.result === 2 ? 'denied' : ''}`}>
       <div className="poll-top"><span className="tag">{p.approval ? `${t('Can I?')}${p.capability ? ` (${t(p.capability)})` : ''}` : t('Poll')}</span><Dot state={open ? 'pending' : p.status === 'closed' ? 'offline' : 'done'} /></div>
+      {m.files.length > 0 && <div className={`exhibits ${m.files.length > 1 ? 'many' : ''}`}>{m.files.map((f) => <figure key={f.blob}><Attachment f={f} />{m.files.length > 1 && sortOf(f.name) === 'image' && <figcaption title={f.name}>{f.name}</figcaption>}</figure>)}</div>}
       <h4>{p.question}</h4>
       {p.detail && (p.approval ? <CodeBox text={p.detail} copy={false} limit={8} /> : <Text s={s} text={p.detail} lang={language()} author={m.author} />)}
       {p.approval
@@ -186,7 +187,15 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   }
   useEffect(() => { const to = jumpTo ? s.index.get(jumpTo) : undefined; if (!to || to.channel !== channel || to.deleted) return; if (to.side !== side) setOpen(to.side); else { store.jumpTo = null; jump(to.id) } }, [jumpTo, side])
   const typing = (store.typing[channel] ?? []).filter((x) => Date.now() - x.at < 6000 && !isMine(x.user)).map((x) => x.user)
-  const busy = Object.values(s.harnesses).filter((h) => h.active && inChannel(s, h, channel)).map((h) => ({ h, l: liveOf(h.id) })).filter((x) => x.l && x.l.state === 'working' && (!x.l.channel || x.l.channel === channel))
+  // A job is shown where it goes on. What agents do among themselves is a line in the chat, and the whole story on their side.
+  const working = Object.values(s.harnesses).flatMap((h) => { const l = h.active ? liveOf(h.id) : null; return l?.state === 'working' ? [{ h, l }] : [] })
+  const busy = working.filter(({ h, l }) => (side ? l.side === channel : !l.side && inChannel(s, h, channel) && (!l.channel || l.channel === channel)))
+  const away = side || s.channels[channel].agents ? [] : working.flatMap(({ h, l }) => { const at = l.side ?? (l.channel && s.channels[l.channel]?.agents ? l.channel : null); return at && (at === channel || (l.side ? l.channel === channel : inChannel(s, h, channel))) ? [{ h, at }] : [] })
+  const backstage = [...new Set(away.map((x) => x.at))], visit = (room: string): (() => void) | undefined => {
+    if (room === channel) return () => { stick.current = true; setLimit(150); setReply(null); setOpen(true) }
+    const m = s.messages.findLast((x) => x.channel === room && !x.deleted && (x.side || s.channels[room].agents))
+    return m && levelOf(s, room) !== 'none' ? () => goTo(s.id, m) : undefined
+  }
   const news = from > 0 ? all.filter((m) => m.seq > from && m.seq <= until && !isMine(m.author)) : [], pinned = s.pins.map((id) => s.index.get(id)!).filter((m) => m && m.channel === channel && !m.deleted).reverse()
   const decisions = all.filter((m) => needsMe(s, m))
   // What arrived while the reader was further up.
@@ -203,7 +212,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   return (
     <div className="with-panel">
       <div className="chat">
-        <header className="top"><h1>{s.kind === 'dm' ? spaceName(s) : <button className="room" title={t('Channel settings')} onClick={() => show({ room: { space: s.id, id: channel } })}>{c.agents ? <Bot size={17} className="hash" /> : c.access ? <Lock size={15} className="hash" /> : <span className="hash">#</span>}{c.name}</button>}</h1>{both && (chatter.length > 0 || agentsOf(s).some((h) => worksIn(s, h, channel))) && <div className="sides"><Choice label={t('Which side')} value={side ? 'agents' : 'chat'} options={[['chat', t('Chat')], ['agents', t('Agents')]]} onChange={(v) => { stick.current = true; setLimit(150); setReply(null); setOpen(v === 'agents') }} /></div>}{c.topic && <p>{c.topic}</p>}<span className="grow" />
+        <header className="top"><h1>{s.kind === 'dm' ? spaceName(s) : <button className="room" title={t('Channel settings')} onClick={() => show({ room: { space: s.id, id: channel } })}>{c.agents ? <Bot size={17} className="hash" /> : c.access ? <Lock size={15} className="hash" /> : <span className="hash">#</span>}{c.name}</button>}</h1>{both && (side || backstage.includes(channel) || chatter.length > 0 || agentsOf(s).some((h) => worksIn(s, h, channel))) && <div className={`sides ${backstage.includes(channel) ? 'lively' : ''}`}><Choice label={t('Which side')} value={side ? 'agents' : 'chat'} options={[['chat', t('Chat')], ['agents', t('Agents')]]} onChange={(v) => { stick.current = true; setLimit(150); setReply(null); setOpen(v === 'agents') }} /></div>}{c.topic && <p>{c.topic}</p>}<span className="grow" />
           {decisions.length > 0 && <button className="pill" onClick={() => jump(decisions[0].id)}><Dot state="pending" />{plural(decisions.length, '{n} needs you', '{n} need you')}</button>}
           {pinned.length > 0 && <div className="pins"><button className="icon wide" title={t('Pinned')} aria-label={t('Pinned')} aria-expanded={pins} onClick={() => setPins(!pins)}><Pin size={16} />{pinned.length}</button>
             {pins && <div className="menu" onMouseLeave={() => setPins(false)}>{pinned.map((m) => <button key={m.id} onClick={() => { setPins(false); jump(m.id) }}><Avatar s={s} id={m.author} size={26} /><span><b>{nameIn(s, m.author)}</b><small>{m.poll?.question ?? (gist(m.text) || m.files[0]?.name)}</small></span></button>)}</div>}</div>}
@@ -226,7 +235,8 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
               {day && <div className="day"><span>{new Date(m.ts).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>}
               {fresh && <div className="day new"><span>{t('New')}</span></div>}{fresh && news.length > 4 && <Recap s={s} news={news} onJump={jump} />}
               <Bubble s={s} m={m} first={first} replies={replies.get(m.id)} editing={editing === m.id} onEdit={(on) => setEditing(on ? m.id : '')} onReply={() => setReply(m)} onJump={jump} /></div>)}
-            {!side && busy.map(({ h }) => <AtWork key={h.id} s={s} h={h} />)}
+            {busy.map(({ h }) => <AtWork key={h.id} s={s} h={h} />)}
+            {backstage.map((room) => <Backstage key={room} s={s} crew={away.filter((x) => x.at === room).map((x) => x.h)} room={room} onGo={visit(room)} />)}
             {!side && typing.length > 0 && <Typing s={s} who={typing} />}
           </div>
         </div>

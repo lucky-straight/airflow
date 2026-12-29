@@ -14,7 +14,8 @@ import { AgentWindow, openAgent } from './components/agent.tsx'
 import { Diff, MyHarnesses, SpaceHarnesses, TeamUp } from './components/harness.tsx'
 import { Viewer } from './components/viewer.tsx'
 import { Dock } from './components/dock.tsx'
-import { WakeWindow } from './components/waking.tsx'
+import { RollWindow, WakeWindow } from './components/waking.tsx'
+import { FreedomWindow } from './components/connect.tsx'
 import { gist } from '../../shared/gif.ts'
 import type { Access } from '../../shared/events.ts'
 import { AccessEditor, ChannelWindow, GroupPick, GroupWindow, openPerson, PersonWindow } from './components/people.tsx'
@@ -56,7 +57,7 @@ const Splash = (): ReactNode => <div className="full splash drag"><AppMark size=
 const Shell = (): ReactNode => <div className="app shell"><nav className="rail drag" /><aside className="side"><header className="top" /><Bones n={9} /></aside><main><div className="page"><header className="top"><span className="bone" style={{ width: 140, height: 16 }} /></header><Bones as="chat" n={7} /></div></main></div>
 type SpaceTab = 'look' | 'people'
 export function App(): ReactNode {
-  const { ready, me, toast, link, view, connect, team: squad, add, building, waker, settings, tour, fresh, jump, spaces, viewer, diff, agent, person, room, nav } = useStore()
+  const { ready, me, toast, link, view, connect, team: squad, add, building, waker, rally, free, settings, tour, fresh, jump, spaces, viewer, diff, agent, person, room, nav } = useStore()
   const [invite, setInvite] = useState<string | null>(null), [team, setTeam] = useState<{ id: string; tab: SpaceTab } | null>(null)
   useEffect(() => { const d = document.documentElement.dataset; d.theme = me?.theme ?? 'system'; d.platform = me?.platform ?? (navigator.platform.startsWith('Mac') ? 'darwin' : '') }, [me?.theme, me?.platform])
   useEffect(() => { if (me) (window.requestIdleCallback ?? setTimeout)(() => { for (const l of loads) void l(); void scan() }, { timeout: 4000 }) }, [!!me])
@@ -110,6 +111,8 @@ export function App(): ReactNode {
       {agent && <AgentWindow key={'agent' + agent.id} {...agent} onClose={() => show({ agent: null })} />}
       {diff && <Diff key={'diff' + diff.agent + diff.path} {...diff} onClose={() => show({ diff: null })} />}
       {viewer && <Viewer v={viewer} onClose={() => show({ viewer: null })} />}
+      {rally && <RollWindow key={'rally' + rally} id={rally} />}
+      {free && <FreedomWindow key={'free' + free.ids.join()} {...free} onClose={() => show({ free: null })} />}
       {waker && <WakeWindow key={'wake' + waker} id={waker} />}
       {jump && <Jump onClose={() => show({ jump: false })} />}
       {add && <Add onClose={() => show({ add: false })} />}

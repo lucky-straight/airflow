@@ -1,13 +1,13 @@
 // Plugging an agent in: pick it, say what it may do, and let the app do the wiring.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Bot, Check, ChevronDown, ChevronLeft, ExternalLink, FolderOpen, FolderPlus, Leaf, Lock, RotateCw, ShieldCheck, X, Zap } from 'lucide-react'
+import { Bot, Check, ChevronDown, ChevronLeft, ExternalLink, FolderOpen, FolderPlus, Leaf, Lock, RotateCw, ShieldCheck, SlidersHorizontal, X, Zap } from 'lucide-react'
 import { CAPABILITIES, type Capability, type HarnessConfig, type Policy, type Verdict } from '../../../shared/events.ts'
-import { DEFAULT_POLICY, effectivePolicy, has, inChannel, instructors, type SpaceState } from '../../../shared/reducer.ts'
+import { DEFAULT_POLICY, effectivePolicy, has, inChannel, instructors, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { enforces, HARNESS_KINDS, kindLabel, type SetupStep } from '../../../shared/harnesses.ts'
 import type { Found } from '../../../main/connect.ts'
 import { plural, t } from '../../../shared/i18n.ts'
 import type { Start } from '../../../shared/ipc.ts'
-import { act, agentsOf, call, celebrate, channelsOf, folderName, moodOf, openChannel, openRooms, publish, scan, show, store, spacesOf, useStore, WEB } from '../store.ts'
+import { act, agentsOf, call, celebrate, channelsOf, each, folderName, isMine, moodOf, openChannel, openRooms, publish, scan, show, store, spacesOf, toast, useStore, WEB } from '../store.ts'
 import { Scene } from './art.tsx'
 import { TeamUp, WakeButton } from './harness.tsx'
 import { Chats, goOn, Picked, RESUMES } from './start.tsx'
@@ -40,6 +40,36 @@ export function PolicyEditor({ value, floor, onChange, disabled }: { value: Poli
 export const Vibes = ({ value, onChange, label }: { value: Policy; onChange: (p: Policy) => void; label: string }): ReactNode => (
   <div className="vibes" role="radiogroup" aria-label={label}>{VIBES.map(([k, title, text, icon, policy]) => <button type="button" key={k} role="radio" aria-checked={CAPABILITIES.every((x) => value[x] === policy[x])} onClick={() => onChange(policy)}>{icon}<b>{t(title)}</b><small>{t(text)}</small></button>)}</div>
 )
+/** The rules that some of your agents have now, one for each Space they are in. */
+const freedomsOf = (ids: string[], space: string | null): { s: SpaceState; h: Harness }[] => [...store.spaces.values()].filter((s) => !space || s.id === space).flatMap((s) => ids.flatMap((id) => { const h = s.harnesses[id]; return h?.active && isMine(h.owner) ? [{ s, h }] : [] }))
+const vibeOf = (list: { h: Harness }[]): (typeof VIBES)[number] | undefined => VIBES.find(([, , , , policy]) => list.every(({ h }) => CAPABILITIES.every((k) => h.config.policy[k] === policy[k])))
+/** Says how free one or more agents are, and opens the window that changes it. */
+export function Freedom({ ids, space, row }: { ids: string[]; space: string | null; /** As wide as the card it is in. */ row?: boolean }): ReactNode {
+  const list = freedomsOf(ids, space), v = vibeOf(list)
+  if (!list.length) return null
+  const word = v ? t(v[1]) : ids.length > 1 ? t('A bit of everything') : t('Its own mix')
+  return <button type="button" className={row ? 'freedom' : 'button'} title={t('How much freedom it has. Press to change it')} aria-label={t('Freedom: {what}. Change it', { what: word })} onClick={() => show({ free: { space, ids } })}>{v ? v[3] : <SlidersHorizontal size={18} />}<span>{word}</span>{row && <em>{t('Change')}</em>}</button>
+}
+/** Changes how free some agents are, after they were added. */
+export function FreedomWindow({ ids, space, onClose }: { ids: string[]; space: string | null; onClose: () => void }): ReactNode {
+  useStore()
+  const list = freedomsOf(ids, space), now = vibeOf(list), [pick, setPick] = useState<Policy | null>(null)
+  const same = list.every(({ h }) => CAPABILITIES.every((k) => h.config.policy[k] === list[0].h.config.policy[k])), value = pick ?? (same ? list[0]?.h.config.policy : undefined)
+  const agents = [...new Map(list.map((x) => [x.h.id, x])).values()], one = agents.length === 1 ? agents[0] : null, places = [...new Set(list.map((x) => x.s.name))]
+  useEffect(() => { if (!list.length) onClose() }, [list.length])
+  if (!list.length) return null
+  const tighter = !!value && list.some(({ s, h }) => { const real = effectivePolicy(s, { ...h, config: { ...h.config, policy: value } }); return CAPABILITIES.some((k) => real[k] !== value[k]) })
+  const save = (): Promise<void> => each(list.filter(({ h }) => CAPABILITIES.some((k) => h.config.policy[k] !== pick![k])), ({ s, h }) => call('publish', s.id, { type: 'harness.update', harness: h.id, config: { ...h.config, policy: pick! } })).then(() => { onClose(); toast('Saved') })
+  return (
+    <Dialog size="free" title={one ? t('How free is {name}?', { name: one.h.config.name }) : t('How free are they?')} onClose={onClose} foot={<>{one && <button className="button quiet" onClick={() => { onClose(); show({ agent: { id: one.h.id, space: space ?? one.s.id, tab: 'rules' } }) }}><SlidersHorizontal size={14} />{t('Rule by rule')}</button>}<span className="grow" /><button className="button quiet" onClick={onClose}>{t('Never mind')}</button><Button kind="primary" disabled={!pick} run={save}>{one ? t('Save') : plural(agents.length, 'Change {n} agent', 'Change {n} agents')}</Button></>}>
+      {!one && <div className="stack-row crowd-row">{agents.map(({ h }) => <span key={h.id}><Logo kind={h.config.kind} size={22} />{h.config.name}<small>{(() => { const v = vibeOf(list.filter((x) => x.h.id === h.id)); return v ? t(v[1]) : t('Its own mix') })()}</small></span>)}</div>}
+      <Vibes label={t('How much freedom does it get?')} value={value ?? ({} as Policy)} onChange={setPick} />
+      {!now && !pick && <p className="muted">{one ? t('Right now it has rules of its own. Picking one of these replaces them.') : t('Right now they are not all the same. Picking one of these makes them equal.')}</p>}
+      {tighter && <p className="alert calm">{t('Somewhere in here the Space is stricter than this. The stricter rule always wins.')}</p>}
+      <p className="muted">{!space && places.length > 1 && `${t('It changes in all their Spaces: {names}.', { names: places.join(', ') })} `}{ids.length > agents.length && `${t('Only your own agents change.')} `}{t('It counts from the next message on. Nobody has to be opened again.')}</p>
+    </Dialog>
+  )
+}
 /** The rules of an agent once a channel becomes its place, or stops being one. Where somebody already speaks without a call, the next one waits to be called. */
 export function placed(s: SpaceState, h: { id: string; config: HarnessConfig }, channel: string, on: boolean): HarnessConfig {
   const rooms = h.config.channels ?? channelsOf(s).filter((c) => c.agents).map((c) => c.id), next = on ? [...new Set([...rooms, channel])] : rooms.filter((x) => x !== channel)

@@ -286,8 +286,10 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     // Approvals are the safety path, so they work even where harness polls are switched off.
     if (b.approval ? !h : (h && !s.settings.harness.polls) || !mayIn(s, e.author, b.channel, 'polls')) return DENIED
     if (!b.approval && !has(s, 'polls')) return DENIED
+    // Older versions show the question without its files. So where files are not allowed they are left out, and the poll counts the same for everybody.
+    const files = has(s, 'files') && mayIn(s, e.author, b.channel, 'files') && (!h || s.settings.harness.files) ? b.files ?? [] : []
     push(s, e, {
-      channel: b.channel, text: b.question, replyTo: null, mentions: [], files: [], work: null, with: [],
+      channel: b.channel, text: b.question, replyTo: null, mentions: [], files, work: null, with: [],
       poll: {
         id: e.id, channel: b.channel, question: b.question, options: b.approval ? APPROVAL_OPTIONS : b.options, detail: b.detail, capability: b.capability, approval: b.approval,
         // The rule is frozen here so that changing the settings never changes an open decision.
