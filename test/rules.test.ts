@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import { Engine } from '../src/main/engine.ts'
 import { Files } from '../src/main/log.ts'
 import { Vault } from '../src/main/vault.ts'
-import { DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, inOrder, levelIn, mayIn, mayInstruct, placeOf } from '../src/shared/reducer.ts'
+import { arranged, DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, inOrder, levelIn, mayIn, mayInstruct, placeOf } from '../src/shared/reducer.ts'
 import { skillSource } from '../src/shared/source.ts'
 import { findMentions } from '../src/shared/mentions.ts'
 import { readSkill, repoName, untar } from '../src/main/skills.ts'
@@ -184,4 +184,29 @@ test('skills: the head of a SKILL.md, addresses, and archives that try to get ou
   const entry = (name: string, body: string, kind = '0'): Buffer => { const h = Buffer.alloc(512); h.write(name); h.write(body.length.toString(8).padStart(11, '0'), 124); h.write(kind, 156); return Buffer.concat([h, Buffer.from(body), Buffer.alloc((512 - (body.length % 512)) % 512)]) }
   const tar = Buffer.concat([entry('repo/a/SKILL.md', 'hello'), entry('repo/../../evil', 'x'), entry('repo/link', '', '2'), Buffer.alloc(1024)])
   assert.deepEqual([...untar(tar)].map(([p, b]) => [p, b.toString()]), [['a/SKILL.md', 'hello']])
+})
+test('the sections of a Space go where the admins put them, and new ones find a place', async () => {
+  assert.deepEqual(arranged(['channels', 'g:x', 'agents', 'people']), ['channels', 'g:x', 'agents', 'people'])
+  assert.deepEqual(arranged(['channels', 'g:x', 'agents', 'people'], ['people', 'gone', 'agents', 'people', 'channels']), ['people', 'agents', 'channels', 'g:x'])
+  assert.deepEqual(arranged(['channels', 'agents'], ['agents']), ['channels', 'agents'], 'the first one has nobody to follow')
+  const w = await world()
+  try {
+    const [ann, bob] = [await w.user('Ann'), await w.user('Bob')], id = await team(ann, bob), sections = ['people', 'channels']
+    await assert.rejects(bob.publish(id, { type: 'space.update', settings: { ...bob.space(id).state.settings, sections } }), /not allowed/)
+    await ann.publish(id, { type: 'space.update', settings: { ...ann.space(id).state.settings, sections } })
+    await until(() => bob.space(id).state.settings.sections?.[0] === 'people', 'the same order for everybody')
+  } finally { await w.close() }
+})
+test('an admin gives orders to an agent only when its owner says so, and then at once', async () => {
+  const [ann, bob] = [await w.user('Ann'), await w.user('Bob')]
+  const id = await team(ann, bob), general = Object.keys(ann.space(id).state.channels)[0], h = ann.createHarness('coord', 'codex', null)
+  await ann.publish(id, { type: 'member.role', user: bob.me.id, role: 'admin' })
+  await ann.attach(id, h.id, config('coord', { instruct: 'owner', listen: 'all', channels: [general] }))
+  await until(() => bob.space(id).state.harnesses[h.id], 'coord')
+  const may = (): boolean => { const s = bob.space(id).state; return mayInstruct(s, s.harnesses[h.id], bob.me.id, general) }
+  assert.equal(may(), false)
+  // Nobody can open the agent of somebody else, not even an admin.
+  await assert.rejects(bob.publish(id, { type: 'harness.update', harness: h.id, config: config('coord', { instruct: 'admins', channels: [general] }) }), /not allowed/)
+  await ann.publish(id, { type: 'harness.update', harness: h.id, config: { ...ann.space(id).state.harnesses[h.id].config, instruct: 'admins' } })
+  await until(may, 'the new rule')
 })

@@ -584,7 +584,7 @@ export class Engine extends EventEmitter<Events> {
     if (!k || k.read[channel] === this.space(id).state.seq) return
     k.read[channel] = this.space(id).state.seq
     this.vault.save()
-    this.store('read', Object.fromEntries(Object.entries(this.data.spaces).filter(([, v]) => !v.local && !v.pending?.length).map(([i, v]) => [i, v.read])))
+    this.store('read', Object.fromEntries(Object.entries(this.data.spaces).filter(([, v]) => !v.local && !v.pending?.length).map(([i, v]) => [i, v.read])), 400)
   }
   async updateProfile(name: string, avatar: string | null): Promise<void> {
     Object.assign(this.data, { name, avatar, profileAt: Date.now() })

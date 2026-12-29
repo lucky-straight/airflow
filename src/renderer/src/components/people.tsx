@@ -76,7 +76,12 @@ export const GroupPick = ({ s, value, onChange }: { s: SpaceState; value: string
 export function GroupWindow({ s, name: old, onClose }: { s: SpaceState; name: string; onClose: () => void }): ReactNode {
   const all = channelsOf(s).filter((c) => !c.agents || has(s, 'backstage')), was = all.filter((c) => old && c.group === old).map((c) => c.id)
   const [name, setName] = useState(old), [ids, setIds] = useState<string[]>(was), to = name.trim(), taken = to !== old && groupsOf(s).includes(to)
-  const save = (group: string, inside: string[]): Promise<void> => each(all.filter((c) => (inside.includes(c.id) ? c.group !== group : was.includes(c.id))), (c) => call('publish', s.id, { type: 'channel.update', channel: c.id, group: inside.includes(c.id) ? group : null })).then(onClose)
+  const save = (group: string, inside: string[]): Promise<void> => each(all.filter((c) => (inside.includes(c.id) ? c.group !== group : was.includes(c.id))), (c) => call('publish', s.id, { type: 'channel.update', channel: c.id, group: inside.includes(c.id) ? group : null })).then(async () => {
+    // With another name it stays where it was.
+    const at = s.settings.sections?.indexOf('g:' + old) ?? -1
+    if (group && group !== old && at >= 0 && atLeast(s, store.me!.id, 'admin')) await call('publish', s.id, { type: 'space.update', settings: { ...s.settings, sections: s.settings.sections!.with(at, 'g:' + group) } })
+    onClose()
+  })
   return (
     <Dialog title={old ? t('Change the group') : t('New group')} onClose={onClose} foot={<>{old && <Sure ask={t('Take the group apart')} yes={t('Yes, the channels stay')} run={() => save('', [])} />}<span className="grow" /><Button kind="primary" disabled={!to || !ids.length} run={() => save(to, ids)}>{t('Save')}</Button></>}>
       <Field label={t('Name')} hint={taken ? t('There is already a group with this name: they become one.') : undefined}><input autoFocus value={name} maxLength={40} placeholder={t('develop')} onChange={(e) => setName(e.target.value)} /></Field>

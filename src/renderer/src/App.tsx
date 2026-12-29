@@ -1,9 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { AtSign, BookOpen, Bot, ChevronDown, ChevronLeft, Files as FilesIcon, FolderGit2, FolderPlus, Hash, Inbox, KanbanSquare, Link2, Lock, MessageCircle, Pencil, ScrollText, Plug, Plus, Search, Settings, UserPlus, Users, Vote, WandSparkles } from 'lucide-react'
 import { activeMembers, atLeast, can, has, type SpaceState } from '../../shared/reducer.ts'
 import { t } from '../../shared/i18n.ts'
-import { act, agentsOf, ago, call, changed, channelsOf, conversations, go, goBack, groupsOf, homeOf, isMine, isRequest, levelOf, liveOf, moodOf, moveChannel, nameIn, narrow, needsMe, openChannel, openRooms, orderSpaces, peerOf, pref, publish, roomOf, scan, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
-import { AppMark, Avatar, Bones, Button, CopyLine, Dialog, Dot, Empty, Face, Field, InApp, Logo, moved, ROLE, Switch, TeamMark } from './components/ui.tsx'
+import { act, agentsOf, ago, call, changed, channelsOf, columnOf, conversations, go, goBack, groupsOf, homeOf, isMine, isRequest, levelOf, liveOf, moodOf, moveChannel, nameIn, narrow, needsMe, openChannel, openRooms, orderSpaces, peerOf, pref, publish, roomOf, scan, sectionsOf, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
+import { AppMark, Avatar, Bones, Button, CopyLine, Dialog, Dot, Edge, Empty, Face, Field, InApp, Logo, moved, ROLE, Switch, TeamMark } from './components/ui.tsx'
 import { Crew, Scene } from './components/art.tsx'
 import { Jump } from './components/jump.tsx'
 import { UpdateCard } from './components/update.tsx'
@@ -43,6 +43,7 @@ const Log = later(() => import('./components/library.tsx').then((m) => m.Log), <
 const AppSettings = later(() => import('./components/settings.tsx').then((m) => m.AppSettings))
 const SpaceSettings = later(() => import('./components/settings.tsx').then((m) => m.SpaceSettings))
 const Invite = later(() => import('./components/settings.tsx').then((m) => m.Invite))
+const Newcomer = later(() => import('./components/newcomer.tsx').then((m) => m.Newcomer))
 const Team = later(() => import('./components/team.tsx').then((m) => m.Team))
 const Connect = later(() => import('./components/connect.tsx').then((m) => m.Connect))
 const NewSpace = later(() => import('./components/newspace.tsx').then((m) => m.NewSpace))
@@ -80,15 +81,17 @@ export function App(): ReactNode {
   const talk = view.at === 'inbox' ? spaces.get(view.open?.space ?? '') : view.at === 'space' && view.tab === 'chat' ? space : undefined, at = talk?.kind === 'team' ? roomOf(talk, view.at === 'inbox' ? view.open!.channel : view.at === 'space' ? view.channel : null) : undefined
   const room0 = talk && at ? { s: talk, channel: at } : null
   const openInvite = (s: SpaceState): void => setInvite(s.id), openTeam = (s: SpaceState, tab: SpaceTab = 'look'): void => setTeam({ id: s.id, tab })
+  const wide = columnOf('side')
   const quests = <Quests onInvite={openInvite} onPicture={(s) => openTeam(s)} />
   return (
-    <div className={`app ${narrow.matches ? `phone ${nav ? 'at-lists' : 'at-page'}` : ''}`}>
+    <div className={`app ${narrow.matches ? `phone ${nav ? 'at-lists' : 'at-page'}` : ''}`} style={{ '--side-w': `${wide.width}px` } as React.CSSProperties}>
       <Titlebar s={space} />
       <Rail waiting={waiting} />
       <aside className="side">
         {space ? <TeamSide key={space.id} s={space} onSettings={() => openTeam(space)} onInvite={() => openInvite(space)} /> : <HomeSide list={waiting} />}
         <UpdateCard />
         <UserBar />
+        <Edge label={t('Width of the lists')} on=".app" name="--side-w" {...wide} />
       </aside>
       <main>{narrow.matches && !nav && <button className="icon backto" aria-label={t('Back')} title={t('Back')} onClick={goBack}><ChevronLeft size={22} /></button>}
         <Suspense fallback={<Bones as="page" />}>
@@ -101,7 +104,7 @@ export function App(): ReactNode {
         {connect && <Connect key={'plug' + connect.kind} s={spaces.get(connect.space ?? '') ?? null} kind={connect.kind} onClose={() => show({ connect: null })} />}
         {team && spaces.has(team.id) && <SpaceSettings s={spaces.get(team.id)!} first={team.tab} onClose={() => setTeam(null)} />}
         {invite && spaces.has(invite) && <Invite s={spaces.get(invite)!} onClose={() => setInvite(null)} />}
-        {squad && spaces.has(squad.space) && <Team s={spaces.get(squad.space)!} onClose={() => show({ team: null })} />}
+        {squad && spaces.has(squad.space) && (squad.join !== undefined ? <Newcomer s={spaces.get(squad.space)!} team={squad.join} onClose={() => show({ team: null })} /> : <Team s={spaces.get(squad.space)!} onClose={() => show({ team: null })} />)}
         {building && <NewSpace onClose={() => show({ building: false })} />}
         {tour && <Tour last={t('Got it')} onDone={() => show({ tour: false })} />}
       </Suspense>
@@ -110,7 +113,7 @@ export function App(): ReactNode {
       {room && spaces.has(room.space) && <ChannelWindow key={'room' + room.id} s={spaces.get(room.space)!} id={room.id} onClose={() => show({ room: null })} />}
       {agent && <AgentWindow key={'agent' + agent.id} {...agent} onClose={() => show({ agent: null })} />}
       {diff && <Diff key={'diff' + diff.agent + diff.path} {...diff} onClose={() => show({ diff: null })} />}
-      {viewer && <Viewer v={viewer} onClose={() => show({ viewer: null })} />}
+      {viewer && <Viewer key={'look' + ('ref' in viewer ? viewer.ref.blob : viewer.path)} v={viewer} onClose={() => show({ viewer: null })} />}
       {rally && <RollWindow key={'rally' + rally} id={rally} />}
       {free && <FreedomWindow key={'free' + free.ids.join()} {...free} onClose={() => show({ free: null })} />}
       {waker && <WakeWindow key={'wake' + waker} id={waker} />}
@@ -239,11 +242,11 @@ function InboxView({ list, quests }: { list: Conversation[]; quests: ReactNode }
   const q = search.trim().toLowerCase()
   const shown = list.filter((c) => (view.filter === 'all' || (view.filter === 'mentions' ? c.mentioned : c.decisions > 0)) && (!q || `${spaceName(c.space)} ${c.space.channels[c.channel].name}`.toLowerCase().includes(q)))
   const hits = q.length > 1 ? [...store.spaces.values()].flatMap((s) => s.messages.filter((m) => !m.deleted && m.text.toLowerCase().includes(q)).slice(-20).map((m) => ({ s, m }))).sort((a, b) => b.m.ts - a.m.ts).slice(0, 30) : []
-  const open = view.open ? store.spaces.get(view.open.space) : undefined
+  const open = view.open ? store.spaces.get(view.open.space) : undefined, wide = columnOf('convs')
   const room = open && roomOf(open, view.open!.channel)
   return (
-    <div className="split">
-      <div className="convs"><header className="top"><label className="searchbox"><Search size={15} /><input placeholder={t('Find a chat or a message')} aria-label={t('Search')} value={search} onChange={(e) => setSearch(e.target.value)} /></label></header>
+    <div className="split" style={{ '--convs-w': `${wide.width}px` } as React.CSSProperties}>
+      <div className="convs"><Edge label={t('Width of the chats')} on=".split" name="--convs-w" {...wide} /><header className="top"><label className="searchbox"><Search size={15} /><input placeholder={t('Find a chat or a message')} aria-label={t('Search')} value={search} onChange={(e) => setSearch(e.target.value)} /></label></header>
         <div className="scroll">{shown.map((c) => {
           const s = c.space, busy = Object.values(s.harnesses).some((h) => h.active && liveOf(h.id)?.state === 'working' && liveOf(h.id)?.channel === c.channel)
           return <button key={c.channel} className={`conv ${c.unread ? 'strong' : ''}`} aria-current={room === c.channel} onClick={() => go({ ...view, open: { space: s.id, channel: c.channel } })}>
@@ -279,6 +282,14 @@ function TeamSide({ s, onSettings, onInvite }: { s: SpaceState; onSettings: () =
   const asks = s.messages.filter((m) => !m.deleted && needsMe(s, m)).length
   const doing = Object.values(s.tasks).filter((x) => x.column === 'doing').length
   const plug = can(s, me, 'addHarness') ? (): void => show({ connect: { space: s.id } }) : undefined, invite = can(s, me, 'invite') ? onInvite : undefined
+  const part = (id: string): ReactNode => {
+    if (id === 'channels') return <Section id="channels" title={t('Channels')} drop={groups.length ? under(null) : undefined} add={edits ? () => setChannel('people') : undefined} addLabel={t('New channel')} more={edits && rooms.length > 1 ? { icon: <FolderPlus size={15} />, label: t('New group'), run: () => setGroup('') } : undefined}>{rooms.filter((c) => !c.group).map(room)}</Section>
+    if (id === 'backstage') return (has(s, 'backstage') || has(s, 'board')) && <Section id="backstage" title={t('Agents only')} add={has(s, 'backstage') && edits ? () => setChannel('agents') : undefined} addLabel={t('New channel for agents')}>{has(s, 'backstage') && quiet.filter((c) => !c.group).map(room)}{has(s, 'board') && <Item on={view.tab === 'board'} onClick={() => tab('board')} icon={<KanbanSquare size={17} />} count={doing}>{t('Board')}</Item>}</Section>
+    if (id === 'agents') return <Section id="agents" title={t('Agents')} add={agents.length ? plug : undefined} addLabel={t('Plug in an agent')}>{agents.map((h) => <Item key={h.id} onClick={() => openAgent(h.id, s.id)} icon={<Logo kind={h.config.kind} size={22} />} end={<span title={moodOf(h.id).hint}><Dot state={moodOf(h.id).state} /></span>}>{h.config.name}</Item>)}{!agents.length && (plug ? <Nudge onClick={plug} icon={<Plug size={15} />}>{t('Plug in an agent')}</Nudge> : <p className="hint">{t('None yet')}</p>)}</Section>
+    if (id === 'people') return <Section id="people" title={t('People')} add={people.length > 1 ? invite : undefined} addLabel={t('Invite people')}>{people.map((m) => <Item key={m.id} onClick={() => openPerson(s.id, m.id)} icon={<Avatar s={s} id={m.id} size={22} />} count={isMine(m.id) ? t('you') : m.role === 'member' ? undefined : t(ROLE[m.role])}>{m.name}</Item>)}{people.length === 1 && invite && <Nudge onClick={invite} icon={<UserPlus size={15} />}>{t('Bring a friend')}</Nudge>}</Section>
+    const g = id.slice(2), list = [...rooms, ...(has(s, 'backstage') ? quiet : [])].filter((c) => c.group === g), news = list.reduce((n, c) => n + (c.agents ? 0 : unread(s, c.id)), 0);
+    return list.length > 0 && <Section key={g} id={`group-${s.id}-${g}`} title={g} drop={under(g)} badge={news} add={edits ? () => { setInside(g); setChannel('people') } : undefined} addLabel={t('New channel in {name}', { name: g })} more={edits ? { icon: <Pencil size={13} />, label: t('Change the group {name}', { name: g }), run: () => setGroup(g) } : undefined}>{list.map(room)}</Section>
+  }
   return (
     <><header className="top"><button className="team" title={t('Space settings')} onClick={onSettings}><h1>{s.name}</h1><ChevronDown size={16} /></button>{invite && <button className="icon" title={t('Invite people')} aria-label={t('Invite people to this Space')} onClick={invite}><UserPlus size={17} /></button>}</header><div className="scroll">
       {store.errors[s.id] && <p className="alert">{store.errors[s.id]}</p>}
@@ -289,11 +300,7 @@ function TeamSide({ s, onSettings, onInvite }: { s: SpaceState; onSettings: () =
       {has(s, 'polls') && <Item on={view.tab === 'polls'} onClick={() => tab('polls')} icon={<Vote size={17} />} strong={asks > 0} count={asks}>{t('Polls')}</Item>}
       {has(s, 'files') && <Item on={view.tab === 'files'} onClick={() => tab('files')} icon={<FilesIcon size={17} />}>{t('Files')}</Item>}
       {has(s, 'log') && <Item on={view.tab === 'log'} onClick={() => tab('log')} icon={<ScrollText size={17} />}>{t('Log')}</Item>}
-      <Section id="channels" title={t('Channels')} drop={groups.length ? under(null) : undefined} add={edits ? () => setChannel('people') : undefined} addLabel={t('New channel')} more={edits && rooms.length > 1 ? { icon: <FolderPlus size={15} />, label: t('New group'), run: () => setGroup('') } : undefined}>{rooms.filter((c) => !c.group).map(room)}</Section>
-      {groups.map((g) => { const list = [...rooms, ...(has(s, 'backstage') ? quiet : [])].filter((c) => c.group === g), news = list.reduce((n, c) => n + (c.agents ? 0 : unread(s, c.id)), 0); return list.length > 0 && <Section key={g} id={`group-${s.id}-${g}`} title={g} drop={under(g)} badge={news} add={edits ? () => { setInside(g); setChannel('people') } : undefined} addLabel={t('New channel in {name}', { name: g })} more={edits ? { icon: <Pencil size={13} />, label: t('Change the group {name}', { name: g }), run: () => setGroup(g) } : undefined}>{list.map(room)}</Section> })}
-      {(has(s, 'backstage') || has(s, 'board')) && <Section id="backstage" title={t('Agents only')} add={has(s, 'backstage') && edits ? () => setChannel('agents') : undefined} addLabel={t('New channel for agents')}>{has(s, 'backstage') && quiet.filter((c) => !c.group).map(room)}{has(s, 'board') && <Item on={view.tab === 'board'} onClick={() => tab('board')} icon={<KanbanSquare size={17} />} count={doing}>{t('Board')}</Item>}</Section>}
-      <Section id="agents" title={t('Agents')} add={agents.length ? plug : undefined} addLabel={t('Plug in an agent')}>{agents.map((h) => <Item key={h.id} onClick={() => openAgent(h.id, s.id)} icon={<Logo kind={h.config.kind} size={22} />} end={<span title={moodOf(h.id).hint}><Dot state={moodOf(h.id).state} /></span>}>{h.config.name}</Item>)}{!agents.length && (plug ? <Nudge onClick={plug} icon={<Plug size={15} />}>{t('Plug in an agent')}</Nudge> : <p className="hint">{t('None yet')}</p>)}</Section>
-      <Section id="people" title={t('People')} add={people.length > 1 ? invite : undefined} addLabel={t('Invite people')}>{people.map((m) => <Item key={m.id} onClick={() => openPerson(s.id, m.id)} icon={<Avatar s={s} id={m.id} size={22} />} count={isMine(m.id) ? t('you') : m.role === 'member' ? undefined : t(ROLE[m.role])}>{m.name}</Item>)}{people.length === 1 && invite && <Nudge onClick={invite} icon={<UserPlus size={15} />}>{t('Bring a friend')}</Nudge>}</Section>
+      {sectionsOf(s).map((id) => <Fragment key={id}>{part(id)}</Fragment>)}
     </div>
       {channel && <NewChannel s={s} agents={channel === 'agents'} group={inside} onClose={() => { setChannel(''); setInside(null) }} />}{group !== null && <GroupWindow key={'group' + group} s={s} name={group} onClose={() => setGroup(null)} />}</>
   )

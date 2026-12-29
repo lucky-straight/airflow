@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseSync } from 'vite'
 import { LANGUAGES, language, plural, setLanguage, t } from '../src/shared/i18n.ts'
+import { lineBreaks } from '../src/shared/breaks.ts'
 import { gifIn, gifUrl, gist } from '../src/shared/gif.ts'
 
 const lists = await Promise.all(Object.keys(LANGUAGES).filter((l) => l !== 'en').map(async (l) => [l, (await import(`../src/shared/lang/${l}.ts`)).default] as [string, Record<string, string>]))
@@ -47,6 +48,12 @@ test('the language follows the computer until somebody picks one', () => {
 test('only a real Giphy address becomes a picture', () => {
   assert.equal(gifIn(gifUrl('abcDEF123')), gifUrl('abcDEF123'))
   for (const x of ['https://media.giphy.com.evil.net/media/abcDEF123/giphy.gif', 'look https://media.giphy.com/media/abcDEF123/giphy.gif', 'https://media.giphy.com/media/../giphy.gif']) assert.equal(gifIn(x), null)
+})
+test('a new line in a message stays a new line, and code is left alone', () => {
+  const tree = { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'one\ntwo\r\nthree' }] }, { type: 'code', value: 'a\nb' }] }
+  lineBreaks()(tree)
+  assert.deepEqual(tree.children[0]!.children, [{ type: 'text', value: 'one' }, { type: 'break' }, { type: 'text', value: 'two' }, { type: 'break' }, { type: 'text', value: 'three' }])
+  assert.deepEqual(tree.children[1], { type: 'code', value: 'a\nb' })
 })
 test('a preview of a message is one plain line', () => {
   assert.equal(gist('## Found it\n`readSession` **never** looks at snake_case\n```ts\nconst a = 1\n```'), 'Found it readSession never looks at snake_case const a = 1')

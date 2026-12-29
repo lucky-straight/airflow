@@ -9,7 +9,7 @@ import { _electron, type Page } from 'playwright-core'
 import electron from 'electron'
 import { startRelay } from '../relay/server.ts'
 
-const published = ['add', 'team-1', 'team-2', 'team-3', 'team-4', 'team-5', 'team-6', 'team-7', 'chats', 'start', 'agent', 'groups', 'agents', 'agents-pick', 'free', 'team-remove', 'group', 'skills', 'wiki', 'secrets', 'secret', 'memory']
+const published = ['add', 'team-1', 'team-2', 'team-3', 'team-4', 'team-5', 'team-6', 'team-7', 'chats', 'start', 'agent', 'groups', 'agents', 'agents-pick', 'free', 'team-add', 'boss', 'team-remove', 'group', 'skills', 'wiki', 'secrets', 'secret', 'memory']
 const out = process.argv[2] ?? 'docs/images', PORT = 47985, PROFILE = 'demo-guide'
 mkdirSync(out, { recursive: true })
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'airflow-guide-'))), home = join(root, 'home'), project = join(root, 'tidepool')
@@ -59,6 +59,9 @@ try {
   for (const [name, kind] of [['scout', 'goose'], ['pixel', 'codex']]) { const id = await call('createHarness', name, kind, null); await call('attach', space, id, { name, kind, instruct: 'owner', fromHarnesses: false, listen: 'mentions', channels: null, policy: { edit: 'allow', shell: 'allow', network: 'allow', git: 'allow', push: 'ask', destructive: 'ask', deploy: 'ask' }, teamApprovals: false, shareActivity: true, shareUsage: true }) }
   await shot('groups')
   await p.locator('.item', { hasText: 'Agents' }).first().click(); await shot('agents'); await p.locator('.squad').getByRole('button', { name: /^Freedom/ }).click(); await shot('free'); await press('Never mind'); await p.locator('.squad-head').click(); await shot('agents-open'); await press('Select'); for (const b of await p.locator('.pick > button').all()) await b.click(); await shot('agents-pick'); await press('Done')
+  await press('Add an agent'); await p.getByText('Who joins?').first().waitFor(); await p.getByPlaceholder('tests', { exact: true }).fill('tests'); await p.getByPlaceholder('Tests, and bugs').fill('Tests, and bugs you can make happen again'); await p.locator('.folder.set').waitFor(); await shot('team-add')
+  await press('Add it to the team'); await p.getByText('One more in the team!').waitFor({ timeout: 20_000 }); await shot('team-added'); await press('Close')
+  await p.locator('button.team').click(); await p.getByRole('tab', { name: 'Who can do what' }).click(); await p.getByRole('button', { name: /^Boss your agents around/ }).scrollIntoViewIfNeeded(); await shot('boss'); await press(/^Boss your agents around/); await shot('boss-window'); await press('Never mind'); await press('Close')
   await press('Remove the team tidepool'); await shot('team-remove'); await press('Never mind')
   await p.locator('.item', { hasText: 'Skills and roles' }).click(); await shot('skills'); await press('Select'); await press('Select all'); await shot('skills-pick'); await press('Done')
   await p.locator('section h2', { hasText: 'Customers' }).hover(); await shot('heading'); await press('Change the group Customers'); await shot('group'); await press('Close')

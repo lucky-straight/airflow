@@ -8,6 +8,8 @@ import { test } from 'node:test'
 import * as node from '../src/main/crypto.ts'
 import * as web from '../src/web/crypto.ts'
 import { askDevices, answerDevice, logIn, lookGitHub, setPassword, shortCode, startGitHub, takeAnswer } from '../src/main/account.ts'
+import { placeIn } from '../src/web/place.ts'
+import { Drawer } from '../src/web/shelf.ts'
 import { startRelay } from '../relay/server.ts'
 import { Engine } from '../src/main/engine.ts'
 import { Files } from '../src/main/log.ts'
@@ -108,4 +110,38 @@ test('the relay starts as a program of its own', async () => {
     for (const end = Date.now() + 15_000; !ok && Date.now() < end; await new Promise((r) => setTimeout(r, 100))) ok = await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false)
     assert.ok(ok)
   } finally { const over = new Promise((r) => p.once('exit', r)); p.kill(); await over; rmSync(dir, { recursive: true, force: true }) }
+})
+/** As much of the database of a browser as the drawer uses. `blind` counts the times that a stored key cannot be read, like on a phone that is locked. */
+function shelfOf(kept: Map<string, unknown>, blind = { n: 0 }): void {
+  const answer = (result: unknown): object => { const r: { result: unknown; onsuccess?: () => void } = { result }; setImmediate(() => r.onsuccess?.()); return r }
+  const store = {
+    get: (k: string) => { const v = kept.get(k); return answer(v instanceof CryptoKey && blind.n-- > 0 ? null : v) }, count: (k: string) => answer(kept.has(k) ? 1 : 0),
+    put: (v: unknown, k: string) => { kept.set(k, v); return answer(k) }, getAll: () => answer([])
+  }
+  Object.assign(globalThis, { indexedDB: { open: () => answer({ transaction: () => ({ objectStore: () => store }) }) }, IDBKeyRange: { bound: () => null } })
+}
+test('the browser keeps you signed in, also when Safari cannot read its key for a while', async () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!, be = (userAgent: string): void => { Object.defineProperty(globalThis, 'navigator', { value: { userAgent }, configurable: true }) }
+  const CHROME = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36', PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+  const kept = new Map<string, unknown>(), blind = { n: 0 }, me = { seed: 's', name: 'Ann', avatar: null, relay: 'ws://x' }
+  try {
+    shelfOf(kept, blind); be(CHROME)
+    const first = await Drawer.open(); assert.equal(first.data, null); first.create(me); await first.settled()
+    assert.ok(kept.get('lock') instanceof CryptoKey, 'a key that nobody can take out')
+    assert.equal((await Drawer.open()).data?.name, 'Ann')
+    const lock = kept.get('lock'); blind.n = 2
+    be(PHONE); assert.equal((await Drawer.open()).data?.name, 'Ann', 'it waits for the key instead of making another one')
+    assert.notEqual(kept.get('lock'), lock); assert.ok(kept.get('lock') instanceof Uint8Array, 'and next time there is nothing that cannot be read')
+    blind.n = 99; const again = await Drawer.open(); assert.equal(again.data?.name, 'Ann'); again.data!.name = 'Anna'; again.save(); await again.settled()
+    assert.equal((await Drawer.open()).data?.name, 'Anna')
+  } finally { Object.defineProperty(globalThis, 'navigator', real) }
+})
+test('the address of a notice opens only a channel that the person has', () => {
+  const [space, other, channel, said] = Array.from({ length: 4 }, () => node.newId()), base = { ts: 1, author: 'a', seq: 1, epoch: 1 }
+  const spaces = [
+    { id: space, error: null, waiting: [], events: [{ ...base, id: channel, body: { type: 'channel.create' as const, name: 'general', topic: '' } }, { ...base, id: said, body: { type: 'member.leave' as const } }] },
+    { id: other, error: null, waiting: [], events: [] }
+  ]
+  assert.deepEqual(placeIn(`#show/${space}/${channel}`, spaces), { space, channel })
+  for (const hash of ['', '#show/', `#show/${space}`, `#show/__proto__/x`, `#show/${space}/__proto__`, `#show/${other}/${channel}`, `#show/${node.newId()}/${channel}`, `#show/${space}/${said}`, `#join/${space}/${channel}`]) assert.equal(placeIn(hash, spaces), null, hash)
 })

@@ -1,6 +1,7 @@
 // Stands where the desktop app has its bridge to the main process: the same calls, answered by the worker.
 import type { Back, Boot, Push } from '../shared/ipc.ts'
 import { t } from '../shared/i18n.ts'
+import { placeIn } from './place.ts'
 
 type Answer = { ok?: unknown; error?: string }
 const waiting = new Map<number, (a: Answer) => void>()
@@ -23,16 +24,22 @@ function pushed(p: Push): void {
 }
 const nobody = hear
 navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ show?: { space: string; channel: string } }>) => { if (e.data?.show) hear({ t: 'show', ...e.data.show }) })
-const wake = (): void => { if (!document.hidden) void ask('nudge') }
+/** Notices about what is on the screen by now go away by themselves. The one that comes with the app closed says nothing about where. */
+const clear = (tag: string): void => { void sw.then((r) => r?.getNotifications?.({ tag })).then((l) => l?.forEach((n) => n.close())).catch(() => {}) }
+const wake = (): void => { if (!document.hidden) { clear('airflow'); void ask('nudge') } }
 document.addEventListener('visibilitychange', wake); window.addEventListener('online', wake); window.addEventListener('pageshow', (e) => { if (e.persisted) wake() })
 
 /** What only a page can do: it has a screen, files to save and a permission to ask for. */
 const here: Record<string, (...a: any[]) => unknown> = {
   boot: async () => {
-    const from = await returned(), r = await ask('boot', [...navigator.languages]), b = r.ok as Boot | undefined
+    const { hash } = location, from = await returned(), r = await ask('boot', [...navigator.languages]), b = r.ok as Boot | undefined, to = b?.me ? placeIn(hash, b.spaces) : null
+    clear('airflow')
+    // Opened from a notice: straight to its channel, as soon as the page knows its Spaces.
+    if (to) setTimeout(() => hear({ t: 'show', ...to }))
     if (b) { b.link = takeLink(); b.back = from; if (b.me) stay() }
     return r
   },
+  markRead: (space: string, channel: string) => { clear(channel); return ask('markRead', space, channel) },
   linkSeen: () => { sessionStorage.removeItem('link'); return {} },
   tripStart: (relay: string | null) => leave('in', relay, false),
   linkStart: (relay: string | null, first: boolean) => leave('link', relay, first),

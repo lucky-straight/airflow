@@ -45,7 +45,9 @@ export const settingsSchema = z.object({
   // Parts of a Space that were switched off. Whatever is missing is on.
   features: z.partialRecord(z.enum(FEATURES), z.boolean()).optional(),
   // A community: anybody with the link comes in. Its key is public in practice, so it does not change when somebody leaves.
-  open: z.boolean().optional()
+  open: z.boolean().optional(),
+  // The sections of the list at the side, from the top: channels, backstage, agents, people, and g:<name> for a group. Whatever is missing keeps its usual place.
+  sections: z.array(z.string().max(80)).max(200).optional()
 })
 /** What the admins of a Space decided for one agent. Its owner can be stricter, never looser. */
 export const limitsSchema = z.object({ instruct, channels: z.array(id).max(200).nullable(), policy: policySchema })

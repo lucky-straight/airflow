@@ -1,5 +1,5 @@
 // Three ways of looking back at a Space: every poll, every file, and everything that happened.
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, Download, KanbanSquare, MessageCircle, Search, Settings2, UserRound, Vote } from 'lucide-react'
 import type { Change, FileRef, SpaceEvent } from '../../../shared/events.ts'
 import { atLeast, type Message, type SpaceState } from '../../../shared/reducer.ts'
@@ -58,7 +58,25 @@ function things(s: SpaceState): Thing[] {
   }
   return [...out.values()].reverse()
 }
-const Thumb = ({ f }: { f: FileRef }): ReactNode => { const { src } = usePicture(f); return src ? <img src={src} alt="" loading="lazy" decoding="async" /> : <Sheet name={f.name} size={58} /> }
+/** True once it is about to come into sight, and from then on. */
+function useNear(): [React.RefObject<HTMLElement | null>, boolean] {
+  const ref = useRef<HTMLElement>(null), [near, setNear] = useState(false)
+  useEffect(() => {
+    const el = ref.current; if (near || !el) return
+    const o = new IntersectionObserver((l) => { if (l.some((x) => x.isIntersecting)) setNear(true) }, { root: el.closest('.page'), rootMargin: '300px' }); o.observe(el)
+    return () => o.disconnect()
+  }, [near])
+  return [ref, near]
+}
+/** A picture is fetched when the reader gets there, not with the page. */
+const Thumb = ({ f }: { f: FileRef }): ReactNode => { const [ref, near] = useNear(); return <span ref={ref} className="thumb">{near ? <Shown f={f} /> : <span className="bone" />}</span> }
+const Shown = ({ f }: { f: FileRef }): ReactNode => { const { src, failed } = usePicture(f); return !src && !failed ? <span className="bone" /> : src ? <img src={src} alt="" loading="lazy" decoding="async" /> : <Sheet name={f.name} size={58} /> }
+/** The rest comes by itself on the way down. */
+function More({ run }: { run: () => void }): ReactNode {
+  const [ref, near] = useNear()
+  useEffect(() => { if (near) run() }, [near])
+  return <button ref={ref as React.RefObject<HTMLButtonElement | null>} className="link more" onClick={run}>{t('Show more')}</button>
+}
 export function Files({ s }: { s: SpaceState }): ReactNode {
   const p = usePicks()
   const [from, setFrom] = useState<'all' | 'shared' | 'made'>('all'), [sort, setSort] = useState<'' | Sort>(''), [who, setWho] = useState(''), [q, setQ] = useState(''), [limit, setLimit] = useState(60)
@@ -74,7 +92,7 @@ export function Files({ s }: { s: SpaceState }): ReactNode {
           : <div className="tile made"><Touched agent={x.author} f={x.change!} /></div>}
         <button className="from" onClick={() => jumpTo(s.id, x.m)} title={t('Show the message')}><Avatar s={s} id={x.author} size={20} /><span>{nameIn(s, x.author)}</span><time>{ago(x.ts)}</time></button></article></Pick>))}</div>}
       <PickBar p={p} all={list.filter((x) => x.ref && mayDrop(s, x.m)).map((x) => x.key)} note={t('The message that carried a file goes with it.')} remove={(keys) => each([...new Set(list.filter((x) => keys.includes(x.key)).map((x) => x.m.id))], (id) => call('publish', s.id, { type: 'message.delete', target: id }))} />
-      {list.length > limit && <button className="link more" onClick={() => setLimit(limit + 120)}>{t('Show more')}</button>}
+      {list.length > limit && <More key={limit} run={() => setLimit(limit + 60)} />}
       {!list.length && <Empty art={<Scene name="files" width={270} />} title={all.length ? t('Nothing matches') : t('No files yet')}><p>{all.length ? t('Try other filters.') : t('Everything that people and agents send or make ends up here, ready to open.')}</p></Empty>}</div>
   )
 }

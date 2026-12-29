@@ -52,7 +52,7 @@ function topOf(dir: string): string {
 }
 /** The folder that all of them are in, when it says something. The home of a person does not, so then it is the one that comes up most. */
 export function together(m: Machine, dirs: string[]): string {
-  const all = dirs.map(topOf).map((d) => projectOf(d)), paths = all.map((d) => d.split(sep))
+  const all = dirs.map((d) => projectOf(topOf(projectAround(d) ?? d))), paths = all.map((d) => d.split(sep))
   const shared = paths[0].slice(0, paths[0].findIndex((x, i) => paths.some((l) => l[i] !== x)) >>> 0).join(sep), home = real(m.home)
   return shared && shared !== home && !home.startsWith(shared + sep) && dirname(shared) !== shared ? shared : all.toSorted((a, b) => all.filter((x) => x === b).length - all.filter((x) => x === a).length)[0]
 }

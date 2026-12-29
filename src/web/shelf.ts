@@ -1,5 +1,6 @@
 // The database of the browser. Messages are kept as they arrived, encrypted. The keys are locked with one that the browser
-// holds and does not show, where it can: a shared worker of Safari cannot keep such a key, so there its bytes are kept.
+// holds and does not show, where it can. Safari cannot always read such a key back (never in a shared worker, and on a phone not
+// when it is locked), and then says that there is none. So there its bytes are kept.
 import type { Envelope, Shelf } from '../main/log.ts'
 import { blank, type Keep, type VaultData } from '../main/keep.ts'
 
@@ -11,6 +12,9 @@ const open = (): Promise<IDBDatabase> => new Promise((ok, no) => {
   r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result) }; r.onerror = () => no(r.error)
 })
 const whole = (space: string): IDBKeyRange => IDBKeyRange.bound([space, 0], [space, Infinity])
+
+const safari = (): boolean => /AppleWebKit\//.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent)
+const pause = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms))
 
 export class Drawer implements Keep, Shelf {
   data: VaultData | null = null
@@ -24,16 +28,27 @@ export class Drawer implements Keep, Shelf {
   static async open(): Promise<Drawer> {
     const db = await open(), use = (raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
     const raw = crypto.getRandomValues(new Uint8Array(32)), fresh = await use(raw)
-    let clones = true
-    try { structuredClone(fresh) } catch { clones = false }
+    let clones = !safari()
+    if (clones) try { structuredClone(fresh) } catch { clones = false }
     // Looking for the lock and making one is a single step. Two workers that start together would otherwise make two, and what one writes the other could not open.
-    const meta = db.transaction('meta', 'readwrite').objectStore('meta')
-    const had = await ask<CryptoKey | Uint8Array<ArrayBuffer> | undefined>(meta.get('lock'))
-    if (!had) await ask(meta.put(clones ? fresh : raw, 'lock'))
+    // A lock that is missing while there is something locked is one that cannot be read right now: a new one in its place would shut the person out for good.
+    type Lock = CryptoKey | Uint8Array<ArrayBuffer> | null | undefined
+    const look = async (last: boolean): Promise<Lock> => {
+      const meta = db.transaction('meta', 'readwrite').objectStore('meta'), lock = await ask<Lock>(meta.get('lock'))
+      if (!lock && (last || !(await ask(meta.count('vault'))))) { await ask(meta.put(clones ? fresh : raw, 'lock')); return fresh }
+      return lock
+    }
+    let had = await look(false)
+    for (let n = 1; !had; n++) { await pause(250); had = await look(n === 12) }
     const kept = await ask<{ iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer } | undefined>(db.transaction('meta').objectStore('meta').get('vault'))
-    const d = new Drawer(db, !had ? fresh : had instanceof Uint8Array ? await use(had) : had)
+    const d = new Drawer(db, had instanceof Uint8Array ? await use(had) : had)
     // What cannot be opened any more must not lock the person out: they sign in again.
     if (kept) d.data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: kept.iv }, d.lock, kept.data).then((x) => JSON.parse(new TextDecoder().decode(x)) as VaultData, (e) => { console.error('could not open what was kept', e); return null })
+    // From here on Safari finds the bytes. Both go in together, or neither does.
+    if (!clones && !(had instanceof Uint8Array) && had !== fresh && (d.data || !kept)) {
+      const vault = d.data && await d.locked(fresh), meta = db.transaction('meta', 'readwrite').objectStore('meta')
+      await Promise.all([ask(meta.put(raw, 'lock')), vault && ask(meta.put(vault, 'vault'))]); d.lock = fresh
+    }
     if (d.data) {
       await Promise.all(Object.keys(d.data.spaces).map(async (id) => {
         const store = db.transaction('log').objectStore('log'), all = await ask<Envelope[]>(store.getAll(whole(id)))
@@ -43,6 +58,10 @@ export class Drawer implements Keep, Shelf {
     }
     return d
   }
+  private async locked(lock: CryptoKey): Promise<{ iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer }> {
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    return { iv, data: await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, lock, new TextEncoder().encode(JSON.stringify(this.data))) }
+  }
   create(x: Parameters<typeof blank>[0]): void { this.data = blank(x); this.save() }
   /** Many saves in a row become one, and the last one always gets written. */
   save(): void {
@@ -51,8 +70,8 @@ export class Drawer implements Keep, Shelf {
       await null
       do {
         this.again = false
-        const iv = crypto.getRandomValues(new Uint8Array(12)), data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.lock, new TextEncoder().encode(JSON.stringify(this.data)))
-        await ask(this.db.transaction('meta', 'readwrite').objectStore('meta').put({ iv, data }, 'vault'))
+        const vault = await this.locked(this.lock)
+        await ask(this.db.transaction('meta', 'readwrite').objectStore('meta').put(vault, 'vault'))
       } while (this.again)
     })().catch((e) => console.error('could not save', e)).finally(() => { this.writing = null; if (this.again) { this.again = false; this.save() } })
   }

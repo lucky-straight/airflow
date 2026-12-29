@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Bell, Blocks, BookOpen, Bot, Boxes, Cable, Camera, Clapperboard, ExternalLink, FolderGit2, Hash, Image, KanbanSquare, KeyRound, Lock, Palette, Play, ScrollText, Search, Settings2, ShieldCheck, SlidersHorizontal, UserPlus, UserRound, Users, Vote, WandSparkles } from 'lucide-react'
+import { Bell, Blocks, BookOpen, Bot, Boxes, Cable, Camera, Clapperboard, ExternalLink, Folder, FolderGit2, Hash, Image, KanbanSquare, KeyRound, Lock, Palette, Play, Plug, ScrollText, Search, Settings2, ShieldCheck, SlidersHorizontal, UserPlus, UserRound, Users, Vote, WandSparkles } from 'lucide-react'
 import { LANGUAGES, plural, t, type Language } from '../../../shared/i18n.ts'
 import { CAPABILITIES, type DecisionRule, type Feature, type Policy, type Settings } from '../../../shared/events.ts'
 import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, votesNeeded, type SpaceState } from '../../../shared/reducer.ts'
-import { act, call, channelsOf, friendsOf, GUIDE, isMine, moveChannel, peerOf, show, spaceName, store, toast, useStore, prefText, setPrefText, WEB } from '../store.ts'
+import { act, call, channelsOf, friendsOf, GUIDE, isMine, moveChannel, peerOf, sectionsOf, show, spaceName, store, toast, useStore, prefText, setPrefText, WEB } from '../store.ts'
 import { Account, WebPings } from './account.tsx'
-import { PolicyEditor } from './connect.tsx'
+import { Listeners, PolicyEditor } from './connect.tsx'
 import { below, fromWho, PERM_TEXT, ROLES } from './people.tsx'
 import { Scene } from './art.tsx'
 import { Endpoints } from './endpoints.tsx'
@@ -50,6 +50,7 @@ export function SpaceSettings({ s, first = 'look', onClose }: { s: SpaceState; f
       {tab === 'look' && <>
         <div className="profile">{admin ? <PicturePick className="bigface" onPick={setAvatar}><TeamMark name={name || '?'} id={s.id} avatar={avatar} size={88} /><span><Camera size={15} /></span></PicturePick> : <TeamMark name={s.name} id={s.id} avatar={s.avatar} size={88} />}<div>{admin && <PicturePick onPick={setAvatar}>{t('Change picture')}</PicturePick>}{admin && avatar && <button className="link" onClick={() => setAvatar(null)}>{t('Back to the letter')}</button>}</div></div>
         <Field label={t('Space name')}><input disabled={!admin} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
+        <SectionOrder s={s} order={c.sections} onChange={admin ? (sections) => setC({ ...c, sections }) : undefined} />
         <div className="danger-zone"><h3>{owner ? t('Delete this Space') : t('Leave this Space')}</h3><p className="muted">{owner ? t('Wipes every message and file from the relay, for everybody. There\'s no undo.') : t('You\'ll need a new invite to come back.')}</p>
           {sure === null ? <button className="button danger" onClick={() => setSure('')}>{owner ? t('Delete it') : t('Leave')}</button> : <form className="inline" onSubmit={(e) => e.preventDefault()}><input autoFocus placeholder={t('Type {name} to confirm', { name: s.name })} aria-label={t('Type {name} to confirm', { name: s.name })} value={sure} onChange={(e) => setSure(e.target.value)} /><Button kind="danger" disabled={sure !== s.name} run={() => call('leave', s.id).then(onClose)}>{owner ? t('Delete for good') : t('Bye')}</Button></form>}</div></>}
       {tab === 'people' && <>{can(s, me, 'invite') && <button className="button primary" onClick={() => setInvite(true)}>{t('Invite people')}</button>}
@@ -58,7 +59,7 @@ export function SpaceSettings({ s, first = 'look', onClose }: { s: SpaceState; f
         <dl className="roles">{ROLES.map(([r, text]) => <div key={r}><dt><span className={`role ${r}`}>{t(ROLE[r])}</span></dt><dd>{t(text)}</dd></div>)}</dl>
         <p className="muted">{t('Removing someone changes the encryption key and cancels open invites. They keep what they already got.')}</p></>}
       {tab === 'parts' && <><p className="muted">{t('Switch off what you don\'t need. Nothing gets deleted: it comes back as it was.')}</p><Parts disabled={!admin} value={c} onChange={setC} /></>}
-      {tab === 'rights' && <><p className="muted">{t('For one person at a time, open People and pick a name.')}</p><Rights disabled={!admin} value={c} onChange={setC} /><Switch disabled={!admin} on={!!c.open} onChange={(open) => setC({ ...c, open })} label={t('Open door')} hint={t('For a community. Admins can make a link that works for everybody and never ends. When somebody leaves, the encryption key stays the same, so treat what is written here as public.')} /></>}
+      {tab === 'rights' && <><p className="muted">{t('For one person at a time, open People and pick a name.')}</p><Rights disabled={!admin} value={c} onChange={setC} /><Listeners s={s} /><Switch disabled={!admin} on={!!c.open} onChange={(open) => setC({ ...c, open })} label={t('Open door')} hint={t('For a community. Admins can make a link that works for everybody and never ends. When somebody leaves, the encryption key stays the same, so treat what is written here as public.')} /></>}
       {tab === 'decisions' && <><Rule title={t('Polls')} disabled={!admin} people={n} value={c.polls} onChange={(polls) => setC({ ...c, polls })} /><Rule title={t('When an agent asks for permission')} approval disabled={!admin} people={n} value={c.approvals} onChange={(approvals) => setC({ ...c, approvals })} /><p className="muted">{t('A shared vote only counts for agents whose owner is fine with it. Polls that are already open keep their old rule.')}</p></>}
       {tab === 'agents' && <><p className="muted">{t('The minimum for every agent in here. If the rules of an agent are different, the stricter one always wins: owners can be stricter than this, never looser.')}</p><PolicyEditor disabled={!admin} value={c.harness.policy} onChange={(policy) => setC({ ...c, harness: { ...c.harness, policy } })} />
         <button className="link" disabled={!admin} onClick={() => setC({ ...c, harness: { ...c.harness, policy: Object.fromEntries(CAPABILITIES.map((k) => [k, 'ask'])) as Policy } })}>{t('Make them ask for everything')}</button>
@@ -67,6 +68,12 @@ export function SpaceSettings({ s, first = 'look', onClose }: { s: SpaceState; f
       {invite && <Invite s={s} onClose={() => setInvite(false)} />}
     </Dialog>
   )
+}
+const SECTIONS: Record<string, [string, ReactNode]> = { channels: ['Channels', <Hash size={17} />], backstage: ['Agents only', <Bot size={17} />], agents: ['Agents', <Plug size={17} />], people: ['People', <Users size={17} />] }
+/** What comes first in the list at the side. Without `onChange` it is only there to be read. */
+function SectionOrder({ s, order, onChange }: { s: SpaceState; order: string[] | undefined; onChange?: (l: string[]) => void }): ReactNode {
+  const list = sectionsOf(s, order).filter((x) => x !== 'backstage' || has(s, 'backstage') || has(s, 'board')), name = (x: string): string => (SECTIONS[x] ? t(SECTIONS[x][0]) : x.slice(2))
+  return <div><h3>{t('Order of the sections')}</h3>{onChange && <p className="muted">{t('Drag them to decide what comes first at the side. Everybody in the Space sees the same order.')}</p>}<div className="people sorts">{list.map((x, i) => <div key={x} data-row>{onChange && <Grip at={i} size={list.length} label={t('Move {name}', { name: name(x) })} onMove={(from, to) => onChange(moved(list, from, to))} />}<span className="logo-spot">{SECTIONS[x]?.[1] ?? <Folder size={17} />}</span><span>{name(x)}{!SECTIONS[x] && <small>{t('Group of channels')}</small>}</span></div>)}</div></div>
 }
 function Channels({ s }: { s: SpaceState }): ReactNode {
   const all = channelsOf(s), order = can(s, store.me!.id, 'createChannels'), [mid, setMid] = useState<string[] | null>(null), save = useRef<ReturnType<typeof setTimeout>>(undefined)

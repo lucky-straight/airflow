@@ -5,10 +5,11 @@ import { ArrowDown, AtSign, Bot, Clock, CornerUpLeft, Eye, Lock, PanelRight, Pen
 import { EMOJI } from '../../../shared/events.ts'
 import { atLeast, eligibleVoters, has, inChannel, mayIn, mayInstruct, votesNeeded, worksIn, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
+import { lineBreaks } from '../../../shared/breaks.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
 import { isCommand, isLocal } from '../../../shared/commands.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, clock, go, inviteIn, isMine, jumpTo as goTo, isRequest, levelOf, liveOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
+import { act, agentsOf, call, changed, chatInSight, clock, go, inviteIn, isMine, jumpTo as goTo, isRequest, levelOf, liveOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, present, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
 import { Avatar, Button, Choice, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
 import { AtWork, Backstage, Trace, Typing } from './activity.tsx'
@@ -38,7 +39,7 @@ const Text = memo(function Text({ s, text, author }: { s: SpaceState; text: stri
   useEffect(() => { if (code && !highlight) void import('rehype-highlight').then((m) => { highlight = m.default; ready(true) }) }, [code])
   return (
     <div className="md">
-      <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[...(code && highlight ? [[highlight, { detect: false }] as [any, object]] : []), rehypeMentions(s)]}
+      <Markdown remarkPlugins={[remarkGfm, lineBreaks]} rehypePlugins={[...(code && highlight ? [[highlight, { detect: false }] as [any, object]] : []), rehypeMentions(s)]}
         components={{ a: ({ href, children }) => inviteIn(href) ? <button className="button small" onClick={() => { store.link = inviteIn(href); changed() }}><UserPlus size={14} />{t('Open the invite')}</button> : <a href={href} target="_blank" rel="noreferrer" onClick={(e) => { if (href && isLocal(href)) { e.preventDefault(); if (WEB) toast('That page runs on a computer. Open it there', true); else openSite(href) } }}>{children}</a>, img: ({ src, alt }) => <a href={String(src)} target="_blank" rel="noreferrer">{alt || t('image')}</a>, pre: ({ children, node }) => <CodeBox text={plain(node).replace(/\n$/, '')} run={!WEB && isCommand(langIn(node), plain(node)) ? (seen) => import('./terminal.tsx').then((m) => m.runCommand(s, author, plain(node), seen)) : undefined}>{children}</CodeBox> }}>{text}</Markdown>
     </div>
   )
@@ -87,10 +88,10 @@ function Repliers({ s, replies, onJump }: { s: SpaceState; replies: Message[]; o
   )
 }
 function EditForm({ s, m, onDone }: { s: SpaceState; m: Message; onDone: () => void }): ReactNode {
-  const [text, setText] = useState(m.text)
+  const [text, setText] = useState(m.text), touch = matchMedia('(pointer: coarse)').matches
   return (
     <form className="edit" onSubmit={(e) => { e.preventDefault(); if (text.trim() && text !== m.text) void publish(s.id, { type: 'message.edit', target: m.id, text }); onDone() }}>
-      <textarea autoFocus value={text} rows={Math.min(10, text.split('\n').length + 1)} onFocus={(e) => e.target.setSelectionRange(text.length, text.length)} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') onDone(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form!.requestSubmit() } }} /><small>{t('Enter saves, Esc forgets it')}</small></form>
+      <textarea autoFocus value={text} rows={Math.min(10, text.split('\n').length + 1)} onFocus={(e) => e.target.setSelectionRange(text.length, text.length)} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') onDone(); if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form!.requestSubmit() } }} />{touch ? <div className="row"><button type="submit" className="button small primary">{t('Save')}</button><button type="button" className="button small" onClick={onDone}>{t('Never mind')}</button></div> : <small>{t('Enter saves, Esc forgets it')}</small>}</form>
   )
 }
 function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s: SpaceState; m: Message; first: boolean; replies: Message[] | undefined; editing: boolean; onEdit: (on: boolean) => void; onReply: () => void; onJump: (id: string) => void }): ReactNode {
@@ -107,7 +108,7 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
         {quoted && !quoted.deleted && <button className="quote" onClick={() => onJump(quoted.id)}><b>{nameIn(s, quoted.author)}</b> {gist(quoted.text) || quoted.files[0]?.name}</button>}
         <div className="line">
           {m.poll ? <PollCard s={s} m={m} /> : editing ? <EditForm s={s} m={m} onDone={() => onEdit(false)} />
-            : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} author={m.author} /></div>}{[true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className="files">{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
+            : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} author={m.author} /></div>}{[true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className={i || some.length < 2 ? 'files' : `files album ${some.length > 4 ? 'three' : ''} ${some.length === 3 ? 'lead' : ''}`}>{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
           <div className={`meta ${picker ? 'held' : ''}`}><time title={new Date(m.ts).toLocaleString(locale())}>{store.waiting.has(m.id) ? <Clock className="unsent" size={13} aria-label={t('Waiting for the connection')} /> : null}{clock(m.ts)}{m.edited && `, ${t('edited')}`}</time>
             {!editing && <div className="tools">
               {mayIn(s, me, m.channel, 'react') && <button className="icon" title={t('React')} aria-label={t('React')} aria-expanded={!!picker} onClick={(e) => setPicker(picker ? '' : e.currentTarget.getBoundingClientRect().top < 160 ? 'below' : 'above')}><SmilePlus size={16} /></button>}
@@ -149,7 +150,7 @@ function Request({ s, channel }: { s: SpaceState; channel: string }): ReactNode 
   return <div className="page"><Empty art={<Scene name="mail" />} title={t('{name} wants to chat', { name: spaceName(s) })}><p>{t('Here\'s what they wrote. They won\'t know a thing until you accept.')}</p>{s.messages.filter((m) => m.channel === channel && !m.deleted).map((m) => <blockquote key={m.id}>{m.text}</blockquote>)}<div className="row"><Button kind="primary" run={() => call('acceptDirect', s.id)}>{t('Sure, let\'s chat')}</Button><Button run={() => call('leave', s.id)}>{t('Nah')}</Button></div></Empty></div>
 }
 function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; quests: ReactNode }): ReactNode {
-  const { jumpTo } = useStore()
+  const { jumpTo, nav } = useStore()
   const [reply, setReply] = useState<Message | null>(null)
   const [limit, setLimit] = useState(150)
   const [number, setNumber] = useState(''), [editing, setEditing] = useState(''), [pins, setPins] = useState(false)
@@ -167,10 +168,10 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   const [until] = useState(s.seq)
   const count = unread(s, channel)
   useEffect(() => {
-    const read = (): void => { if (document.hasFocus() && unread(s, channel)) { void call('markRead', s.id, channel); (store.me!.read[s.id] ??= {})[channel] = s.seq; changed() } }
-    read(); window.addEventListener('focus', read)
-    return () => window.removeEventListener('focus', read)
-  }, [s, channel, count])
+    const read = (): void => { if (present() && chatInSight() && unread(s, channel)) { void call('markRead', s.id, channel); (store.me!.read[s.id] ??= {})[channel] = s.seq; changed() } }
+    read(); window.addEventListener('focus', read); document.addEventListener('visibilitychange', read)
+    return () => { window.removeEventListener('focus', read); document.removeEventListener('visibilitychange', read) }
+  }, [s, channel, count, nav])
   // Stay at the bottom while content grows, unless the reader scrolled up.
   useLayoutEffect(() => {
     const el = list.current!

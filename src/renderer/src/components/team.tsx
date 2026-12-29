@@ -1,23 +1,24 @@
 // A team of agents: one that coordinates, and the others with a part each. It is made from chats that a person already had, or by hand on one project.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Check, ChevronLeft, Crown, FolderOpen, Hash, History, MessagesSquare, PencilRuler, Plus, Sparkles, Sun, Trash2, X } from 'lucide-react'
-import type { Policy } from '../../../shared/events.ts'
+import type { HarnessConfig, Policy } from '../../../shared/events.ts'
 import type { Project } from '../../../main/desks.ts'
 import { can, DEFAULT_POLICY, has, type SpaceState } from '../../../shared/reducer.ts'
 import { kindLabel } from '../../../shared/harnesses.ts'
 import type { Desk, Start } from '../../../shared/ipc.ts'
 import { areaNames, tidy } from '../../../shared/names.ts'
+import { chiefText, partOf, partText, whereText } from '../../../shared/roles.ts'
 import { plural, t } from '../../../shared/i18n.ts'
 import { act, agentsOf, call, celebrate, channelsOf, coming, folderName, isMine, moodOf, openChannel, patiently, scan, store, useStore } from '../store.ts'
 import { Scene, type SceneName } from './art.tsx'
-import { configFrom, Fold, nickname, placed, Vibes } from './connect.tsx'
+import { configFrom, Fold, nickname, Obey, placed, Vibes } from './connect.tsx'
 import { openEach, WakeButton } from './harness.tsx'
 import { Roll } from './waking.tsx'
 import { Chats, goOn, PastChats, Picked, RESUMES, type Found, type Session } from './start.tsx'
 import { Bones, Button, Dialog, Dot, Field, Logo, Select, Switch } from './ui.tsx'
 
 /** A seat in an area: a new agent of some kind, or one of yours that is already here. */
-interface Seat { key: number; kind: string; id?: string; from?: Start; /** The folder of its chat. Null when it is gone and somebody has to say where. */ dir?: string | null }
+export interface Seat { key: number; kind: string; id?: string; from?: Start; /** The folder of its chat. Null when it is gone and somebody has to say where. */ dir?: string | null }
 interface Area { key: number; name: string; topic: string; seats: Seat[] }
 interface Plan { key: string; title: string; text: string; tint: string; scene: SceneName; areas: [string, string][] }
 const boss = (): [string, string] => [t('coord'), t('The only chat you need to read. Ask here, the team does the rest')]
@@ -36,13 +37,32 @@ type Step = 'kinds' | 'way' | 'pick' | 'meet' | 'project' | 'areas' | 'know' | '
 /** What each of the two ways asks. */
 const WAY: Record<'chats' | 'hand', Step[]> = { chats: ['kinds', 'way', 'pick', 'meet'], hand: ['kinds', 'way', 'project', 'areas', 'know', 'rules'] }
 
+/** Puts one agent to work in a channel: one that is here already, or a new one with a place of its own. */
+export async function hire(s: SpaceState, x: Seat, o: { channel: string; /** Of the channel. */ name: string; /** What a new agent is called. */ base: string; group: string; policy: Policy; obey: HarnessConfig['instruct']; always: boolean; brief: string; from?: string; stay: boolean }): Promise<{ id: string; sort?: Desk['sort']; said: string }> {
+  const now = (): SpaceState => store.spaces.get(s.id)!
+  if (x.id) {
+    const local = store.me!.harnesses.find((h) => h.id === x.id)!, at = now().harnesses[x.id], c = at?.active ? at.config : { ...configFrom(now(), local.name, local.kind), policy: o.policy, instruct: o.obey }
+    await patiently(() => call('attach', s.id, x.id!, { ...placed(now(), { id: x.id!, config: c }, o.channel, true), team: o.group }))
+    if (o.brief) { const had = await call<string>('brief', x.id); if (!had.includes(o.brief)) await call('setBrief', x.id, [had, o.brief].filter(Boolean).join('\n\n').slice(0, 20_000)) }
+    if (x.from?.session) await goOn(x.id, x.from.session)
+    return { id: x.id, said: t('{name} got a desk in #{channel}', { name: now().harnesses[x.id].config.name, channel: o.name.trim() }) }
+  }
+  const c = { ...configFrom(now(), o.base, x.kind), team: o.group }, desk = await call<Desk>('desk', o.from!, c.name, x.kind, o.stay), id = await call<string>('createHarness', c.name, x.kind, desk.dir, false, { ...x.from, brief: o.brief })
+  try {
+    await patiently(() => call('attach', s.id, id, placed(now(), { id, config: { ...c, policy: o.policy, instruct: o.obey } }, o.channel, true)))
+    await call('connect', id)
+    if (o.always) await call('alwaysOn', id, true)
+  } catch (e) { await call('deleteHarness', id).catch(() => {}); throw e }
+  return { id, sort: desk.sort, said: desk.sort === 'copy' ? t('{name} moved in, with a copy of {project}', { name: c.name, project: folderName(o.from!) }) : t('{name} now works in {folder}', { name: c.name, folder: folderName(o.from!) }) }
+}
+
 export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): ReactNode {
   const { me, found, rallies } = useStore(), next = useRef(1)
   const [way, setWay] = useState<'chats' | 'hand' | null>(null), [step, setStep] = useState<Step | 'build'>('kinds'), [p, setP] = useState<Project | null>(null), [problem, setProblem] = useState(''), [looking, setLooking] = useState(false)
   const [chosen, setChosen] = useState<string[] | null>(null), [brief, setBrief] = useState(''), [pick, setPick] = useState(''), [plan, setAreas] = useState<Area[]>([])
   // From chats: one area for each, and who coordinates them. `lead` is the kind of a new agent, or the key of one of the areas.
   const [chats, setChats] = useState<Found[]>([]), [made, setMade] = useState<Area[]>([]), [lead, setLead] = useState(''), [label, setLabel] = useState(''), [room, setRoom] = useState('')
-  const [linking, setLinking] = useState<Seat | null>(null), [policy, setPolicy] = useState<Policy>(DEFAULT_POLICY), [always, setAlways] = useState(false)
+  const [linking, setLinking] = useState<Seat | null>(null), [policy, setPolicy] = useState<Policy>(DEFAULT_POLICY), [always, setAlways] = useState(false), [obey, setObey] = useState<HarnessConfig['instruct']>('owner')
   // What is already built stays built, so trying again goes on from there.
   const rooms = useRef(new Map<number, string>()), hired = useRef(new Map<number, string>()), sorts = useRef(new Set<Desk['sort']>()), [lines, setLines] = useState<string[]>([]), [error, setError] = useState(''), [over, setOver] = useState(false)
   useEffect(() => { void scan() }, [])
@@ -113,22 +133,9 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
         const channel = rooms.current.get(a.key)!
         for (const [i, x] of a.seats.entries()) {
           if (hired.current.has(x.key)) continue
-          if (x.id) {
-            const local = me!.harnesses.find((h) => h.id === x.id)!, at = now().harnesses[x.id], c = at?.active ? at.config : { ...configFrom(now(), local.name, local.kind), policy }
-            await patiently(() => call('attach', s.id, x.id!, { ...placed(now(), { id: x.id!, config: c }, channel, true), team: group }))
-            if (know(x)) { const had = await call<string>('brief', x.id); if (!had.includes(know(x))) await call('setBrief', x.id, [had, know(x)].filter(Boolean).join('\n\n').slice(0, 20_000)) }
-            if (x.from?.session) await goOn(x.id, x.from.session)
-            hired.current.set(x.key, x.id); say(t('{name} got a desk in #{channel}', { name: now().harnesses[x.id].config.name, channel: a.name.trim() })); continue
-          }
-          const base = i && a.seats[0].kind !== x.kind ? `${tidy(a.name)}-${nickname(x.kind)}` : tidy(a.name)
-          const c = { ...configFrom(now(), base, x.kind), team: group }, from = folderOf(x)!, desk = await call<Desk>('desk', from, c.name, x.kind, way === 'chats'), id = await call<string>('createHarness', c.name, x.kind, desk.dir, false, { ...x.from, brief: know(x) })
-          try {
-            await patiently(() => call('attach', s.id, id, placed(now(), { id, config: { ...c, policy } }, channel, true)))
-            await call('connect', id)
-            if (always) await call('alwaysOn', id, true)
-          } catch (e) { await call('deleteHarness', id).catch(() => {}); throw e }
-          hired.current.set(x.key, id); sorts.current.add(desk.sort)
-          say(desk.sort === 'copy' ? t('{name} moved in, with a copy of {project}', { name: c.name, project: folderName(from) }) : t('{name} now works in {folder}', { name: c.name, folder: folderName(from) }))
+          const got = await hire(s, x, { channel, name: a.name, base: i && a.seats[0].kind !== x.kind ? `${tidy(a.name)}-${nickname(x.kind)}` : tidy(a.name), group, policy, obey, always, brief: know(x), from: folderOf(x), stay: way === 'chats' })
+          hired.current.set(x.key, got.id); if (got.sort) sorts.current.add(got.sort)
+          say(got.said)
         }
       }
       await roles(now())
@@ -139,16 +146,12 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
   const roles = async (now: SpaceState): Promise<void> => {
     if (!has(now, 'skills') || !can(now, me!.id, 'manageSkills')) return
     const who = (x: Seat): string => hired.current.get(x.key)!, nameOf = (id: string): string => now.harnesses[id]?.config.name ?? '', lead = named[0], chief = who(lead.seats[0])
-    const most = named.length > 15 ? 60 : 300, about = (a: Area): string => { const x = a.topic.trim(); return x ? ': ' + (x.length > most ? x.slice(0, most - 1) + '…' : x) : '' }
-    // An agent keeps its role in mind only while it is short, so in a large team every part gets a few words.
-    const others = named.slice(1).map((a) => `- #${a.name.trim()}${about(a)}${a.seats.length ? ` (${a.seats.map((x) => '@' + nameOf(who(x))).join(', ')})` : ''}`).join('\n')
-    const where = [...sorts.current].every((x) => x === 'copy') ? t('Each agent has its own copy of the repository, on a branch that starts with airflow/. Bring work together with git, never by editing the copy of somebody else.')
-      : t('Each agent works in its own folder, and the folders can belong to different projects. Where two share a repository, bring work together with git. Where two share the same files, agree before you change them.')
+    const others = named.slice(1).map((a) => partOf(a.name.trim(), a.topic, a.seats.map((x) => nameOf(who(x))), named.length > 15)).join('\n'), where = whereText([...sorts.current].every((x) => x === 'copy'))
     for (const id of new Set(named.flatMap((a) => a.seats.map(who)))) {
       const mine = named.filter((a) => a.seats.some((x) => who(x) === id)), name = t('Role of {name}', { name: nameOf(id) }), before = Object.values(now.skills).find((x) => x.name.toLowerCase() === name.toLowerCase())
       const text = id === chief
-        ? t('You coordinate the work on {project}. People write to you in #{channel}. Split what they ask into parts and hand each part to the agents of the right channel: call send_message with that channel and to_agents: true. They have not read what people wrote to you, so pass on every detail of their part. Follow the parts, put the results together, and tell people in #{channel} how it went. Leave the code of each part to the one who looks after it.', { project: group, channel: lead.name.trim() }) + '\n\n' + others
-        : t('You look after {area} in {project}. @{chief} hands you work in the name of {owner}: do it, within your permissions, and answer with what you did and where, with the branch if there is one. Stay in your part. When you need something from another part, ask the agents of its channel with to_agents: true.', { area: mine.map((a) => `#${a.name.trim()}${a.topic.trim() ? ` (${a.topic.trim()})` : ''}`).join(', '), project: group, chief: nameOf(chief), owner: me!.name }) + '\n\n' + others
+        ? chiefText(group, lead.name.trim()) + '\n\n' + others
+        : partText(mine.map((a) => `#${a.name.trim()}${a.topic.trim() ? ` (${a.topic.trim()})` : ''}`).join(', '), group, nameOf(chief), me!.name) + '\n\n' + others
       await patiently(() => call('publish', s.id, { type: 'skill.put', skill: before?.id ?? null, name, kind: 'context', description: t('Its place in the team of {project}', { project: group }), text: `${text}\n\n${where}`, files: [], agents: [id], source: null }))
     }
     setLines((l) => [...l, t('Told everybody what they are here for')])
@@ -174,7 +177,8 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
   const options = [...kinds.filter((k) => !single(k.kind) || (!here(k.kind) && !seated.has(k.kind))).map((k) => ({ value: 'new:' + k.kind, label: t('A new {name}', { name: kindLabel(k.kind) }), icon: <Logo kind={k.kind} size={20} />, group: t('New in the team') })), ...old.map((h) => ({ value: 'old:' + h.id, label: h.name, icon: <Logo kind={h.kind} size={20} />, hint: h.dir ? folderName(h.dir) : undefined, group: t('Already with you') }))]
   const shared = <Field label={t('For the whole team')}><textarea rows={4} maxLength={20_000} value={brief} placeholder={t('We sell bikes online. The new cart is half done, on the branch cart-2…')} onChange={(e) => setBrief(e.target.value)} /></Field>
   const rules = <><h3>{t('How much freedom do they get?')}</h3><Vibes label={t('How much freedom do they get?')} value={policy} onChange={setPolicy} />
-    <p className="muted">{t('Only you can boss them around, for now. You can change every agent later, in its rules.')}{Object.values(s.settings.harness.policy).some((v) => v !== 'allow') && t(' The stricter rule between yours and the Space\'s wins.')}</p>
+    <p className="muted">{t('You can change every agent later, in its rules.')}{Object.values(s.settings.harness.policy).some((v) => v !== 'allow') && t(' The stricter rule between yours and the Space\'s wins.')}</p>
+    <Obey value={obey} onChange={setObey} />
     <Switch on={always} onChange={setAlways} label={t('Wake them up when there is work')} hint={t('Airflow opens an agent by itself when a message arrives for it. Off, you open them when you want.')} />
     {!can(s, me!.id, 'manageSkills') && <p className="alert">{t('In this Space only admins can give roles, so tell the coordinator what you expect in your first message.')}</p>}</>
   return (
