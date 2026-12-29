@@ -12,7 +12,7 @@ import { t } from '../shared/i18n.ts'
 export interface Project { root: string; name: string; git: boolean; why?: 'plain' | 'empty' | 'broken'; said?: string; branch: string | null; parts: string[]; changes: boolean }
 /** Where a repository usually keeps its packages. */
 const SHELVES = ['apps', 'packages', 'services', 'libs', 'crates', 'modules']
-const MOST = 8
+const MOST = 40
 
 /** What is in a folder and is not a part of the project. */
 const NOISE = /^(node_modules|dist|build|out|target|vendor|venv|__pycache__)$/

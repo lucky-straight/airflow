@@ -258,10 +258,14 @@ export const agentsOf = (s: SpaceState): SpaceState['harnesses'][string][] => Ob
 export const channelsOf = (s: SpaceState): SpaceState['channels'][string][] => inOrder(s).filter((c) => !c.archived)
 /** The headings that people gave to their channels, in the order of the first channel under each. */
 export const groupsOf = (s: SpaceState): string[] => [...new Set(channelsOf(s).flatMap((c) => c.group ?? []))]
-/** Does the same thing to many, one at a time. The relay takes only so many a minute, so it waits when it is told to. */
+/** The relay takes only so much in a second, so this waits when it is told to. */
+export async function patiently<T>(run: () => Promise<T>): Promise<T> {
+  for (let n = 0; ; n++) try { return await run() } catch (e) { if ((e as Error).message !== 'slow down' || n >= 20) throw e; await new Promise((r) => setTimeout(r, 1500)) }
+}
+/** Does the same thing to many, one at a time. */
 export async function each<T>(list: T[], run: (x: T) => Promise<unknown>): Promise<void> {
   let problem: Error | null = null
-  for (const x of list) for (let n = 0; ; n++) try { await run(x); break } catch (e) { if ((e as Error).message === 'slow down' && n < 20) { await new Promise((r) => setTimeout(r, 1500)); continue } problem = e as Error; break }
+  for (const x of list) try { await patiently(() => run(x)) } catch (e) { problem = e as Error }
   if (problem) throw problem
 }
 /** The team an agent was made for. Those made before teams had a name are known by the folder that holds their copies. */

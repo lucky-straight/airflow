@@ -100,7 +100,8 @@ async function startEngine(): Promise<void> {
     for (const h of e.data.harnesses) try { refresh(machine(), h, base()) } catch { /* its file has a typo: it keeps the checks it has */ }
     // Two in one repository used to take the seat from each other.
     const claudes = e.data.harnesses.filter((h) => h.kind === 'claude-code' && h.auto && h.dir)
-    for (const h of claudes) if (claudes.some((x) => x !== h && projectOf(x.dir!) === projectOf(h.dir!))) void wire(h.id).catch(() => {})
+    // One after the other: each one opens a program, and a team can be large.
+    void (async () => { for (const h of claudes) if (claudes.some((x) => x !== h && projectOf(x.dir!) === projectOf(h.dir!))) await wire(h.id).catch(() => {}) })()
     e.data.version = app.getVersion(); vault.save()
   }
   e.start()
@@ -221,7 +222,7 @@ const api: Api = {
   dropSecrets: (ids) => { const gone = z.array(text).parse(ids); E().data.secrets = (E().data.secrets ?? []).filter((x) => !gone.includes(x.id)); vault.save(); pushMe() },
   // A team: what is in its project, and a place in it for each agent.
   project: (dir) => project(machine(), text.parse(dir)),
-  together: (dirs) => { const at = z.array(text).min(1).max(20).parse(dirs).filter((d) => existsSync(d)); return at.length ? project(machine(), together(machine(), at)) : null },
+  together: (dirs) => { const at = z.array(text).min(1).max(200).parse(dirs).filter((d) => existsSync(d)); return at.length ? project(machine(), together(machine(), at)) : null },
   desk: (dir, name, kind, stay) => desk(machine(), text.parse(dir), z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N}-]{0,40}$/u).parse(name), text.parse(kind), E().data.harnesses, stay === true),
   detect: () => detect(machine()),
   connect: (id) => wire(text.parse(id)),
@@ -324,7 +325,7 @@ const api: Api = {
     }
     pushMe()
   },
-  checkUpdate: async () => { release = await look(app.getVersion(), process.platform, process.arch); return release?.version ?? null },
+  checkUpdate: async () => { release = await look(app.getVersion(), process.platform, process.arch, fetch, engine?.data.githubToken); return release?.version ?? null },
   getUpdate: async () => {
     if (!release) throw new Error('you already have the latest one')
     const file = await download(release, join(app.getPath('userData'), 'updates'), (percent) => send({ t: 'update', percent }))
