@@ -4,14 +4,18 @@ import { t } from '../../../shared/i18n.ts'
 import { act, call, show, store, useStore } from '../store.ts'
 import { Puff } from './art.tsx'
 
-const EVERY = 4 * 3_600_000
-const look = (): void => { if (!store.update) void call<string | null>('checkUpdate').then((version) => { if (version) show({ update: { version, percent: null, ready: false } }) }, () => {}) }
+/** Milliseconds until the next look. Shorter when nobody answered: no network yet, or GitHub had enough of us for this hour. */
+const EVERY = 3_600_000, SOON = 5 * 60_000
+const look = async (): Promise<number> => {
+  if (store.update) return EVERY
+  try { const version = await call<string | null>('checkUpdate'); if (version) show({ update: { version, percent: null, ready: false } }); return EVERY } catch { return SOON }
+}
 
 /** Shows up above your name only when there really is something newer. */
 export function UpdateCard(): ReactNode {
   const { update: u, me } = useStore()
   const [hidden, setHidden] = useState('')
-  useEffect(() => { look(); const i = setInterval(look, EVERY); return () => clearInterval(i) }, [])
+  useEffect(() => { let on = true, timer = 0; const go = (): void => void look().then((ms) => { if (on) timer = window.setTimeout(go, ms) }); go(); return () => { on = false; clearTimeout(timer) } }, [])
   if (!u || hidden === u.version) return null
   const get = async (): Promise<void> => {
     show({ update: { ...u, percent: 0 } })
