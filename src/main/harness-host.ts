@@ -162,7 +162,8 @@ export class HarnessHost {
       if (!ours || b.hook_event_name !== 'PreToolUse') return {}
       h.sessions = [...(h.sessions ?? []), b.session_id].slice(-50)
       // It works on a copy of the old conversation, or its owner cleared it: next time it goes on from where it is now.
-      if (h.session) h.session = { id: b.session_id, title: h.session.title }
+      // One that runs inside Airflow is closed and opened again without anybody asking, so it always has to find its way back.
+      if (h.session || h.kept) h.session = { id: b.session_id, title: h.session?.title ?? '' }
       this.engine.vault.save()
     }
     if (typeof b.transcript_path === 'string') void this.monitor.readTranscript(h.id, b.transcript_path).catch(() => {})

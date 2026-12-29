@@ -11,6 +11,8 @@ import type { LocalHarness } from './keep.ts'
 
 const OFFLINE_AFTER = 15 * 60_000
 const TELL_EVERY = 500
+/** Nobody works there, so its files are looked at less often. */
+const CALM = 20_000
 /** `owner/name` of a GitHub address, in any of the ways git writes it. */
 export const repoOf = (url: string): string | null => url.trim().match(/^(?:https?:\/\/(?:[^@/]+@)?|ssh:\/\/git@|git@)github\.com[/:]([A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/)?.[1] ?? null
 
@@ -21,7 +23,7 @@ interface Runtime {
   own: Set<string>; hands: Set<string>; ran: boolean
   /** How far its own record was read. */
   mark: Mark | null; readAt: number; log: string | null; logAt: number
-  halted: boolean; session: string | null; replaced: Set<string>; repoAt: number; treeAt: number
+  halted: boolean; session: string | null; replaced: Set<string>; repoAt: number; treeAt: number; /** The last time it had something to do. */ busyAt: number
   live: HarnessLive; seen: number; waits: number; asks: number; sent: string; sentAt: number; toldAt: number; telling?: NodeJS.Timeout; transcript: { path: string; offset: number; lastId: string; last: number } | null
 }
 const sign = (f: HarnessLive['files'][number]): string => `${f.status} ${f.add} ${f.del}`
@@ -53,7 +55,7 @@ export class Monitor {
   private rt(id: string): Runtime {
     let r = this.map.get(id)
     if (!r) {
-      r = { live: { type: 'harness', harness: id, state: 'offline', text: '', channel: null, branch: null, files: [], usage: null, steps: [], since: null }, trace: [], before: new Map(), touched: new Set(), own: new Set(this.engine.data.harnesses.find((h) => h.id === id)?.own), hands: new Set(), ran: false, mark: null, readAt: 0, log: null, logAt: 0, halted: false, session: null, replaced: new Set(), repoAt: 0, treeAt: 0, seen: 0, waits: 0, asks: 0, sent: '', sentAt: 0, toldAt: 0, transcript: null }
+      r = { live: { type: 'harness', harness: id, state: 'offline', text: '', channel: null, branch: null, files: [], usage: null, steps: [], since: null }, trace: [], before: new Map(), touched: new Set(), own: new Set(this.engine.data.harnesses.find((h) => h.id === id)?.own), hands: new Set(), ran: false, mark: null, readAt: 0, log: null, logAt: 0, halted: false, session: null, replaced: new Set(), repoAt: 0, treeAt: 0, busyAt: Date.now(), seen: 0, waits: 0, asks: 0, sent: '', sentAt: 0, toldAt: 0, transcript: null }
       this.map.set(id, r)
     }
     return r
@@ -63,18 +65,22 @@ export class Monitor {
   whereabouts(id: string): HarnessLive | null { if (this.engine.data.harnesses.some((h) => h.id === id)) return this.rt(id).live; const o = this.others.get(id); return o && Date.now() - o.at < 60_000 ? o.live : null }
   /** Here, and going to read what is written to it. */
   awake(id: string): boolean { return ['listening', 'working', 'waiting'].includes(this.whereabouts(id)?.state ?? 'offline') }
+  /** Since when it has had nothing to do, whether it listens or not. Null while it works or waits for a decision. */
+  free(id: string): number | null { const r = this.rt(id); return r.live.state === 'working' || r.live.state === 'waiting' ? null : r.busyAt }
+  /** Its program was closed, and we know it for sure. */
+  gone(id: string): void { const r = this.rt(id); if (!r.waits && !r.asks) { r.seen = Math.min(r.seen, Date.now() - OFFLINE_AFTER); this.set(id, { state: 'offline', text: '' }) } }
   /** When it last talked to us since the app was opened. Zero if it never did. */
   seen(id: string): number { return this.rt(id).seen }
   touch(id: string): void {
     const r = this.rt(id)
     const wasOffline = r.live.state === 'offline'
     r.seen = Date.now()
-    if (wasOffline) { r.live.state = 'idle'; this.flush(id); void this.tick() }
+    if (wasOffline) { r.busyAt = Date.now(); r.live.state = 'idle'; this.flush(id); void this.tick() }
   }
   /** A job begins: from here on, what it does is remembered for its answer. */
   begin(id: string, channel: string): void {
     const r = this.rt(id)
-    r.halted = false; r.ran = false; r.trace = []; r.touched.clear(); r.before = new Map(r.live.files.map((f) => [f.path, sign(f)])); r.live.steps = []
+    r.treeAt = 0; r.halted = false; r.ran = false; r.trace = []; r.touched.clear(); r.before = new Map(r.live.files.map((f) => [f.path, sign(f)])); r.live.steps = []
     this.set(id, { state: 'working', text: '', channel }, Date.now())
   }
   step(id: string, s: Step, path?: string): void {
@@ -118,6 +124,7 @@ export class Monitor {
   set(id: string, patch: Partial<Pick<HarnessLive, 'state' | 'text' | 'channel'>>, since?: number): void {
     const r = this.rt(id)
     if (patch.text !== undefined) patch.text = patch.text.slice(0, 300)
+    if ([r.live.state, patch.state].some((x) => x === 'working' || x === 'waiting')) r.busyAt = Date.now()
     Object.assign(r.live, patch)
     if (since) r.live.since = since; else if (patch.state && patch.state !== 'working' && patch.state !== 'waiting') { r.live.since = null; r.live.steps = [] }
     this.flush(id)
@@ -168,13 +175,16 @@ export class Monitor {
     if (this.busy) return
     this.busy = true
     try {
+      const looked = new Set<string>()
       for (const h of this.engine.data.harnesses) {
         const r = this.rt(h.id)
         if (h.dir && Date.now() - r.repoAt > 60_000) { r.repoAt = Date.now(); await this.readRepo(h) }
         if (r.live.state === 'offline') continue
         if (!r.waits && !r.asks && Date.now() - r.seen > OFFLINE_AFTER) { this.set(h.id, { state: 'offline', text: '' }); continue }
         // A repository that is slow to read is read less often, so that the agent working in it keeps the disk for itself.
-        if (h.dir && Date.now() >= r.treeAt) { const from = Date.now(); await this.readTree(h).catch(() => { r.live.branch = null; r.live.files = [] }); r.treeAt = Date.now() + Math.min(60_000, (Date.now() - from) * 20) }
+        // Those in the same repository were all looked at with the first one.
+        const root = h.dir ? this.roots.get(h.dir)?.root : null
+        if (h.dir && Date.now() >= r.treeAt && !(root && looked.has(root))) { const from = Date.now(); await this.readTree(h).catch(() => { r.live.branch = null; r.live.files = [] }); r.treeAt = Date.now() + Math.max(r.live.state === 'working' ? 0 : CALM, Math.min(60_000, (Date.now() - from) * 20)); const now = this.roots.get(h.dir)?.root; if (now) looked.add(now) }
         this.flush(h.id)
       }
     } finally { this.busy = false }

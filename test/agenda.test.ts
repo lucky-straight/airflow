@@ -67,7 +67,10 @@ test('a closed agent is opened only if its owner said so, and not over and over'
   h.alwaysOn = true
   agenda.run(now); agenda.run(now + MIN); assert.equal(opened.length, 1)
   agenda.run(now + 11 * MIN); agenda.run(now + 20 * MIN); assert.equal(opened.length, 2)
-  h.alwaysOn = undefined; agenda.stop()
+  // One that was opened inside Airflow and not closed by its owner counts too, whatever closed it.
+  h.alwaysOn = undefined; agenda.run(now + 900 * MIN); assert.equal(opened.length, 2)
+  h.kept = true; agenda.run(now + 900 * MIN); assert.equal(opened.length, 3)
+  h.kept = undefined; agenda.stop()
 })
 
 test('notes come back at the start, and its owner finds them in a file', async () => {

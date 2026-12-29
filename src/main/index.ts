@@ -2,15 +2,16 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, safeStorage, session, shell } from 'electron'
-import { existsSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
-import { homedir, hostname } from 'node:os'
+import { cpus, homedir, hostname, totalmem } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import { newKey } from './crypto.ts'
 import { shortCode } from './account.ts'
 import { common, doors, noticeOf, type Api } from './api.ts'
 import { answerRemote, showComputer } from './remote.ts'
+import { Crowd, hasWork, REST, seatsFor, strain } from './crowd.ts'
 import { Engine } from './engine.ts'
 import { Files } from './log.ts'
 import { GitHub, GITHUB_CLIENT_ID } from './github.ts'
@@ -29,8 +30,9 @@ import { fromFolder, fromGitHub, offers, search } from './skills.ts'
 import { download, look, type Release } from './update.ts'
 import { wakeUp } from './wake.ts'
 import { dropTimer, notesFile } from './agenda.ts'
+import type { LocalHarness } from './keep.ts'
 import { fileSchema, harnessConfigSchema, type SpaceEvent } from '../shared/events.ts'
-import { LANGUAGES, setLanguage, t, type Language } from '../shared/i18n.ts'
+import { LANGUAGES, plural, setLanguage, t, type Language } from '../shared/i18n.ts'
 import { guide, HELLO } from '../shared/harnesses.ts'
 import type { Boot, Me, Push, SpaceDump, WakeStep } from '../shared/ipc.ts'
 
@@ -54,18 +56,55 @@ let pendingLink: string | null = null
 let release: Release | null = null
 const send = (p: Push): void => { if (win && !win.isDestroyed()) win.webContents.send('push', p) }
 const terminals = new Terminals((id, data) => send({ t: 'term', id, data }))
+const SEATS = seatsFor(totalmem(), cpus().length)
+const crowd = new Crowd({ seats: SEATS, doors: cpus().length > 4 ? 2 : 1, inside: () => terminals.hosted(), free: freeFor, busy: (id) => hasWork(terminals.about(id)?.pid ?? 0), close: (id) => shut(id), strain })
+/** How long an agent that runs in here has had nothing to do. Null when it has to stay open: it works, somebody looks at it, or closing it would lose something. */
+function freeFor(id: string): number | null {
+  const h = engine?.data.harnesses.find((x) => x.id === id), at = terminals.about(id), since = monitor.free(id)
+  if (!h || !at || at.watched || since === null || h.inbox?.length || h.doing) return null
+  // One that listens is free. Of the others we only know what their screen says: when it stands still, nothing is going on.
+  const quiet = Date.now() - Math.max(since, at.at), ms = monitor.snapshot(id).state === 'listening' ? quiet : Math.min(quiet, at.still)
+  if (ms < REST.wanted) return null
+  // There is no point in closing it just before a timer. And without its conversation it would come back as somebody who remembers nothing.
+  if (h.timers?.some((x) => x.next < Date.now() + 10 * 60_000)) return null
+  if (!h.session && Date.now() - (sought.get(id) ?? 0) < 5 * 60_000) return null
+  sought.set(id, Date.now())
+  return conversation(h, at.at) ? ms : null
+}
+/** When we last looked for the conversation of an agent. That reads many files, so it does not happen at every round. */
+const sought = new Map<string, number>()
+/** The conversation it goes on from when it opens again. Claude Code tells us which one it is in. For the others it is the only one that began in its folder since it was opened. */
+function conversation(h: LocalHarness, since: number): LocalHarness['session'] {
+  if (h.session || h.kind === 'claude-code' || !h.dir || !RESUMES.has(h.kind)) return h.session
+  const now = past(machine(), h.kind).filter((x) => x.dir === h.dir && x.at >= since && !holder(E().data.harnesses, h.kind, x.id))
+  if (now.length === 1) { h.session = { id: now[0].id, title: '' }; vault.save() }
+  return h.session
+}
+/** Closes an agent that runs in here. It keeps its place: what arrives opens it again. */
+async function shut(id: string): Promise<void> { waking.get(id)?.abort(); await terminals.end(id) }
+/** Runs an agent inside the app. `mark` is where its start script says how it goes. */
+function seat(id: string, script: { file: string; mark: string }): void {
+  terminals.host(id, script.file, () => {
+    // Killed or gone by itself, the script had no time to say so.
+    try { writeFileSync(script.mark, 'closed\n') } catch { /* the folder was wiped */ }
+    pushMe()
+    // Its last call to us ends a moment after its program does.
+    setTimeout(() => { if (engine?.data.harnesses.some((h) => h.id === id) && !terminals.hosts(id)) monitor.gone(id) }, 1500)
+  })
+  pushMe()
+}
 
 function me(): Me | null {
   if (!engine) return null
   const d = engine.data
   return {
     id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, port: d.port, hostError,
-    harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo, alwaysOn, timers, session, brief }) => ({ session: session?.title ?? null, briefed: !!brief, alwaysOn: !!alwaysOn, timers: (timers ?? []).map(({ space: _, channel: __, ...x }) => x), id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
+    harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo, alwaysOn, kept, timers, session, brief }) => ({ inside: terminals.hosts(id), kept: !!kept, session: session?.title ?? null, briefed: !!brief, alwaysOn: !!alwaysOn, timers: (timers ?? []).map(({ space: _, channel: __, ...x }) => x), id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
     language: d.language ?? 'system', languages: app.getPreferredSystemLanguages(), giphy: !!d.giphyKey,
     endpoints: (d.endpoints ?? []).map(({ key, ...x }) => ({ ...x, locked: !!key })),
     secrets: (d.secrets ?? []).map(({ value: _, ...x }) => ({ ...x, usedAt: x.usedAt ?? null })),
     github: !!d.githubToken, githubApp: !!GITHUB_CLIENT_ID, read: Object.fromEntries(Object.entries(d.spaces).map(([k, v]) => [k, v.read])), version: app.getVersion(), platform: process.platform,
-    cloud: d.cloud !== false, order: d.order ?? [], account: d.account ?? { name: null, github: null }, remote: d.remote !== false
+    cloud: d.cloud !== false, order: d.order ?? [], account: d.account ?? { name: null, github: null }, remote: d.remote !== false, windows: !!d.windows, seats: SEATS
   }
 }
 /** Your other devices see which agents live here. */
@@ -76,7 +115,7 @@ const dump = (id: string): SpaceDump => { const s = engine!.space(id); return { 
 const speak = (): void => setLanguage(engine?.data.language ?? 'system', app.getPreferredSystemLanguages())
 async function openDoor(): Promise<void> {
   host?.close()
-  host = new HarnessHost(engine!, monitor, github, app.getPath('userData'), (id) => void rouse(id).catch(() => { /* it cannot be opened from here, or its port is taken: its things wait for it */ }))
+  host = new HarnessHost(engine!, monitor, github, app.getPath('userData'), (id) => void stir(id).catch(() => { /* it cannot be opened from here, or its port is taken: its things wait for it */ }))
   try { await host.listen(engine!.data.port); hostError = null } catch (e) { hostError = (e as Error).message; host = null }
 }
 async function startEngine(): Promise<void> {
@@ -141,10 +180,26 @@ async function wire(id: string): Promise<string[]> {
   h.auto = true; vault.save(); pushMe()
   return done
 }
+/** Claude Code asks what to do with a long conversation before it goes on, and in here nobody would see the question. */
+const NO_QUESTIONS = { CLAUDE_CODE_RESUME_THRESHOLD_MINUTES: '10000000', CLAUDE_CODE_RESUME_TOKEN_THRESHOLD: '1000000000' }
 const waking = new Map<string, AbortController>(), copies = new Map<string, Promise<string>>()
+/** A script that takes pictures or a test starts no real agents, unless it says so. */
+const inHere = (): boolean => !E().data.windows && (!process.env.AIRFLOW_HIDDEN || process.env.AIRFLOW_HIDDEN === 'agents')
+/** Something arrived for a closed agent. One that seems closed but still writes on its screen is only busy with something long. */
+async function stir(id: string): Promise<void> {
+  const at = terminals.about(id)
+  if (at && (at.watched || at.still < 120_000)) return
+  await rouse(id)
+}
 /** Opens an agent and tells the window how it goes. Returns true when its hello message has to be pasted by hand. */
-async function rouse(id: string, again = false): Promise<boolean> {
+async function rouse(id: string, again = false, fresh = false): Promise<boolean> {
   const h = E().harness(id)
+  if (crowd.waits(id)) return false
+  if (terminals.hosts(id)) { if (!fresh) conversation(h, terminals.about(id)!.at); await shut(id) } else if (again) {
+    // It is open in a window of its own, where we cannot close it: it gets told to stop, and the new one goes on in a copy.
+    monitor.replace(h.id)
+    if (h.kind === 'claude-code' && h.session) h.session.copy = true
+  }
   if (h.session && !lives(machine(), h.kind, h.session.id)) { h.session = undefined; vault.save(); pushMe() }
   // Only now, because OpenCode reads the settings of a folder the first time it hears of it, and Airflow has to be in them.
   if (h.kind === 'opencode' && h.session?.copy) {
@@ -152,23 +207,41 @@ async function rouse(id: string, again = false): Promise<boolean> {
     const now = await copy.finally(() => copies.delete(id))
     if (h.session === old) { h.session = { id: now, title: old.title }; vault.save() }
   }
-  const s = starter(machine(), h, extraEnv(h.kind, E().data.endpoints ?? []))
+  const s = starter(machine(), h, { ...extraEnv(h.kind, E().data.endpoints ?? []), ...(inHere() && h.kind === 'claude-code' ? NO_QUESTIONS : {}) })
+  // Where somebody has to paste the first message, a window is what they expect to find.
+  const inside = inHere() && !!s && !s.pasted
   if (!s || (again && s.pasted)) throw new Error(again ? 'close it and open it again yourself' : 'open it yourself and send it the hello message')
   if (hostError) throw new Error(hostError)
+  if (inside !== !!h.kept) { h.kept = inside || undefined; vault.save(); pushMe() }
   if (s.pasted) clipboard.writeText(HELLO)
-  if (again) monitor.replace(h.id)
   waking.get(id)?.abort()
   const stop = new AbortController(); waking.set(id, stop)
-  const tell = (step: WakeStep): void => { if (!stop.signal.aborted) send({ t: 'wake', id, step }) }
-  void wakeUp(h, { machine: machine(), base: base(), watch: { seen: (x) => monitor.seen(x), state: (x) => monitor.snapshot(x).state }, script: s, open: (file) => openBehind(file, s.asks), tell, signal: stop.signal })
-    .catch(() => tell('closed')).finally(() => { if (waking.get(id) === stop) waking.delete(id) })
+  const tell = (step: WakeStep): void => {
+    if (stop.signal.aborted) return
+    send({ t: 'wake', id, step })
+    if (inside && ['in', 'closed', 'quiet'].includes(step)) crowd.settled(id)
+    if (inside && step === 'quiet') beckon(h)
+  }
+  const open = async (file: string): Promise<void> => {
+    if (inside) try { seat(id, { file, mark: s.mark }); return } catch (e) { console.error('no terminal inside the app', (e as Error).message) }
+    await openBehind(file, s.asks)
+  }
+  void (inside ? crowd.turn(id, stop.signal, () => tell('turn')) : Promise.resolve()).then(() => stop.signal.aborted ? undefined : wakeUp(h, { machine: machine(), base: base(), watch: { seen: (x) => monitor.seen(x), state: (x) => monitor.snapshot(x).state }, script: s, open, tell, signal: stop.signal }))
+    .catch(() => tell('closed')).finally(() => { if (waking.get(id) === stop) { waking.delete(id); crowd.settled(id) } })
   return s.pasted
+}
+/** An agent without a window cannot show that it waits for an answer, so we say it. */
+function beckon(h: LocalHarness): void {
+  if (process.env.AIRFLOW_HIDDEN || win?.isFocused() || !Notification.isSupported()) return
+  const n = new Notification({ title: t('{name} needs a look', { name: h.name }), body: t('It opened but it does not come in. Maybe its terminal is asking something.') })
+  n.on('click', () => { if (!win) openWindow(); win?.show(); win?.focus(); send({ t: 'peek', id: h.id }) })
+  n.show()
 }
 /** Takes Airflow off this computer: out of the agents' settings first, then its own data. The app starts again as if it was new. */
 async function wipe(): Promise<void> {
   const e = E()
   for (const h of [...e.data.harnesses]) if (h.auto) await disconnect(machine(), h, e.data.harnesses).catch(() => {})
-  terminals.stop(); host?.close(); monitor.stop(); e.stop()
+  crowd.stop(); terminals.stop(true); host?.close(); monitor.stop(); e.stop()
   await Promise.all([vault.dir, join(app.getPath('userData'), 'secrets'), dirname(notesFile(app.getPath('userData'), 'x'))].map((d) => rm(d, { recursive: true, force: true })))
   send({ t: 'erased' })
   if (!process.env.AIRFLOW_HIDDEN) app.relaunch()
@@ -262,10 +335,15 @@ const api: Api = {
   writeTerminal: (id, data) => { terminals.write(text.parse(id), text.max(1_000_000).parse(data)) },
   sizeTerminal: (id, cols, rows) => { terminals.size(text.parse(id), z.number().int().min(2).max(1000).parse(cols), z.number().int().min(1).max(1000).parse(rows)) },
   closeTerminal: (id) => { terminals.close(text.parse(id)) },
+  // The terminal of an agent that runs in here. Closing its tab only stops looking.
+  watchAgent: (id) => terminals.watch(E().harness(text.parse(id)).id),
+  leaveAgent: (id) => { terminals.leave(text.parse(id)) },
+  // It stays closed until its owner opens it, or turned on Always on.
+  closeAgent: async (id) => { const h = E().harness(text.parse(id)), at = terminals.about(h.id); if (at) conversation(h, at.at); h.kept = undefined; vault.save(); if (waking.has(h.id)) send({ t: 'wake', id: h.id, step: 'closed' }); await shut(h.id); pushMe() },
   openLocal: async (url) => { if (!isLocal(text.parse(url))) throw new Error('that page is not on this computer'); if (!process.env.AIRFLOW_HIDDEN) await shell.openExternal(url) },
   setModel: (id, model: string | null) => { E().harness(text.parse(id)).model = z.string().regex(MODEL_NAME, 'that does not look like the name of a model').nullable().parse(model); vault.save(); pushMe() },
   // `fresh` leaves behind the conversation it was going on from.
-  reopen: async (id, fresh) => { const h = E().harness(text.parse(id)); if (fresh === true && h.session) { h.session = undefined; vault.save(); pushMe() } await rouse(h.id, true) },
+  reopen: async (id, fresh) => { const h = E().harness(text.parse(id)); if (fresh === true && h.session) { h.session = undefined; vault.save(); pushMe() } await rouse(h.id, true, fresh === true) },
   alwaysOn: (id, on) => { E().harness(text.parse(id)).alwaysOn = on === true || undefined; vault.save(); pushMe() },
   dropTimer: (id, timer) => dropTimer(E(), E().harness(text.parse(id)), text.parse(timer)),
   halt: (id) => { monitor.halt(E().harness(text.parse(id)).id) },
@@ -287,7 +365,7 @@ const api: Api = {
     // Its token stops working in any case, even when its settings file cannot be cleaned.
     const left = h.auto ? await disconnect(machine(), h, E().data.harnesses).then(() => null, (e: Error) => e.message) : null
     await E().deleteHarness(h.id)
-    waking.get(h.id)?.abort(); await rm(notesFile(app.getPath('userData'), h.id), { force: true }); dropHelper(app.getPath('userData'), h.id)
+    await shut(h.id); await rm(notesFile(app.getPath('userData'), h.id), { force: true }); dropHelper(app.getPath('userData'), h.id)
     if (left) throw new Error(t('unplugged, but its settings still mention Airflow: {files}', { files: left }))
   },
   guide: (id) => { const h = E().harness(text.parse(id)); return guide(h.kind, base(), h.token, !!h.strict) },
@@ -315,7 +393,7 @@ const api: Api = {
   hasGithubCli: () => !!which(machine(), 'gh'),
 
   settings: async (patch) => {
-    const p = z.object({ theme: z.enum(['system', 'light', 'dark']), notifications: z.boolean(), remote: z.boolean(), port: z.number().int().min(1024).max(65535), language: z.enum(['system', ...(Object.keys(LANGUAGES) as [Language])]) }).partial().parse(patch)
+    const p = z.object({ theme: z.enum(['system', 'light', 'dark']), notifications: z.boolean(), remote: z.boolean(), windows: z.boolean(), port: z.number().int().min(1024).max(65535), language: z.enum(['system', ...(Object.keys(LANGUAGES) as [Language])]) }).partial().parse(patch)
     const moved = p.port !== undefined && p.port !== E().data.port
     Object.assign(E().data, p); vault.save(); speak()
     if (moved) {
@@ -369,7 +447,15 @@ app.on('open-url', (e, url) => { e.preventDefault(); takeLink(url) })
 app.on('second-instance', (_e, argv) => { win?.show(); win?.focus(); takeLink(argv.find((a) => a.startsWith('airflow://'))) })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 app.on('activate', () => { if (!win && app.isReady()) openWindow() })
-app.on('before-quit', () => { terminals.stop(); host?.close(); monitor?.stop(); engine?.stop() })
+let leaving = false
+app.on('before-quit', (e) => {
+  // Agents that run in here close with the app, so nobody should lose a job by pressing the wrong keys.
+  const busy = leaving || !engine || process.env.AIRFLOW_HIDDEN ? [] : terminals.hosted().filter((id) => monitor.snapshot(id).state === 'working')
+  if (busy.length && dialog.showMessageBoxSync({ type: 'question', message: plural(busy.length, '{n} agent is still working', '{n} agents are still working'), detail: t('Agents close together with Airflow. Next time they go on from the same conversation, when something arrives for them.'), buttons: [t('Stay open'), t('Quit anyway')], defaultId: 0, cancelId: 0 }) === 0) { e.preventDefault(); if (!win) openWindow(); return }
+  if (!leaving && engine) for (const id of terminals.hosted()) { const h = engine.data.harnesses.find((x) => x.id === id); if (h) conversation(h, terminals.about(id)!.at) }
+  leaving = true
+  crowd.stop(); terminals.stop(true); host?.close(); monitor?.stop(); engine?.stop()
+})
 
 void app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_w, permission, done) => done(permission === 'clipboard-sanitized-write'))

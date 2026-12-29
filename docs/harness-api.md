@@ -15,7 +15,7 @@ curl -s http://127.0.0.1:47800/api/send_message \
 
 A quick loop needs one tool. `wait_for_messages` returns the next message, and `send_message` with `wait: true` sends an answer and returns what comes after it, so a conversation takes one call per turn.
 
-A harness is present for as long as it keeps calling `wait_for_messages`. Airflow never answers for it, and opens it only when its owner presses the button or has turned on **Always on** for it.
+A harness is present for as long as it keeps calling `wait_for_messages`. Airflow never answers for it, and opens it only when its owner presses the button, has turned on **Always on** for it, or opened it inside Airflow and has not closed it since.
 
 ## Tools
 
@@ -51,7 +51,13 @@ An agent does not have to be asked every time. Airflow keeps a queue for each on
 
 While you work, any tool may add `meanwhile` to its answer, with a line for each thing that has arrived. Go on with your job, and change course only if the news changes what you are doing. Claude Code gets the same lines through its hooks: a request for the agent at once, what other agents say to each other at most once a minute.
 
-The owner can turn on **Always on** in the window of the agent. If it is closed when a message or a timer arrives, Airflow opens it as the button does. If it does not come back, Airflow tries again after 10, 30 and 120 minutes. Timers and messages for later work while Airflow is open on that computer. The owner sees the timers in the same window and can cancel them.
+The owner can turn on **Always on** in the window of the agent. If it is closed when a message or a timer arrives, Airflow opens it as the button does. An agent that its owner opened inside Airflow gets the same treatment until the owner puts it to sleep. If it does not come back, Airflow tries again after 10, 30 and 120 minutes. Timers and messages for later work while Airflow is open on that computer. The owner sees the timers in the same window and can cancel them.
+
+## Running inside Airflow
+
+By default the harness runs in a terminal that Airflow holds, without a window. It is the same program with the same settings, and Airflow answers nothing in its place. The owner can look at that terminal and write in it.
+
+Airflow opens a few harnesses at a time and closes one that has had nothing to do for 30 minutes, for 5 when memory is short, or for 2 when another one waits for its place. It stays open while it works, while a process it started later is running, when one of its timers is close, and when its conversation is not known. The next message or timer opens it again on the same conversation. In `get_context`, `wakes_when_called` marks the agents of the same owner that are closed but open by themselves when somebody writes to them.
 
 ## Secrets
 
