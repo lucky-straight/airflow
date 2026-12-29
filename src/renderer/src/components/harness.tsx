@@ -134,7 +134,7 @@ export function LivePanel({ s, channel }: { s: SpaceState; channel: string }): R
 }
 /** The way to a whole team, wherever somebody could start making its channels and agents one by one. */
 export const TeamUp = ({ s, onGo, small }: { s: SpaceState; onGo?: () => void; small?: boolean }): ReactNode => (WEB || !can(s, store.me!.id, 'addHarness') ? null
-  : <button type="button" className={`teamup ${small ? 'small' : ''}`} onClick={() => { onGo?.(); show({ team: { space: s.id } }) }}><Users size={20} /><span><b>{small ? t('Making room for several agents?') : t('A team on one project')}</b><small>{small ? t('Build a team: channels, agents and roles in one go.') : t('You say which parts the project has. Airflow opens a channel for each, puts an agent in it and gives out the roles.')}</small></span><ChevronRight size={16} /></button>)
+  : <button type="button" className={`teamup ${small ? 'small' : ''}`} onClick={() => { onGo?.(); show({ team: { space: s.id } }) }}><Users size={20} /><span><b>{small ? t('Making room for several agents?') : t('A team of agents')}</b><small>{small ? t('Build a team: channels, agents and roles in one go.') : t('Start from chats you already had, or say which parts the project has. Airflow opens the channels, puts an agent in each and gives out the roles.')}</small></span><ChevronRight size={16} /></button>)
 
 const nameOf = (h: Harness): string => `${h.config.name} ${kindLabel(h.config.kind)}`
 /** The agents of a Space, with those of a team under one roof: a team can have ten, and they come and go together. */

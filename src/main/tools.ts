@@ -13,6 +13,7 @@ import { activeMembers, approved, effectivePolicy, eligibleVoters, has, hearsSid
 import { answerOf, crewFor, join as joinCrew, keepsCards, missing, parts, take, type Crew } from './jobs.ts'
 import { AHEAD, dropTimer, hand, MIN_EVERY, note, notes, setTimer } from './agenda.ts'
 import { newId } from './crypto.ts'
+import { projectAround } from './desks.ts'
 import { secret } from './policy.ts'
 import { findMentions } from '../shared/mentions.ts'
 
@@ -329,9 +330,9 @@ const some = <T,>(list: T[], left: Budget): T[] => { const out: T[] = []; for (c
 const worksAt = (s: SpaceState, x: SpaceState['harnesses'][string]): { works_in?: string[] } => { const l = Object.values(s.channels).filter((c) => worksIn(s, x, c.id)).map((c) => '#' + c.name); return l.length ? { works_in: l.slice(0, 8) } : {} }
 function contextOf(h: LocalHarness, { engine, monitor, notes: file, secrets }: Pick<Ctx, 'engine' | 'monitor' | 'notes' | 'secrets'>): unknown {
   greeted.add(h.id); told.set(h.id, lore(engine, h))
-  const kept = file ? notes(file(h.id)) : '', left = budget(), mine = secrets ? (engine.data.secrets ?? []).filter((x) => x.agents.includes(h.id)) : []
+  const kept = file ? notes(file(h.id)) : '', left = budget(), around = projectAround(h.dir), mine = secrets ? (engine.data.secrets ?? []).filter((x) => x.agents.includes(h.id)) : []
   return {
-    you: h.name, working_folder: h.dir, now: new Date().toString(), how_it_works_here: HABITS,
+    you: h.name, working_folder: h.dir, ...(around ? { project_folder: around, about_folders: 'The project is in project_folder. Read its AGENTS.md or CLAUDE.md first and work on the files there: yours is only a place to start from. Others work on the same files and there is no git to put changes together, so agree with them before you change a file that is not in your part.' } : {}), now: new Date().toString(), how_it_works_here: HABITS,
     ...(h.brief ? { from_your_owner: h.brief } : {}), ...(h.session ? { this_conversation: 'It began before Airflow. What you know from it still holds. From now on the requests come from wait_for_messages.' } : {}),
     ...(mine.length ? { secrets: { yours: mine.map((x) => ({ name: x.name, ...(x.note ? { for: x.note } : {}) })), how: `You never see the values, and your own commands do not have them. Always put this in front of a command that needs one: ${secrets!(h)} NAME run <command>. Several names can stand before run. If the command itself has to read $NAME, use: run sh -c '...' in single quotes. Never print a value, write it in a file or send it.` } } : {}),
     ...(kept ? { your_notes: kept } : {}), ...(h.timers?.length ? { your_timers: timersOf(h) } : {}),

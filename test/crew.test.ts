@@ -186,6 +186,12 @@ test('a crowded Space does not fill the head of an agent', async () => {
   assert.ok(JSON.stringify(await claude.call('update_board', { channel: got.chats.find((c: { name: string }) => c.name === 'Big').channels[0].id, tasks: [{ title: 'Card 1', status: 'done' }] })).length < 15_000)
 })
 
+test('an agent with a small place inside a project is told where the project is', async () => {
+  assert.equal((await claude.call('get_context')).project_folder, undefined)
+  claude.h.dir = join('/code', 'shop', '.airflow', 'claude')
+  try { assert.equal((await claude.call('get_context')).project_folder, join('/code', 'shop')) } finally { claude.h.dir = null }
+})
+
 test('wiki and skills reach the agents they are for', async () => {
   const file = await ann.upload(id, 'check.sh', 'text/plain', Buffer.from('echo ok'))
   await ann.publish(id, { type: 'skill.put', skill: null, name: 'release', kind: 'skill', description: 'How we ship', text: 'Run check.sh', files: [{ path: 'scripts/check.sh', file }], agents: [claude.h.id], source: null })
