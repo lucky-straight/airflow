@@ -5,7 +5,7 @@ import { CAPABILITIES, type DecisionRule, type Feature, type Policy, type Settin
 import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, votesNeeded, type SpaceState } from '../../../shared/reducer.ts'
 import { act, call, channelsOf, friendsOf, GUIDE, isMine, moveChannel, peerOf, sectionsOf, show, spaceName, store, toast, useStore, prefText, setPrefText, WEB } from '../store.ts'
 import { Account, WebPings } from './account.tsx'
-import { PolicyEditor } from './connect.tsx'
+import { Listeners, PolicyEditor } from './connect.tsx'
 import { below, fromWho, PERM_TEXT, ROLES } from './people.tsx'
 import { Scene } from './art.tsx'
 import { Endpoints } from './endpoints.tsx'
@@ -59,7 +59,7 @@ export function SpaceSettings({ s, first = 'look', onClose }: { s: SpaceState; f
         <dl className="roles">{ROLES.map(([r, text]) => <div key={r}><dt><span className={`role ${r}`}>{t(ROLE[r])}</span></dt><dd>{t(text)}</dd></div>)}</dl>
         <p className="muted">{t('Removing someone changes the encryption key and cancels open invites. They keep what they already got.')}</p></>}
       {tab === 'parts' && <><p className="muted">{t('Switch off what you don\'t need. Nothing gets deleted: it comes back as it was.')}</p><Parts disabled={!admin} value={c} onChange={setC} /></>}
-      {tab === 'rights' && <><p className="muted">{t('For one person at a time, open People and pick a name.')}</p><Rights disabled={!admin} value={c} onChange={setC} /><Switch disabled={!admin} on={!!c.open} onChange={(open) => setC({ ...c, open })} label={t('Open door')} hint={t('For a community. Admins can make a link that works for everybody and never ends. When somebody leaves, the encryption key stays the same, so treat what is written here as public.')} /></>}
+      {tab === 'rights' && <><p className="muted">{t('For one person at a time, open People and pick a name.')}</p><Rights disabled={!admin} value={c} onChange={setC} /><Listeners s={s} /><Switch disabled={!admin} on={!!c.open} onChange={(open) => setC({ ...c, open })} label={t('Open door')} hint={t('For a community. Admins can make a link that works for everybody and never ends. When somebody leaves, the encryption key stays the same, so treat what is written here as public.')} /></>}
       {tab === 'decisions' && <><Rule title={t('Polls')} disabled={!admin} people={n} value={c.polls} onChange={(polls) => setC({ ...c, polls })} /><Rule title={t('When an agent asks for permission')} approval disabled={!admin} people={n} value={c.approvals} onChange={(approvals) => setC({ ...c, approvals })} /><p className="muted">{t('A shared vote only counts for agents whose owner is fine with it. Polls that are already open keep their old rule.')}</p></>}
       {tab === 'agents' && <><p className="muted">{t('The minimum for every agent in here. If the rules of an agent are different, the stricter one always wins: owners can be stricter than this, never looser.')}</p><PolicyEditor disabled={!admin} value={c.harness.policy} onChange={(policy) => setC({ ...c, harness: { ...c.harness, policy } })} />
         <button className="link" disabled={!admin} onClick={() => setC({ ...c, harness: { ...c.harness, policy: Object.fromEntries(CAPABILITIES.map((k) => [k, 'ask'])) as Policy } })}>{t('Make them ask for everything')}</button>

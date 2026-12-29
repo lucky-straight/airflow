@@ -25,7 +25,7 @@ export const store = {
   view: { at: 'inbox', filter: 'all', open: null } as View, link: null as string | null, back: null as Back | null, toast: null as { text: string; bad: boolean } | null,
   device: null as { userCode: string; url: string } | null,
   /** Windows that can be opened from many places. */
-  connect: null as { space: string | null; kind?: string } | null, team: null as { space: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models' | 'secrets', tour: false, jump: false,
+  connect: null as { space: string | null; kind?: string } | null, team: null as { space: string; /** The name of a team that is there already, to add one more. */ join?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models' | 'secrets', tour: false, jump: false,
   /** Messages from somewhere else, shown for a moment. */
   cards: [] as { space: string; message: string }[],
   agent: null as { id: string; space: string | null; tab?: 'now' | 'rules' | 'memory' | 'home' | 'limits' } | null,

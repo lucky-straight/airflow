@@ -43,6 +43,7 @@ const Log = later(() => import('./components/library.tsx').then((m) => m.Log), <
 const AppSettings = later(() => import('./components/settings.tsx').then((m) => m.AppSettings))
 const SpaceSettings = later(() => import('./components/settings.tsx').then((m) => m.SpaceSettings))
 const Invite = later(() => import('./components/settings.tsx').then((m) => m.Invite))
+const Newcomer = later(() => import('./components/newcomer.tsx').then((m) => m.Newcomer))
 const Team = later(() => import('./components/team.tsx').then((m) => m.Team))
 const Connect = later(() => import('./components/connect.tsx').then((m) => m.Connect))
 const NewSpace = later(() => import('./components/newspace.tsx').then((m) => m.NewSpace))
@@ -103,7 +104,7 @@ export function App(): ReactNode {
         {connect && <Connect key={'plug' + connect.kind} s={spaces.get(connect.space ?? '') ?? null} kind={connect.kind} onClose={() => show({ connect: null })} />}
         {team && spaces.has(team.id) && <SpaceSettings s={spaces.get(team.id)!} first={team.tab} onClose={() => setTeam(null)} />}
         {invite && spaces.has(invite) && <Invite s={spaces.get(invite)!} onClose={() => setInvite(null)} />}
-        {squad && spaces.has(squad.space) && <Team s={spaces.get(squad.space)!} onClose={() => show({ team: null })} />}
+        {squad && spaces.has(squad.space) && (squad.join !== undefined ? <Newcomer s={spaces.get(squad.space)!} team={squad.join} onClose={() => show({ team: null })} /> : <Team s={spaces.get(squad.space)!} onClose={() => show({ team: null })} />)}
         {building && <NewSpace onClose={() => show({ building: false })} />}
         {tour && <Tour last={t('Got it')} onDone={() => show({ tour: false })} />}
       </Suspense>

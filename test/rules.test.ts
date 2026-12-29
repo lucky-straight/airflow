@@ -197,3 +197,16 @@ test('the sections of a Space go where the admins put them, and new ones find a 
     await until(() => bob.space(id).state.settings.sections?.[0] === 'people', 'the same order for everybody')
   } finally { await w.close() }
 })
+test('an admin gives orders to an agent only when its owner says so, and then at once', async () => {
+  const [ann, bob] = [await w.user('Ann'), await w.user('Bob')]
+  const id = await team(ann, bob), general = Object.keys(ann.space(id).state.channels)[0], h = ann.createHarness('coord', 'codex', null)
+  await ann.publish(id, { type: 'member.role', user: bob.me.id, role: 'admin' })
+  await ann.attach(id, h.id, config('coord', { instruct: 'owner', listen: 'all', channels: [general] }))
+  await until(() => bob.space(id).state.harnesses[h.id], 'coord')
+  const may = (): boolean => { const s = bob.space(id).state; return mayInstruct(s, s.harnesses[h.id], bob.me.id, general) }
+  assert.equal(may(), false)
+  // Nobody can open the agent of somebody else, not even an admin.
+  await assert.rejects(bob.publish(id, { type: 'harness.update', harness: h.id, config: config('coord', { instruct: 'admins', channels: [general] }) }), /not allowed/)
+  await ann.publish(id, { type: 'harness.update', harness: h.id, config: { ...ann.space(id).state.harnesses[h.id].config, instruct: 'admins' } })
+  await until(may, 'the new rule')
+})

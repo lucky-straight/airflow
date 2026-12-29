@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ArrowUp, AtSign, Bookmark, ChartBarBig, Clapperboard, CornerUpLeft, Paperclip, Plus, RotateCw, Sparkles, X } from 'lucide-react'
 import type { FileRef } from '../../../shared/events.ts'
 import type { Gif } from '../../../main/giphy.ts'
-import { crewOf, has, inChannel, mayIn, mayInstruct, type Message, type SpaceState } from '../../../shared/reducer.ts'
+import { crewOf, has, inChannel, instructors, mayIn, mayInstruct, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { ALL, EVERY, findMentions, mentionables } from '../../../shared/mentions.ts'
 import { t } from '../../../shared/i18n.ts'
 import { gist } from '../../../shared/gif.ts'
@@ -98,8 +98,10 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
   const send = async (): Promise<void> => { if (ready && await post(text.trim(), picks.map((p) => p.ref!))) { write(''); setPicks([]) } }
 
   const mentioned = findMentions(s, text, channel).filter((id) => s.harnesses[id]).map((id) => s.harnesses[id])
-  const deaf = mentioned.find((h) => !mayInstruct(s, h, me!.id, channel)), away = mentioned.find((h) => ['offline', 'idle'].includes(moodOf(h.id).state))
-  const listens = deaf && (mayInstruct(s, deaf, me!.id) ? fromWho().find((x) => x[0] === s.channels[channel].rules.agents)![1].toLowerCase() : undefined) || deaf && { owner: nameIn(s, deaf.owner), admins: t('admins'), moderators: t('moderators'), members: t('members') }[deaf.config.instruct]
+  // One that jumps in without being called reads only the people it listens to. Whoever writes to it has to know, or waits for nothing.
+  const jumps = mentioned.length || !text.trim() ? [] : agentsOf(s).filter((h) => h.config.listen === 'all' && inChannel(s, h, channel))
+  const deaf = mentioned.find((h) => !mayInstruct(s, h, me!.id, channel)) ?? (jumps.every((h) => !mayInstruct(s, h, me!.id, channel)) ? jumps[0] : undefined), away = mentioned.find((h) => ['offline', 'idle'].includes(moodOf(h.id).state))
+  const listens = deaf && (mayInstruct(s, deaf, me!.id) ? fromWho().find((x) => x[0] === s.channels[channel].rules.agents)![1].toLowerCase() : undefined) || deaf && { owner: nameIn(s, deaf.owner), admins: t('admins'), moderators: t('moderators'), members: t('members') }[instructors(deaf)]
   const crowd = mentioned.length > 1 && crewOf(s, { author: me!.id, channel, mentions: mentioned.map((h) => h.id) }).filter((x) => ['listening', 'working', 'waiting'].includes(moodOf(x).state)).length > 1
   const note = deaf ? t('{name} only listens to {who}, so it won\'t act on this.', { name: deaf.config.name, who: listens! }) : !away ? crowd ? t('They sort it out backstage and send you one answer.') : null
     : moodOf(away.id).state === 'idle' ? t('{name} is open but not listening. If it doesn\'t answer, wake it up again.', { name: away.config.name })

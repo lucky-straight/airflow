@@ -40,6 +40,18 @@ export function PolicyEditor({ value, floor, onChange, disabled }: { value: Poli
 export const Vibes = ({ value, onChange, label }: { value: Policy; onChange: (p: Policy) => void; label: string }): ReactNode => (
   <div className="vibes" role="radiogroup" aria-label={label}>{VIBES.map(([k, title, text, icon, policy]) => <button type="button" key={k} role="radio" aria-checked={CAPABILITIES.every((x) => value[x] === policy[x])} onClick={() => onChange(policy)}>{icon}<b>{t(title)}</b><small>{t(text)}</small></button>)}</div>
 )
+/** Who may give orders to agents of yours. Only their owner chooses it, because they run on the owner's computer. */
+export const Obey = ({ value, onChange }: { value: HarnessConfig['instruct'] | ''; onChange: (v: HarnessConfig['instruct']) => void }): ReactNode => (
+  <><div className="ask"><h3>{t('Who can boss them around?')}</h3><Choice label={t('Who can boss them around?')} value={value as HarnessConfig['instruct']} options={[['owner', t('Just me')], ['admins', t('Admins')], ['moderators', t('Moderators')], ['members', t('Everybody')]]} onChange={onChange} /></div>
+    {value && value !== 'owner' && <p className="alert">{t('Heads up: they run on your computer. Anyone who can boss them around can use your files and accounts, within their limits.')}</p>}</>
+)
+/** What your agents in a Space do when somebody else writes to them, where people look for it: next to what everybody may do. */
+export function Listeners({ s }: { s: SpaceState }): ReactNode {
+  const mine = agentsOf(s).filter((h) => isMine(h.owner)), all = mine.every((h) => h.config.instruct === mine[0].config.instruct)
+  if (!mine.length) return null
+  const who = all ? { owner: t('Just me'), admins: t('Admins'), moderators: t('Moderators'), members: t('Everybody') }[mine[0].config.instruct] : t('Not all the same')
+  return <div className="policy"><div><span>{t('Boss your agents around')}<small>{t('Each person decides for their own agents, admins included')}</small></span><button type="button" className="button" aria-label={t('Boss your agents around: {who}. Change it', { who })} onClick={() => show({ free: { space: s.id, ids: mine.map((h) => h.id) } })}>{who}<em className="muted">{t('Change')}</em></button></div></div>
+}
 /** The rules that some of your agents have now, one for each Space they are in. */
 const freedomsOf = (ids: string[], space: string | null): { s: SpaceState; h: Harness }[] => [...store.spaces.values()].filter((s) => !space || s.id === space).flatMap((s) => ids.flatMap((id) => { const h = s.harnesses[id]; return h?.active && isMine(h.owner) ? [{ s, h }] : [] }))
 const vibeOf = (list: { h: Harness }[]): (typeof VIBES)[number] | undefined => VIBES.find(([, , , , policy]) => list.every(({ h }) => CAPABILITIES.every((k) => h.config.policy[k] === policy[k])))
@@ -53,18 +65,20 @@ export function Freedom({ ids, space, row }: { ids: string[]; space: string | nu
 /** Changes how free some agents are, after they were added. */
 export function FreedomWindow({ ids, space, onClose }: { ids: string[]; space: string | null; onClose: () => void }): ReactNode {
   useStore()
-  const list = freedomsOf(ids, space), now = vibeOf(list), [pick, setPick] = useState<Policy | null>(null)
+  const list = freedomsOf(ids, space), now = vibeOf(list), [pick, setPick] = useState<Policy | null>(null), [boss, setBoss] = useState<HarnessConfig['instruct'] | null>(null)
   const same = list.every(({ h }) => CAPABILITIES.every((k) => h.config.policy[k] === list[0].h.config.policy[k])), value = pick ?? (same ? list[0]?.h.config.policy : undefined)
   const agents = [...new Map(list.map((x) => [x.h.id, x])).values()], one = agents.length === 1 ? agents[0] : null, places = [...new Set(list.map((x) => x.s.name))]
   useEffect(() => { if (!list.length) onClose() }, [list.length])
   if (!list.length) return null
   const tighter = !!value && list.some(({ s, h }) => { const real = effectivePolicy(s, { ...h, config: { ...h.config, policy: value } }); return CAPABILITIES.some((k) => real[k] !== value[k]) })
-  const save = (): Promise<void> => each(list.filter(({ h }) => CAPABILITIES.some((k) => h.config.policy[k] !== pick![k])), ({ s, h }) => call('publish', s.id, { type: 'harness.update', harness: h.id, config: { ...h.config, policy: pick! } })).then(() => { onClose(); toast('Saved') })
+  const next = (h: Harness): HarnessConfig => ({ ...h.config, policy: pick ?? h.config.policy, instruct: boss ?? h.config.instruct })
+  const save = (): Promise<void> => each(list.filter(({ h }) => next(h).instruct !== h.config.instruct || CAPABILITIES.some((k) => h.config.policy[k] !== next(h).policy[k])), ({ s, h }) => call('publish', s.id, { type: 'harness.update', harness: h.id, config: next(h) })).then(() => { onClose(); toast('Saved') })
   return (
-    <Dialog size="free" title={one ? t('How free is {name}?', { name: one.h.config.name }) : t('How free are they?')} onClose={onClose} foot={<>{one && <button className="button quiet" onClick={() => { onClose(); show({ agent: { id: one.h.id, space: space ?? one.s.id, tab: 'rules' } }) }}><SlidersHorizontal size={14} />{t('Rule by rule')}</button>}<span className="grow" /><button className="button quiet" onClick={onClose}>{t('Never mind')}</button><Button kind="primary" disabled={!pick} run={save}>{one ? t('Save') : plural(agents.length, 'Change {n} agent', 'Change {n} agents')}</Button></>}>
+    <Dialog size="free" title={one ? t('How free is {name}?', { name: one.h.config.name }) : t('How free are they?')} onClose={onClose} foot={<>{one && <button className="button quiet" onClick={() => { onClose(); show({ agent: { id: one.h.id, space: space ?? one.s.id, tab: 'rules' } }) }}><SlidersHorizontal size={14} />{t('Rule by rule')}</button>}<span className="grow" /><button className="button quiet" onClick={onClose}>{t('Never mind')}</button><Button kind="primary" disabled={!pick && !boss} run={save}>{one ? t('Save') : plural(agents.length, 'Change {n} agent', 'Change {n} agents')}</Button></>}>
       {!one && <div className="stack-row crowd-row">{agents.map(({ h }) => <span key={h.id}><Logo kind={h.config.kind} size={22} />{h.config.name}<small>{(() => { const v = vibeOf(list.filter((x) => x.h.id === h.id)); return v ? t(v[1]) : t('Its own mix') })()}</small></span>)}</div>}
       <Vibes label={t('How much freedom does it get?')} value={value ?? ({} as Policy)} onChange={setPick} />
       {!now && !pick && <p className="muted">{one ? t('Right now it has rules of its own. Picking one of these replaces them.') : t('Right now they are not all the same. Picking one of these makes them equal.')}</p>}
+      <Obey value={boss ?? (list.every(({ h }) => h.config.instruct === list[0].h.config.instruct) ? list[0].h.config.instruct : '')} onChange={setBoss} />
       {tighter && <p className="alert calm">{t('Somewhere in here the Space is stricter than this. The stricter rule always wins.')}</p>}
       <p className="muted">{!space && places.length > 1 && `${t('It changes in all their Spaces: {names}.', { names: places.join(', ') })} `}{ids.length > agents.length && `${t('Only your own agents change.')} `}{t('It counts from the next message on. Nobody has to be opened again.')}</p>
     </Dialog>

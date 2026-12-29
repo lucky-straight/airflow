@@ -69,6 +69,9 @@ test('the project of several chats is the folder that holds them, but never the 
   const home = realpathSync.native(tmp()), m = { ...machine(), home }, dirs = ['work/shop', 'work/api', 'notes'].map((x) => join(home, x)); for (const d of dirs) mkdirSync(d, { recursive: true })
   assert.equal(together(m, dirs.slice(0, 2)), join(home, 'work')); assert.equal(together(m, [dirs[0]]), dirs[0])
   assert.equal(together(m, [dirs[2], dirs[1], dirs[1]]), dirs[1])
+  // A place inside a project that has no git stands for the project.
+  const rooms = ['one', 'two'].map((x) => join(dirs[1], '.airflow', x)); for (const d of rooms) mkdirSync(d, { recursive: true })
+  assert.equal(together(m, rooms), dirs[1])
 })
 
 test('names come from the folder of a chat, or from its title when the folder is the same', () => {
