@@ -59,13 +59,13 @@ export const atLeast = (s: SpaceState, user: string, role: Role): boolean => {
 }
 /** What the role allows, unless somebody decided otherwise for this person. */
 export const can = (s: SpaceState, user: string, perm: Perm): boolean => s.members[user]?.active === true && (s.members[user].perms[perm] ?? atLeast(s, user, s.settings.perms[perm] ?? DEFAULT_SETTINGS.perms[perm]!))
-/** Whether a part of the Space is switched on. */
 /** Puts things in the order somebody chose. What the order does not know goes after the one it usually follows. */
 export function arranged(all: string[], order: string[] = []): string[] {
   const out = [...new Set(order)].filter((x) => all.includes(x))
   all.forEach((x, i) => { if (!out.includes(x)) out.splice(out.indexOf(all.slice(0, i).findLast((y) => out.includes(y)) ?? '') + 1, 0, x) })
   return out
 }
+/** Whether a part of the Space is switched on. */
 export const has = (s: SpaceState, f: Feature): boolean => s.settings.features?.[f] !== false
 /** Where a channel stands. One that nobody moved stands where it was made. */
 export const placeOf = (s: SpaceState, c: Channel): number => c.place ?? Object.keys(s.channels).indexOf(c.id)

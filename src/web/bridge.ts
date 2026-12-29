@@ -1,6 +1,7 @@
 // Stands where the desktop app has its bridge to the main process: the same calls, answered by the worker.
 import type { Back, Boot, Push } from '../shared/ipc.ts'
 import { t } from '../shared/i18n.ts'
+import { placeIn } from './place.ts'
 
 type Answer = { ok?: unknown; error?: string }
 const waiting = new Map<number, (a: Answer) => void>()
@@ -31,10 +32,10 @@ document.addEventListener('visibilitychange', wake); window.addEventListener('on
 /** What only a page can do: it has a screen, files to save and a permission to ask for. */
 const here: Record<string, (...a: any[]) => unknown> = {
   boot: async () => {
-    const to = location.hash.match(/^#show\/([\w-]+)\/([\w-]+)$/), from = await returned(), r = await ask('boot', [...navigator.languages]), b = r.ok as Boot | undefined
+    const { hash } = location, from = await returned(), r = await ask('boot', [...navigator.languages]), b = r.ok as Boot | undefined, to = b?.me ? placeIn(hash, b.spaces) : null
     clear('airflow')
     // Opened from a notice: straight to its channel, as soon as the page knows its Spaces.
-    if (to && b?.me) setTimeout(() => hear({ t: 'show', space: to[1], channel: to[2] }))
+    if (to) setTimeout(() => hear({ t: 'show', ...to }))
     if (b) { b.link = takeLink(); b.back = from; if (b.me) stay() }
     return r
   },

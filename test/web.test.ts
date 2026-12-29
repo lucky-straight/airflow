@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import * as node from '../src/main/crypto.ts'
 import * as web from '../src/web/crypto.ts'
 import { askDevices, answerDevice, logIn, lookGitHub, setPassword, shortCode, startGitHub, takeAnswer } from '../src/main/account.ts'
+import { placeIn } from '../src/web/place.ts'
 import { Drawer } from '../src/web/shelf.ts'
 import { startRelay } from '../relay/server.ts'
 import { Engine } from '../src/main/engine.ts'
@@ -134,4 +135,13 @@ test('the browser keeps you signed in, also when Safari cannot read its key for 
     blind.n = 99; const again = await Drawer.open(); assert.equal(again.data?.name, 'Ann'); again.data!.name = 'Anna'; again.save(); await again.settled()
     assert.equal((await Drawer.open()).data?.name, 'Anna')
   } finally { Object.defineProperty(globalThis, 'navigator', real) }
+})
+test('the address of a notice opens only a channel that the person has', () => {
+  const [space, other, channel, said] = Array.from({ length: 4 }, () => node.newId()), base = { ts: 1, author: 'a', seq: 1, epoch: 1 }
+  const spaces = [
+    { id: space, error: null, waiting: [], events: [{ ...base, id: channel, body: { type: 'channel.create' as const, name: 'general', topic: '' } }, { ...base, id: said, body: { type: 'member.leave' as const } }] },
+    { id: other, error: null, waiting: [], events: [] }
+  ]
+  assert.deepEqual(placeIn(`#show/${space}/${channel}`, spaces), { space, channel })
+  for (const hash of ['', '#show/', `#show/${space}`, `#show/__proto__/x`, `#show/${space}/__proto__`, `#show/${other}/${channel}`, `#show/${node.newId()}/${channel}`, `#show/${space}/${said}`, `#join/${space}/${channel}`]) assert.equal(placeIn(hash, spaces), null, hash)
 })
