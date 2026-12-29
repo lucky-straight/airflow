@@ -244,15 +244,18 @@ export async function connect(m: Machine, h: LocalHarness, base: string, strict:
     const bin = which(m, 'claude')
     if (!bin) throw new Error('I cannot find the claude command on this computer')
     if (!h.dir || !existsSync(h.dir)) throw new Error('pick a project folder first')
-    const near = siblings(h, all)
+    const near = siblings(h, all), done = [t('Added Airflow to {place}', { place: `Claude Code (${basename(h.dir)})` }), t('Switched on the permission checks')]
     if (near.length && windows(m)) throw new Error(t('{name} already works in that repository, and on Windows Claude Code has room for one per repository. Pick another one', { name: near[0].name }))
     await keepOutOfGit(m, h.dir, join(h.dir, CLAUDE_FILE))
     claudeFile(m, h.dir, base, h.token, strict, true)
-    const add = near.length ? ['mcp', 'add-json', '--scope', 'local', 'airflow', JSON.stringify({ type: 'http', url: `${base}/mcp`, headersHelper: `/bin/sh ${quote(keyScript(m, [...near, h]))}` })]
+    const shared = near.length ? { type: 'http', url: `${base}/mcp`, headersHelper: `/bin/sh ${quote(keyScript(m, [...near, h]))}` } : null, now = shared && jsonOf(join(m.env.CLAUDE_CONFIG_DIR ?? m.home, '.claude.json')).projects?.[projectOf(h.dir)]?.mcpServers?.airflow
+    // From the third one on the entry is already there, and only the script is new. In a large team that saves minutes.
+    if (shared && now?.url === shared.url && now?.headersHelper === shared.headersHelper) return done
+    const add = shared ? ['mcp', 'add-json', '--scope', 'local', 'airflow', JSON.stringify(shared)]
       : ['mcp', 'add', '--scope', 'local', '--transport', 'http', 'airflow', `${base}/mcp`, '--header', `Authorization: Bearer ${h.token}`]
     // Its command takes a moment to start, so the old entry is taken out only when there is one.
     await run(m, bin, add, h.dir).catch(async () => { await run(m, bin, ['mcp', 'remove', '--scope', 'local', 'airflow'], h.dir!).catch(() => {}); await run(m, bin, add, h.dir!) })
-    return [t('Added Airflow to {place}', { place: `Claude Code (${basename(h.dir)})` }), t('Switched on the permission checks')]
+    return done
   }
   const files = target(m, h)
   if (!files.length) throw new Error('I cannot find where it keeps its settings')

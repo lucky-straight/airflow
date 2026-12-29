@@ -6,10 +6,12 @@ import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
 // The number stays the same when the account or the repository changes name, and nobody else can take it.
-const LATEST = 'https://api.github.com/repositories/1509885114/releases/latest'
+const REPO = '1509885114', LATEST = `https://api.github.com/repositories/${REPO}/releases/latest`
+const PAGE = 'https://github.com/lucky-straight/airflow/releases/latest', TAG = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/airflow\/releases\/tag\/v(\d+\.\d+\.\d+)$/
 const HOME = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/airflow\/releases\/download\//
 export interface Release { version: string; file: string; url: string; sums: string }
 
+const nameFor = (platform: NodeJS.Platform, arch: string): string => (platform === 'darwin' ? `Airflow-mac-${arch}.dmg` : 'Airflow-win-x64.exe')
 /** Compares 1.10.0 and 1.9.2 by number. Anything that is not a plain version counts as not newer. */
 export function newer(a: string, b: string): boolean {
   const parts = (v: string): number[] | null => (/^\d+\.\d+\.\d+$/.test(v) ? v.split('.').map(Number) : null)
@@ -18,11 +20,21 @@ export function newer(a: string, b: string): boolean {
   const i = x.findIndex((n, k) => n !== y[k])
   return i >= 0 && x[i] > y[i]
 }
-export async function look(current: string, platform: NodeJS.Platform, arch: string, get: typeof fetch = fetch): Promise<Release | null> {
-  const r = await get(LATEST, { headers: { 'user-agent': 'airflow-desktop' }, signal: AbortSignal.timeout(15_000) })
-  if (!r.ok) return null
+/** The same answer from the public page, which has no limit by the hour. Its address has a name in it, and a name can change hands: the page has to say that it is our repository, by number. */
+async function fromPage(get: typeof fetch): Promise<{ version: string; base: string }> {
+  const r = await get(PAGE, { headers: { 'user-agent': 'airflow-desktop' }, signal: AbortSignal.timeout(20_000) }), version = r.ok ? TAG.exec(r.url)?.[1] : undefined
+  if (!version || !(await r.text()).split('</head>')[0].includes(`<meta name="octolytics-dimension-repository_id" content="${REPO}"`)) throw new Error('GitHub did not say which version is the latest')
+  return { version, base: r.url.replace('/tag/', '/download/') + '/' }
+}
+/** Null: this is the latest one. When nobody could be asked it throws, so that it is tried again soon. GitHub answers 60 times an hour to everybody behind one connection, and many more to somebody who signed in. */
+export async function look(current: string, platform: NodeJS.Platform, arch: string, get: typeof fetch = fetch, token?: string | null): Promise<Release | null> {
+  const r = await get(LATEST, { headers: { 'user-agent': 'airflow-desktop', ...(token ? { authorization: `Bearer ${token}` } : {}) }, signal: AbortSignal.timeout(15_000) }).catch(() => null)
+  if (!r?.ok) {
+    const { version, base } = await fromPage(get), file = nameFor(platform, arch)
+    return newer(version, current) ? { version, file, url: base + file, sums: base + 'SHA256SUMS.txt' } : null
+  }
   const d = (await r.json()) as { tag_name: string; assets: { name: string; browser_download_url: string }[] }
-  const version = d.tag_name.replace(/^v/, ''), file = platform === 'darwin' ? `Airflow-mac-${arch}.dmg` : 'Airflow-win-x64.exe'
+  const version = d.tag_name.replace(/^v/, ''), file = nameFor(platform, arch)
   const link = (n: string): string | undefined => d.assets.find((a) => a.name === n && HOME.test(a.browser_download_url))?.browser_download_url
   const url = link(file), sums = link('SHA256SUMS.txt')
   return newer(version, current) && url && sums ? { version, file, url, sums } : null

@@ -26,6 +26,21 @@ test('updates keep coming when the account changes name', async () => {
   assert.equal(r?.url, home + 'Airflow-mac-arm64.dmg')
   assert.deepEqual(asked, ['https://api.github.com/repositories/1509885114/releases/latest'], 'asked by number, not by name')
 })
+test('when GitHub has enough of us for this hour, the public page says it', async () => {
+  const page = (id = '1509885114', url = 'https://github.com/some-new-name/airflow/releases/tag/v0.10.0', body = ''): typeof fetch => async (u) => {
+    if (String(u).startsWith('https://api.')) return new Response('rate limit', { status: 403 })
+    return Object.defineProperty(new Response(`<head><meta name="octolytics-dimension-repository_id" content="${id}" /></head>${body}`), 'url', { value: url })
+  }
+  const r = await look('0.2.0', 'darwin', 'arm64', page()), base = 'https://github.com/some-new-name/airflow/releases/download/v0.10.0/'
+  assert.deepEqual(r, { version: '0.10.0', file: 'Airflow-mac-arm64.dmg', url: base + 'Airflow-mac-arm64.dmg', sums: base + 'SHA256SUMS.txt' })
+  assert.equal(await look('0.10.0', 'darwin', 'arm64', page()), null)
+  // Somebody else took the name, says our number in a text of theirs, or the page is another one: no answer, and the window tries again soon.
+  for (const [what, get] of Object.entries({ other: page('1'), text: page('1', undefined, '<meta name="octolytics-dimension-repository_id" content="1509885114" />'), place: page(undefined, 'https://github.com.example.com/x/airflow/releases/tag/v0.10.0'), none: page(undefined, 'https://github.com/x/airflow/releases'), offline: (async () => { throw new TypeError('fetch failed') }) as typeof fetch })) await assert.rejects(look('0.2.0', 'darwin', 'arm64', get), Error, what)
+})
+test('somebody who signed in to GitHub asks with their own limit', async () => {
+  const seen: (string | null)[] = [], get: typeof fetch = async (u, init) => { seen.push(new Headers(init?.headers).get('authorization')); return release()(u, init) }
+  await look('0.2.0', 'darwin', 'arm64', get, 'mine'); await look('0.2.0', 'darwin', 'arm64', get); assert.deepEqual(seen, ['Bearer mine', null])
+})
 test('a download that does not match its fingerprint is thrown away', async () => {
   const dir = tmp(), good = Buffer.from('new version'), r = (await look('0.2.0', 'win32', 'x64', release()))!
   const server = (body: Buffer): typeof fetch => async (url) => String(url).endsWith('SHA256SUMS.txt') ? new Response(`${createHash('sha256').update(good).digest('hex')}  Airflow-win-x64.exe\n`) : new Response(new Uint8Array(body), { headers: { 'content-length': String(body.length) } })

@@ -8,7 +8,7 @@ import { kindLabel } from '../../../shared/harnesses.ts'
 import type { Desk, Start } from '../../../shared/ipc.ts'
 import { areaNames, tidy } from '../../../shared/names.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, celebrate, channelsOf, folderName, isMine, moodOf, openChannel, scan, store, useStore } from '../store.ts'
+import { act, agentsOf, call, celebrate, channelsOf, folderName, isMine, moodOf, openChannel, patiently, scan, store, useStore } from '../store.ts'
 import { Scene, type SceneName } from './art.tsx'
 import { configFrom, Fold, nickname, placed, Vibes } from './connect.tsx'
 import { openEach, WakeButton } from './harness.tsx'
@@ -29,7 +29,8 @@ const plans = (p: Project): Plan[] => [
   { key: 'review', title: t('One builds, one checks'), text: t('Small and careful. Nobody reviews their own work'), tint: '#fbd3dd', scene: 'search', areas: [[t('build'), t('Code, and only code')], [t('reviews'), t('Reads every change before it counts as done')]] },
   { key: 'data', title: t('Data and AI'), text: t('Pipelines, models and numbers you can trust'), tint: '#c8e9ea', scene: 'terminal', areas: [[t('pipeline'), t('Where data comes from and how it gets clean')], [t('models'), t('What runs, how well, how much it costs')], [t('reports'), t('Charts and findings for everybody else')]] }
 ]
-const LEAD = 0, MOST = 10
+/** Seats in one area, and areas in one team. An agent can be put in 200 channels at most, and everybody in a team knows about the others. */
+const LEAD = 0, MOST = 100, SEATS = 20
 type Step = 'kinds' | 'way' | 'pick' | 'meet' | 'project' | 'areas' | 'know' | 'rules'
 /** What each of the two ways asks. */
 const WAY: Record<'chats' | 'hand', Step[]> = { chats: ['kinds', 'way', 'pick', 'meet'], hand: ['kinds', 'way', 'project', 'areas', 'know', 'rules'] }
@@ -101,7 +102,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
       for (const a of named) {
         if (!rooms.current.has(a.key)) {
           const there = roomOf(a.name)
-          rooms.current.set(a.key, there?.id ?? await call<string>('publish', s.id, { type: 'channel.create', name: a.name.trim(), topic: a.topic.trim(), group }))
+          rooms.current.set(a.key, there?.id ?? await patiently(() => call<string>('publish', s.id, { type: 'channel.create', name: a.name.trim(), topic: a.topic.trim(), group })))
           say(there ? t('#{name} was already here', { name: a.name.trim() }) : t('Opened #{name}', { name: a.name.trim() }))
         }
       }
@@ -113,7 +114,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
           if (hired.current.has(x.key)) continue
           if (x.id) {
             const local = me!.harnesses.find((h) => h.id === x.id)!, at = now().harnesses[x.id], c = at?.active ? at.config : { ...configFrom(now(), local.name, local.kind), policy }
-            await call('attach', s.id, x.id, { ...placed(now(), { id: x.id, config: c }, channel, true), team: group })
+            await patiently(() => call('attach', s.id, x.id!, { ...placed(now(), { id: x.id!, config: c }, channel, true), team: group }))
             if (know(x)) { const had = await call<string>('brief', x.id); if (!had.includes(know(x))) await call('setBrief', x.id, [had, know(x)].filter(Boolean).join('\n\n').slice(0, 20_000)) }
             if (x.from?.session) await goOn(x.id, x.from.session)
             hired.current.set(x.key, x.id); say(t('{name} got a desk in #{channel}', { name: now().harnesses[x.id].config.name, channel: a.name.trim() })); continue
@@ -121,7 +122,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
           const base = i && a.seats[0].kind !== x.kind ? `${tidy(a.name)}-${nickname(x.kind)}` : tidy(a.name)
           const c = { ...configFrom(now(), base, x.kind), team: group }, from = folderOf(x)!, desk = await call<Desk>('desk', from, c.name, x.kind, way === 'chats'), id = await call<string>('createHarness', c.name, x.kind, desk.dir, false, { ...x.from, brief: know(x) })
           try {
-            await call('attach', s.id, id, placed(now(), { id, config: { ...c, policy } }, channel, true))
+            await patiently(() => call('attach', s.id, id, placed(now(), { id, config: { ...c, policy } }, channel, true)))
             await call('connect', id)
             if (always) await call('alwaysOn', id, true)
           } catch (e) { await call('deleteHarness', id).catch(() => {}); throw e }
@@ -137,7 +138,9 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
   const roles = async (now: SpaceState): Promise<void> => {
     if (!has(now, 'skills') || !can(now, me!.id, 'manageSkills')) return
     const who = (x: Seat): string => hired.current.get(x.key)!, nameOf = (id: string): string => now.harnesses[id]?.config.name ?? '', lead = named[0], chief = who(lead.seats[0])
-    const others = named.slice(1).map((a) => `- #${a.name.trim()}${a.topic.trim() ? ': ' + a.topic.trim() : ''}${a.seats.length ? ` (${a.seats.map((x) => '@' + nameOf(who(x))).join(', ')})` : ''}`).join('\n')
+    const most = named.length > 15 ? 60 : 300, about = (a: Area): string => { const x = a.topic.trim(); return x ? ': ' + (x.length > most ? x.slice(0, most - 1) + '…' : x) : '' }
+    // An agent keeps its role in mind only while it is short, so in a large team every part gets a few words.
+    const others = named.slice(1).map((a) => `- #${a.name.trim()}${about(a)}${a.seats.length ? ` (${a.seats.map((x) => '@' + nameOf(who(x))).join(', ')})` : ''}`).join('\n')
     const where = [...sorts.current].every((x) => x === 'copy') ? t('Each agent has its own copy of the repository, on a branch that starts with airflow/. Bring work together with git, never by editing the copy of somebody else.')
       : t('Each agent works in its own folder, and the folders can belong to different projects. Where two share a repository, bring work together with git. Where two share the same files, agree before you change them.')
     for (const id of new Set(named.flatMap((a) => a.seats.map(who)))) {
@@ -145,7 +148,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
       const text = id === chief
         ? t('You coordinate the work on {project}. People write to you in #{channel}. Split what they ask into parts and hand each part to the agents of the right channel: call send_message with that channel and to_agents: true. They have not read what people wrote to you, so pass on every detail of their part. Follow the parts, put the results together, and tell people in #{channel} how it went. Leave the code of each part to the one who looks after it.', { project: group, channel: lead.name.trim() }) + '\n\n' + others
         : t('You look after {area} in {project}. @{chief} hands you work in the name of {owner}: do it, within your permissions, and answer with what you did and where, with the branch if there is one. Stay in your part. When you need something from another part, ask the agents of its channel with to_agents: true.', { area: mine.map((a) => `#${a.name.trim()}${a.topic.trim() ? ` (${a.topic.trim()})` : ''}`).join(', '), project: group, chief: nameOf(chief), owner: me!.name }) + '\n\n' + others
-      await call('publish', s.id, { type: 'skill.put', skill: before?.id ?? null, name, kind: 'context', description: t('Its place in the team of {project}', { project: group }), text: `${text}\n\n${where}`, files: [], agents: [id], source: null })
+      await patiently(() => call('publish', s.id, { type: 'skill.put', skill: before?.id ?? null, name, kind: 'context', description: t('Its place in the team of {project}', { project: group }), text: `${text}\n\n${where}`, files: [], agents: [id], source: null }))
     }
     setLines((l) => [...l, t('Told everybody what they are here for')])
   }
@@ -201,7 +204,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
           <div className="areas">{areas.map((a, i) => <section key={a.key} className={i === LEAD ? 'lead' : ''}>
             <div className="row">{i === LEAD ? <Crown size={16} /> : <Hash size={16} />}<input aria-label={t('Name')} value={a.name} maxLength={40} placeholder={t('Name')} onChange={(e) => edit(a, { name: e.target.value.toLowerCase().replace(/\s+/g, '-') })} /><input aria-label={t('What\'s it about?')} value={a.topic} maxLength={300} placeholder={t('What\'s it about?')} onChange={(e) => edit(a, { topic: e.target.value })} />{i !== LEAD && <button className="icon small" title={t('Remove')} aria-label={t('Remove {name}', { name: a.name || t('Name') })} onClick={() => setAreas(areas.filter((x) => x !== a))}><Trash2 size={15} /></button>}</div>
             <div className="seats">{a.seats.map((x) => <span key={x.key}><Logo kind={x.kind} size={20} />{called(x)}<button aria-label={t('Remove {name}', { name: kindLabel(x.kind) })} onClick={() => edit(a, { seats: a.seats.filter((y) => y !== x) })}><X size={13} /></button></span>)}
-              {a.seats.length < 4 && <Select className="snug" label={t('Add an agent')} value="" empty={t('Add an agent')} icon={<Plus size={14} />} options={options.filter((o) => !a.seats.some((x) => 'old:' + x.id === o.value))} onChange={(v) => { const id = v.startsWith('old:') ? v.slice(4) : undefined; edit(a, { seats: [...a.seats, seat(id ? me!.harnesses.find((h) => h.id === id)!.kind : v.slice(4), id)] }) }} />}</div></section>)}
+              {a.seats.length < SEATS && <Select className="snug" label={t('Add an agent')} value="" empty={t('Add an agent')} icon={<Plus size={14} />} options={options.filter((o) => !a.seats.some((x) => 'old:' + x.id === o.value))} onChange={(v) => { const id = v.startsWith('old:') ? v.slice(4) : undefined; edit(a, { seats: [...a.seats, seat(id ? me!.harnesses.find((h) => h.id === id)!.kind : v.slice(4), id)] }) }} />}</div></section>)}
             {areas.length < MOST && <button className="nudge" onClick={() => setAreas([...areas, { key: next.current++, name: '', topic: '', seats: deal(areas) }])}><Plus size={15} />{t('One more area')}</button>}</div>
           <p className="muted">{plural(fresh.length, '{n} new agent. It is a session of its own, and it counts on your plan when it works.', '{n} new agents. Each one is a session of its own, and it counts on your plan when it works.')}</p></>}
         {step === 'know' && <><p className="lead">{t('You can skip this. Then they start from zero and know only their role.')}</p>

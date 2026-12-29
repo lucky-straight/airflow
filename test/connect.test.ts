@@ -100,6 +100,11 @@ test('Claude Code: two folders of one repository each keep their own key', { ski
   assert.match(get(log), /add-json --scope local airflow .*headersHelper/)
   const key = (cwd: string): string => execFileSync('/bin/sh', [join(m.data, 'claude-key.sh')], { cwd, encoding: 'utf8' })
   assert.deepEqual([key(a), key(b), key(join(b, 'deep')), key(tmp())], ['{"Authorization":"Bearer af_one"}', '{"Authorization":"Bearer af_two"}', '{"Authorization":"Bearer af_two"}', '{}'])
+  // The third one finds the entry as it should be: only the script has to know about it. An entry that is different is written again.
+  const c = join(repo, 'c'), three = { ...harness('claude-code', c), id: 'three', token: 'af_three', auto: true }, state = join(m.home, '.claude.json'); mkdirSync(c)
+  const entry = (url: string): void => { put(state, JSON.stringify({ projects: { [projectOf(a)]: { mcpServers: { airflow: { type: 'http', url, headersHelper: `/bin/sh '${join(m.data, 'claude-key.sh')}'` } } } } })) }
+  entry(BASE + '/mcp'); writeFileSync(log, ''); await connect(m, three, BASE, false, all); assert.equal(get(log), ''); assert.match(key(c), /af_three/)
+  entry('http://127.0.0.1:1/mcp'); await connect(m, three, BASE, false, all); assert.match(get(log), /add-json/)
   writeFileSync(log, ''); await disconnect(m, one, all)
   assert.equal(get(log), '', 'the entry stays for the other one'); assert.deepEqual([key(a), key(b)], ['{}', '{"Authorization":"Bearer af_two"}'])
   assert.equal(trusted(m, a), false); put(join(m.home, '.claude.json'), JSON.stringify({ projects: { [projectOf(a)]: { hasTrustDialogAccepted: true } } })); assert.equal(trusted(m, a), true)
