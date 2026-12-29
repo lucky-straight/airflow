@@ -7,7 +7,7 @@ import { crewOf, has, inChannel, mayIn, mayInstruct, type Message, type SpaceSta
 import { ALL, EVERY, findMentions, mentionables } from '../../../shared/mentions.ts'
 import { t } from '../../../shared/i18n.ts'
 import { gist } from '../../../shared/gif.ts'
-import { act, agentsOf, bytes, call, channelTitle, draftOf, isMine, liveOf, moodOf, nameIn, publish, setDraft, show, spaceName, toast, useStore } from '../store.ts'
+import { act, agentsOf, bytes, call, channelTitle, draftOf, isMine, liveOf, moodOf, nameIn, naps, publish, setDraft, show, spaceName, toast, useStore } from '../store.ts'
 import { Avatar, Button, Dialog, Dot, Empty, Field } from './ui.tsx'
 import { Scene } from './art.tsx'
 import { WakeButton } from './harness.tsx'
@@ -103,6 +103,7 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
   const crowd = mentioned.length > 1 && crewOf(s, { author: me!.id, channel, mentions: mentioned.map((h) => h.id) }).filter((x) => ['listening', 'working', 'waiting'].includes(moodOf(x).state)).length > 1
   const note = deaf ? t('{name} only listens to {who}, so it won\'t act on this.', { name: deaf.config.name, who: listens! }) : !away ? crowd ? t('They sort it out backstage and send you one answer.') : null
     : moodOf(away.id).state === 'idle' ? t('{name} is open but not listening. If it doesn\'t answer, wake it up again.', { name: away.config.name })
+      : naps(away.id) ? t('{name} is napping. Send this: it wakes up on its own.', { name: away.config.name })
       : isMine(away.owner) ? t('{name} is asleep. Send this anyway, it reads it as soon as it wakes up.', { name: away.config.name }) : t('{name} is asleep. It\'ll read this when {who} opens it.', { name: away.config.name, who: nameIn(s, away.owner) })
   return (
     <div className={`composer ${over ? 'over' : ''}`} onDrop={(e) => { e.preventDefault(); setOver(false); add([...e.dataTransfer.files]) }} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) }}>
@@ -112,7 +113,7 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
           <button role="option" aria-selected={menu.pick === shortcuts.length} className={`plus ${menu.pick === shortcuts.length ? 'on' : ''}`} onMouseDown={(e) => { e.preventDefault(); choose(shortcuts.length) }}><Plus size={15} /><span>{t('Make your own shortcut')}</span></button></>}</div>}
       {open === 'gif' && <GifPicker onClose={() => { setOpen(''); box.current?.focus() }} onPick={(g) => { setOpen(''); void post(g.url, []) }} />}
       {reply && <div className="replying"><CornerUpLeft size={14} /><span>{t('Replying to')} <b>{nameIn(s, reply.author)}</b> {gist(reply.text)}</span><button className="icon" aria-label={t('Cancel reply')} onClick={() => setReply(null)}><X size={14} /></button></div>}
-      {note && <div className="note"><span>{note}</span>{!deaf && away && isMine(away.owner) && <WakeButton id={away.id} kind={away.config.kind} small />}</div>}
+      {note && <div className="note"><span>{note}</span>{!deaf && away && isMine(away.owner) && !naps(away.id) && <WakeButton id={away.id} kind={away.config.kind} small />}</div>}
       {picks.length > 0 && <Tray picks={picks} onRemove={remove} onRetry={upload} />}
       <textarea ref={box} rows={1} value={text} aria-label={t('Message')} placeholder={s.kind === 'dm' ? t('Text {name}', { name: spaceName(s) }) : t('Say something in #{name}', { name: channelTitle(s, channel) })} onChange={(e) => change(e.target.value)}
         onPaste={(e) => { const l = [...e.clipboardData.files]; if (l.length) { e.preventDefault(); add(l) } }}

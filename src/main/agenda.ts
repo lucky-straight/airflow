@@ -30,7 +30,7 @@ export class Agenda {
   private tried = new Map<string, { at: number; times: number }>()
   private sending = new Set<string>()
   private o: { waiting: (h: LocalHarness) => boolean; state: (id: string) => string; open: (id: string) => void; also?: () => void }
-  /** `open` starts a closed agent in its own window. It is called only for those whose owner asked for it. */
+  /** `open` starts a closed agent that its owner turned on for good, or opened inside Airflow and never closed. */
   constructor(engine: Engine, o: Agenda['o']) {
     this.engine = engine; this.o = o
     this.timer = setInterval(() => this.run(), 5000)
@@ -65,7 +65,7 @@ export class Agenda {
     if (changed) { this.engine.vault.save(); this.engine.emit('local') }
   }
   private wake(h: LocalHarness, now: number): void {
-    if (!h.alwaysOn) return
+    if (!h.alwaysOn && !h.kept) return
     if (this.o.state(h.id) !== 'offline') { this.tried.delete(h.id); return }
     if (!h.inbox?.length && !this.o.waiting(h)) return
     const t = this.tried.get(h.id)

@@ -8,7 +8,7 @@ import { kindLabel } from '../../../shared/harnesses.ts'
 import type { Desk, Start } from '../../../shared/ipc.ts'
 import { areaNames, tidy } from '../../../shared/names.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, celebrate, channelsOf, folderName, isMine, moodOf, openChannel, patiently, scan, store, useStore } from '../store.ts'
+import { act, agentsOf, call, celebrate, channelsOf, coming, folderName, isMine, moodOf, openChannel, patiently, scan, store, useStore } from '../store.ts'
 import { Scene, type SceneName } from './art.tsx'
 import { configFrom, Fold, nickname, placed, Vibes } from './connect.tsx'
 import { openEach, WakeButton } from './harness.tsx'
@@ -36,7 +36,7 @@ type Step = 'kinds' | 'way' | 'pick' | 'meet' | 'project' | 'areas' | 'know' | '
 const WAY: Record<'chats' | 'hand', Step[]> = { chats: ['kinds', 'way', 'pick', 'meet'], hand: ['kinds', 'way', 'project', 'areas', 'know', 'rules'] }
 
 export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): ReactNode {
-  const { me, found, waking } = useStore(), next = useRef(1)
+  const { me, found } = useStore(), next = useRef(1)
   const [way, setWay] = useState<'chats' | 'hand' | null>(null), [step, setStep] = useState<Step | 'build'>('kinds'), [p, setP] = useState<Project | null>(null), [problem, setProblem] = useState(''), [looking, setLooking] = useState(false)
   const [chosen, setChosen] = useState<string[] | null>(null), [brief, setBrief] = useState(''), [pick, setPick] = useState(''), [plan, setAreas] = useState<Area[]>([])
   // From chats: one area for each, and who coordinates them. `lead` is the kind of a new agent, or the key of one of the areas.
@@ -153,7 +153,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
     setLines((l) => [...l, t('Told everybody what they are here for')])
   }
 
-  const crew = [...new Set(hired.current.values())], doors = crew.filter((id) => found?.find((f) => f.kind === me!.harnesses.find((h) => h.id === id)?.kind)?.starts && moodOf(id).state === 'offline' && !waking[id])
+  const crew = [...new Set(hired.current.values())], doors = crew.filter((id) => found?.find((f) => f.kind === me!.harnesses.find((h) => h.id === id)?.kind)?.starts && moodOf(id).state === 'offline' && !coming(id))
   const openAll = (): Promise<void> => openEach(doors.flatMap((id) => s.harnesses[id] ?? []))
   const total = named.length + people + 1, titles: Record<Step, string> = { kinds: t('Who do you usually work with?'), way: t('How do we put it together?'), pick: t('Which chats?'), meet: t('Meet the team'), project: t('Which project?'), areas: t('Who looks after what?'), know: t('What do they know already?'), rules: t('House rules') }
   const at = step === 'build' ? steps.length : steps.indexOf(step)
@@ -220,7 +220,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
           {!over && <><div className="way" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((lines.length / total) * 100)} aria-label={t('Building your team')}><b style={{ width: `${Math.max(4, (lines.length / total) * 100)}%` }} /></div>
             <ul className="checklist rolling" aria-live="polite">{lines.slice(-4).map((x) => <li key={x} className="done"><i><Check size={13} strokeWidth={3} /></i><span>{x}</span></li>)}{error ? <li className="bad"><i><X size={13} strokeWidth={3} /></i><span title={t(error)}>{t(error)}</span></li> : <li className="busy" key="busy"><i><span className="loading" /></i><span>{t('Setting up desks and handing out keys')}</span></li>}</ul></>}
           {over && <><p className="lead center">{t('Open them, then write in #{name}. Claude Code may ask if you trust the folder: pick Yes with the arrows, then press Enter.', { name: named[0].name })}</p>
-            <div className="people">{agentsOf(s).filter((h) => isMine(h.owner) && crew.includes(h.id)).map((h) => { const local = me!.harnesses.find((x) => x.id === h.id), state = moodOf(h.id).state; return <div key={h.id}><Logo kind={h.config.kind} size={32} /><span>{h.config.name}<small title={local?.dir ?? undefined}>{channelsOf(s).filter((c) => !c.agents && h.config.channels?.includes(c.id)).map((c) => '#' + c.name).join(', ')}</small></span>{state !== 'offline' ? <span className="muted here"><Dot state={state} /> {t('Here')}</span> : waking[h.id] ? <span className="muted here">{t('On its way')}</span> : <WakeButton id={h.id} kind={h.config.kind} small inline />}</div> })}</div>
+            <div className="people">{agentsOf(s).filter((h) => isMine(h.owner) && crew.includes(h.id)).map((h) => { const local = me!.harnesses.find((x) => x.id === h.id), state = moodOf(h.id).state; return <div key={h.id}><Logo kind={h.config.kind} size={32} /><span>{h.config.name}<small title={local?.dir ?? undefined}>{channelsOf(s).filter((c) => !c.agents && h.config.channels?.includes(c.id)).map((c) => '#' + c.name).join(', ')}</small></span>{state !== 'offline' ? <span className="muted here"><Dot state={state} /> {t('Here')}</span> : coming(h.id) ? <span className="muted here">{t('On its way')}</span> : <WakeButton id={h.id} kind={h.config.kind} small inline />}</div> })}</div>
             {doors.length > 1 && <Button kind="big" run={openAll}><Sun size={15} />{t('Open them all')}</Button>}</>}</div>}
       </div>
     </Dialog>

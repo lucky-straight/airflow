@@ -333,7 +333,7 @@ function contextOf(h: LocalHarness, { engine, monitor, notes: file, secrets }: P
   const kept = file ? notes(file(h.id)) : '', left = budget(), around = projectAround(h.dir), mine = secrets ? (engine.data.secrets ?? []).filter((x) => x.agents.includes(h.id)) : []
   return {
     you: h.name, working_folder: h.dir, ...(around ? { project_folder: around, about_folders: 'The project is in project_folder. Read its AGENTS.md or CLAUDE.md first and work on the files there: yours is only a place to start from. Others work on the same files and there is no git to put changes together, so agree with them before you change a file that is not in your part.' } : {}), now: new Date().toString(), how_it_works_here: HABITS,
-    ...(h.brief ? { from_your_owner: h.brief } : {}), ...(h.session ? { this_conversation: 'It began before Airflow. What you know from it still holds. From now on the requests come from wait_for_messages.' } : {}),
+    ...(h.brief ? { from_your_owner: h.brief } : {}), ...(h.session?.title ? { this_conversation: 'It began before Airflow. What you know from it still holds. From now on the requests come from wait_for_messages.' } : {}),
     ...(mine.length ? { secrets: { yours: mine.map((x) => ({ name: x.name, ...(x.note ? { for: x.note } : {}) })), how: `You never see the values, and your own commands do not have them. Always put this in front of a command that needs one: ${secrets!(h)} NAME run <command>. Several names can stand before run. If the command itself has to read $NAME, use: run sh -c '...' in single quotes. Never print a value, write it in a file or send it.` } } : {}),
     ...(kept ? { your_notes: kept } : {}), ...(h.timers?.length ? { your_timers: timersOf(h) } : {}),
     chats: engine.homes(h.id).map(({ space: s, channels }) => {
@@ -344,7 +344,7 @@ function contextOf(h: LocalHarness, { engine, monitor, notes: file, secrets }: P
         name: s.state.kind === 'dm' ? 'direct chat' : s.state.name,
         channels: channels.map((id) => ({ id, name: s.state.channels[id].name, topic: s.state.channels[id].topic, ...(s.state.channels[id].agents ? { agents_only: true } : {}) })),
         people, ...(everybody.length > people.length ? { more_people: everybody.length - people.length } : {}),
-        other_harnesses: Object.values(s.state.harnesses).filter((x) => x.active && x.id !== h.id).slice(0, 30).map((x) => ({ name: x.config.name, kind: x.config.kind, owner: nameOf(s, x.owner), here_now: monitor.awake(x.id), ...worksAt(s.state, x), ...(x.repo ? { repository: x.repo } : {}) })),
+        other_harnesses: Object.values(s.state.harnesses).filter((x) => x.active && x.id !== h.id).slice(0, 30).map((x) => ({ name: x.config.name, kind: x.config.kind, owner: nameOf(s, x.owner), here_now: monitor.awake(x.id), ...(!monitor.awake(x.id) && engine.data.harnesses.some((y) => y.id === x.id && (y.alwaysOn || y.kept)) ? { wakes_when_called: true } : {}), ...worksAt(s.state, x), ...(x.repo ? { repository: x.repo } : {}) })),
         permissions: effectivePolicy(s.state, me),
         polls: s.state.settings.polls, approvals: me.config.teamApprovals ? s.state.settings.approvals : 'your owner decides',
         repositories: s.state.repos, ...(has(s.state, 'board') ? { board: board(s, false) } : {}),

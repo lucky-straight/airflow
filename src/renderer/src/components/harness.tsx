@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Brain, ChevronDown, ChevronRight, ExternalLink, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, Monitor, Plug, Plus, RotateCw, Settings2, Sun, Trash2, Users } from 'lucide-react'
+import { Brain, ChevronDown, ChevronRight, ExternalLink, Eye, FileDiff, FolderGit2, FolderOpen, GitBranch, Monitor, Moon, Plug, Plus, RotateCw, Settings2, SquareTerminal, Sun, Trash2, Users } from 'lucide-react'
 import type { HarnessLive } from '../../../shared/events.ts'
 import { atLeast, can, inChannel, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { HELLO, kindLabel } from '../../../shared/harnesses.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, channelsOf, dismiss, each, findModels, compact, folderName, GUIDE, isMine, liveOf, moodOf, nameIn, pref, setPref, show, squadOf, store, spacesOf, toast, useStore, WEB } from '../store.ts'
+import { act, agentsOf, call, changed, channelsOf, coming, dismiss, each, findModels, compact, folderName, GUIDE, isMine, liveOf, moodOf, nameIn, pref, setPref, show, squadOf, store, spacesOf, toast, useStore, WEB } from '../store.ts'
 import { say, Stop } from './activity.tsx'
 import { openAgent } from './agent.tsx'
 import { sortOf, viewLocal } from './viewer.tsx'
@@ -19,17 +19,21 @@ async function follow(id: string, how: 'startHarness' | 'reopen', inline = false
   const at = inline ? {} : { waker: id, agent: null }
   // It is already on its way: a second press shows how it goes, it does not open it twice.
   const on = store.waking[id], last = on?.steps.at(-1)
-  if (on && !['in', 'closed', 'quiet'].includes(last?.step ?? '') && Date.now() - (last?.at ?? on.at) < 90_000) { show(at); return }
-  store.waking[id] = { steps: [], pasted: false, at: Date.now() }; store.stale.delete(id); show(at)
+  if (on && coming(id) && (last?.step === 'turn' || Date.now() - (last?.at ?? on.at) < 90_000)) { show(at); return }
+  store.waking[id] = { steps: [], pasted: false, at: Date.now(), asked: true }; store.stale.delete(id); show(at)
   try { if (await call<boolean>(how, id, fresh)) { store.waking[id].pasted = true; changed() } } catch (e) { delete store.waking[id]; show({ waker: null }); throw e }
 }
-/** Opens the agent in its own terminal. Those that Airflow cannot open get their first message copied instead. */
+/** Opens the agent. Those that Airflow cannot open get their first message copied instead. */
 export async function wake(id: string, kind: string, inline = false): Promise<void> {
   const label = kindLabel(kind) === 'Harness' ? t('your agent') : kindLabel(kind)
   if (store.found?.find((f) => f.kind === kind)?.starts) {
     await follow(id, 'startHarness', inline)
   } else { await navigator.clipboard.writeText(HELLO); toast(t('Copied! Open {name} and paste it in', { name: label })) }
 }
+/** For an agent that runs inside the app: a look at its terminal, and the way to close it. */
+const Inside = ({ id, name }: { id: string; name: string }): ReactNode => <>
+  <button className="icon" title={t('Its terminal')} aria-label={t('Terminal of {name}', { name })} onClick={() => { show({ agent: null }); void import('./terminal.tsx').then((m) => act(m.showAgent(id))) }}><SquareTerminal size={16} /></button>
+  <button className="icon" title={t('Put it to sleep')} aria-label={t('Put {name} to sleep', { name })} onClick={() => void act(call('closeAgent', id))}><Moon size={16} /></button></>
 export const WakeButton = ({ id, kind, main, small, inline }: { id: string; kind: string; main?: boolean; small?: boolean; inline?: boolean }): ReactNode => {
   const { found } = useStore()
   return <Button kind={`${main ? 'primary' : ''} ${small ? 'small' : ''}`} run={() => wake(id, kind, inline)}><Sun size={14} />{found?.find((f) => f.kind === kind)?.starts ? t('Open it for me') : t('Copy its wake-up message')}</Button>
@@ -117,7 +121,7 @@ export function Profile({ s, h, onEdit }: { s: SpaceState | null; h: { id: strin
       {l && l.files.length > 0 && <div className="changed"><button className="fold small" aria-expanded={files} onClick={() => setFiles(!files)}><ChevronDown size={13} /><FileDiff size={14} />{plural(l.files.length, '{n} file changed', '{n} files changed')}<em><b className="add">+{add}</b> <b className="del">-{del}</b></em></button>
         {files && <ul className="changes">{l.files.slice(0, 40).map((f) => <li key={f.path}><button disabled={!mine} title={f.path} aria-label={t('Show changes in {path}', { path: f.path })} onClick={() => show({ diff: { agent: h.id, path: f.path } })}><i className={'st ' + (f.status === '??' || f.status.includes('A') ? 'a' : f.status.includes('D') ? 'd' : 'm')}>{f.status === '??' ? 'A' : f.status[0]}</i><Path path={f.path} /><em><b className="add">+{f.add}</b> <b className="del">-{f.del}</b></em></button></li>)}</ul>}</div>}
       <footer>{!s && (teams.length > 0 ? <span className="teams" title={teams.map((x) => x.name).join(', ')}>{teams.slice(0, 5).map((x) => <TeamMark key={x.id} name={x.name} id={x.id} avatar={x.avatar} size={24} />)}</span> : <span className="muted">{t('In no Space yet')}</span>)}<span className="grow" />
-        {here && state === 'working' && <Stop h={here} />}{mine && state === 'offline' && <WakeButton id={h.id} kind={h.kind} main />}</footer>
+        {here && state === 'working' && <Stop h={here} />}{local?.inside && <Inside id={h.id} name={h.name} />}{mine && state === 'offline' && <WakeButton id={h.id} kind={h.kind} main />}</footer>
     </article>
   )
 }
@@ -159,12 +163,12 @@ export function SpaceHarnesses({ s }: { s: SpaceState }): ReactNode {
 }
 /** One card for a whole team. It opens on its agents. */
 function Squad({ s, name, list, all, open: wide, card, onRemove }: { s: SpaceState; name: string; list: Harness[]; all: Harness[]; open: boolean; card: (h: Harness) => ReactNode; onRemove?: () => void }): ReactNode {
-  const { found, waking, me } = useStore(), key = `squad-${s.id}-${name}`, open = wide || pref(key, false)
-  const awake = all.filter((h) => moodOf(h.id).state !== 'offline').length, asleep = WEB ? [] : all.filter((h) => isMine(h.owner) && moodOf(h.id).state === 'offline' && !waking[h.id] && me!.harnesses.some((x) => x.id === h.id) && found?.find((f) => f.kind === h.config.kind)?.starts)
+  const { found, me } = useStore(), inside = all.filter((h) => me!.harnesses.some((x) => x.id === h.id && x.inside)), key = `squad-${s.id}-${name}`, open = wide || pref(key, false)
+  const awake = all.filter((h) => moodOf(h.id).state !== 'offline').length, asleep = WEB ? [] : all.filter((h) => isMine(h.owner) && moodOf(h.id).state === 'offline' && !coming(h.id) && me!.harnesses.some((x) => x.id === h.id) && found?.find((f) => f.kind === h.config.kind)?.starts)
   const rooms = channelsOf(s).filter((c) => !c.agents && all.some((h) => h.config.channels?.includes(c.id)))
   return (
     <section className={`squad ${open ? 'open' : ''}`}><header><button className="squad-head" aria-expanded={open} disabled={wide} onClick={() => setPref(key, !open)}><span className="pile" style={{ '--n': Math.min(all.length, 5) } as React.CSSProperties}>{all.slice(0, 5).map((h) => <Logo key={h.id} kind={h.config.kind} size={30} />)}</span><span className="cut"><b>{name}</b><small>{plural(all.length, '{n} agent', '{n} agents')}, {awake ? t('{n} awake', { n: awake }) : t('all asleep')}{rooms.length > 0 && ` · ${rooms.slice(0, 6).map((c) => '#' + c.name).join(' ')}`}</small></span>{!wide && <ChevronDown size={17} />}</button>
-      {asleep.length > 0 && <Button run={() => openEach(asleep)}><Sun size={14} />{t('Open them all')}</Button>}{onRemove && <button className="icon" title={t('Remove the team')} aria-label={t('Remove the team {name}', { name })} onClick={onRemove}><Trash2 size={16} /></button>}</header>
+      {asleep.length > 0 && <Button run={() => openEach(asleep)}><Sun size={14} />{t('Open them all')}</Button>}{inside.length > 0 && <button className="icon" title={t('Put them all to sleep')} aria-label={t('Put them all to sleep')} onClick={() => void act(each(inside, (h) => call('closeAgent', h.id)))}><Moon size={16} /></button>}{onRemove && <button className="icon" title={t('Remove the team')} aria-label={t('Remove the team {name}', { name })} onClick={onRemove}><Trash2 size={16} /></button>}</header>
       {open && <div className="profiles">{list.map(card)}</div>}</section>
   )
 }

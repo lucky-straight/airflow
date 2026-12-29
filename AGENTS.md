@@ -40,7 +40,8 @@ There is no linter. Follow the style of the file you are in.
 | `src/main/desks.ts` | A place to work for each agent of a team: the folder itself, a copy of the repository, or a small folder inside a project without git |
 | `src/main/jobs.ts` | Joint answers of several agents, and the cards that the board keeps by itself |
 | `src/main/memory.ts`, `skills.ts`, `endpoints.ts` | The files that an agent starts from, skills from outside, and models of your own |
-| `src/main/terminal.ts`, `src/shared/commands.ts` | The terminal at the side, and what a Run button may run |
+| `src/main/terminal.ts`, `src/shared/commands.ts` | The terminals at the side and those where agents run without a window, and what a Run button may run |
+| `src/main/crowd.ts` | How many agents are open at once: who starts next, and who closes when there is nothing to do |
 | `src/main/github.ts`, `giphy.ts`, `update.ts` | The outside services |
 | `src/renderer` | The interface, in React |
 | `relay` | The relay, with its own `package.json`: `server.ts` for Spaces and messages, `accounts.ts` for sign-in, `push.ts` for browser notices |
@@ -51,7 +52,7 @@ Read before you change them: [security design](docs/security.md), [harness API](
 
 ## Rules that do not bend
 
-1. **Airflow never acts as a harness.** If an agent is not running, nothing answers in its place. Commands run in the app only when a person presses the button.
+1. **Airflow never acts as a harness.** If an agent is not running, nothing answers in its place. Airflow may hold the terminal in which a harness runs, and nothing more. Commands run in the app only when a person presses the button.
 2. **The relay is not trusted.** A permission belongs in the reducer, where every client checks it. A check only in the interface or in the relay is not a check.
 3. **Events are forever.** Old events stay in every log. A new field is optional, no field changes its meaning, and a version that does not know the field must still read the rest.
 4. **Nothing from outside is trusted before it is parsed.** Events, tool calls and answers of other services go through a schema or an explicit check.

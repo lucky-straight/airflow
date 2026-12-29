@@ -1,21 +1,29 @@
 // Opening an agent takes a while, and people should see what is going on. Every line here is something that really happened.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Check, X } from 'lucide-react'
 import type { WakeStep } from '../../../shared/ipc.ts'
 import { kindLabel } from '../../../shared/harnesses.ts'
 import { t } from '../../../shared/i18n.ts'
-import { call, celebrate, changed, moodOf, openChannel, show, spacesOf, useStore } from '../store.ts'
+import { call, celebrate, changed, followed, moodOf, openChannel, show, spacesOf, useStore } from '../store.ts'
 import { Puff } from './art.tsx'
 import { wake } from './harness.tsx'
 import { Button, CopyLine, Dialog, Logo } from './ui.tsx'
 
-const FAR: Record<WakeStep, number> = { line: 8, window: 40, trust: 44, boot: 56, hello: 80, in: 100, closed: 56, quiet: 80 }
+const FAR: Record<WakeStep, number> = { turn: 4, line: 8, window: 40, trust: 44, boot: 56, hello: 80, in: 100, closed: 56, quiet: 80 }
 /** Said while nothing new happens. They are jokes, and they look like it. */
 const QUIPS = ['Five more minutes, it says', 'Looking for its slippers', 'Coffee is on', 'Stretching a bit', 'It hit snooze once. Classic', 'Combing its pixels']
 
+let Seen: ComponentType<{ agent: string }> | null = null
+/** What the agent shows in its terminal, loaded only when there is something to answer. */
+function Look({ id }: { id: string }): ReactNode {
+  const [, tick] = useState(0)
+  useEffect(() => { if (!Seen) void import('./terminal.tsx').then((m) => { Seen = m.AgentScreen; tick(1) }) }, [])
+  return Seen ? <Seen agent={id} /> : null
+}
 export function Waking({ id }: { id: string }): ReactNode {
   const { me, waking } = useStore()
   const h = me!.harnesses.find((x) => x.id === id), w = waking[id]
+  useEffect(() => { followed.add(id); return () => { followed.delete(id) } }, [id])
   const [tick, setTick] = useState(0), [line, setLine] = useState<string | null>(null)
   const last = w?.steps.at(-1), step = last?.step, over = step === 'in' || step === 'closed' || step === 'quiet'
   useEffect(() => { if (over) return; const i = setInterval(() => setTick((n) => n + 1), 1000); return () => clearInterval(i) }, [over])
@@ -23,9 +31,10 @@ export function Waking({ id }: { id: string }): ReactNode {
   if (!h || !w) return null
   const label = kindLabel(h.kind) === 'Harness' ? h.name : kindLabel(h.kind), name = h.name
   const say: Record<WakeStep, string> = {
-    line: t('The line between us went dead while Airflow was closed. Pulling a new one'), window: t('Opening its window behind this one'), boot: t('{name} is getting out of bed', { name }),
-    hello: t('Knock knock. It found our door'), in: t('{name} is in, and it\'s all ears', { name }), closed: t('It opened and closed again'), quiet: t('Still not a word. Its window may be waiting for you'),
-    trust: h?.kind === 'goose' ? t('That chat was in another folder, and goose asks if you want to go back there. Pick No to work in its own folder') : t('First time in this folder: its window asks if you trust it. Pick Yes with the arrows, because Enter alone closes it')
+    turn: t('Waiting in line. A few at a time, so your computer keeps up'),
+    line: t('The line between us went dead while Airflow was closed. Pulling a new one'), window: me!.windows ? t('Opening its window behind this one') : t('Starting it in here, no windows'), boot: t('{name} is getting out of bed', { name }),
+    hello: t('Knock knock. It found our door'), in: t('{name} is in, and it\'s all ears', { name }), closed: t('It opened and closed again'), quiet: h?.inside ? t('Still not a word. Its terminal may be waiting for you') : t('Still not a word. Its window may be waiting for you'),
+    trust: h?.kind === 'goose' ? t('That chat was in another folder, and goose asks if you want to go back there. Pick No to work in its own folder') : !me!.windows ? t('First time in this folder: it asks if you trust it. Answer here, picking Yes with the arrows, then press Enter') : t('First time in this folder: its window asks if you trust it. Pick Yes with the arrows, because Enter alone closes it')
   }
   const began = w.steps[0]?.at ?? Date.now(), since = last ? Math.floor((Date.now() - last.at) / 1000) : 0
   const bad = step === 'closed' || step === 'quiet'
@@ -40,9 +49,10 @@ export function Waking({ id }: { id: string }): ReactNode {
         const now = i === w.steps.length - 1, state = x.step === 'in' ? 'done' : x.step === 'closed' || x.step === 'quiet' ? 'bad' : now ? 'busy' : 'done'
         return <li key={x.step + x.at} className={state}><i>{state === 'done' ? <Check size={13} strokeWidth={3} /> : state === 'bad' ? <X size={13} strokeWidth={3} /> : <span className="loading" />}</i><span>{say[x.step]}{x.step === 'line' && now && <small>{t('{name} looks for new lines once a minute, so this can take that long', { name: label })}</small>}</span><time>{Math.max(0, Math.round((x.at - began) / 1000))}s</time></li>
       })}</ul>
+      {h.inside && (step === 'trust' || step === 'quiet') && <Look id={id} />}
       {w.pasted && !over && <p className="alert">{t('Its hello message is copied. Paste it in its window and hit Enter.')}</p>}
       {!over && <p className="quip" key={Math.floor(tick / 6)}>{since > 4 ? t(QUIPS[Math.floor(tick / 6) % QUIPS.length]) : ''}</p>}
-      {bad && <div className="alert"><p>{step === 'closed' ? t('Start it yourself once with this line: the terminal usually says what is bothering it.') : t('Look at its window. If it asks to trust the folder or to allow Airflow, say yes. I keep listening in the meantime.')}</p>{line && <CopyLine text={line} />}</div>}
+      {bad && <div className="alert"><p>{step === 'closed' ? t('Start it yourself once with this line: the terminal usually says what is bothering it.') : h.inside ? t('If it asks to trust the folder or to allow Airflow, say yes right here. I keep listening in the meantime.') : t('Look at its window. If it asks to trust the folder or to allow Airflow, say yes. I keep listening in the meantime.')}</p>{line && <CopyLine text={line} />}</div>}
     </div>
   )
 }

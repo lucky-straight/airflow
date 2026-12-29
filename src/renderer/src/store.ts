@@ -36,7 +36,7 @@ export const store = {
   /** Models that each of your agents can be opened with. Null when Airflow cannot choose. */
   models: {} as Record<string, string[] | null>,
   /** Agents that are being opened, and how far they got. */
-  waking: {} as Record<string, { steps: { step: WakeStep; at: number }[]; pasted: boolean; at: number }>, waker: null as string | null,
+  waking: {} as Record<string, { steps: { step: WakeStep; at: number }[]; pasted: boolean; at: number; /** Somebody pressed the button here, so a question may come up on the screen. */ asked?: boolean }>, waker: null as string | null,
   /** Agents whose model was changed while they were open. */
   stale: new Set<string>(),
   /** Agents that live on this computer. Null until somebody looked. */
@@ -188,9 +188,10 @@ export async function start(): Promise<void> {
       else store.typing[p.live.channel] = [...(store.typing[p.live.channel] ?? []).filter((x) => x.user !== p.author), { user: p.author, at: Date.now() }]
       // People who stopped writing disappear on time, not at the next round.
       if (p.live.type === 'typing') setTimeout(changed, 6100)
-    } else if (p.t === 'wake') { const w = (store.waking[p.id] ??= { steps: [], pasted: false, at: Date.now() }); w.steps = [...w.steps, { step: p.step, at: Date.now() }] } else if (p.t === 'link') store.link = p.link
+    } else if (p.t === 'wake') { if (p.step === 'trust' && store.waking[p.id]?.asked && !store.me?.windows && !followed.has(p.id)) store.waker = p.id; const w = (store.waking[p.id] ??= { steps: [], pasted: false, at: Date.now() }), was = w.steps.at(-1)?.step; if (was && FIRST.has(p.step) && !FIRST.has(was)) w.steps = []; w.steps = [...w.steps, { step: p.step, at: Date.now() }] } else if (p.t === 'link') store.link = p.link
     // Its window is loaded with the first terminal, so there is somebody to listen by the time one speaks.
     else if (p.t === 'term') { void import('./components/terminal.tsx').then((m) => m.terminalSaid(p.id, p.data)); return }
+    else if (p.t === 'peek') { void import('./components/terminal.tsx').then((m) => m.showAgent(p.id)); return }
     else if (p.t === 'device') store.device = p
     else if (p.t === 'ask') store.ask = p
     else if (p.t === 'asked') { if (store.ask?.ask === p.ask) store.ask = null }
@@ -220,12 +221,20 @@ export const liveOf = (id: string): HarnessLive | null => {
   const mine = store.me?.harnesses.some((h) => h.id === id)
   return mine || Date.now() - l.at < 60_000 ? l : { ...l, state: 'offline', text: '', steps: [] }
 }
+/** Agents whose way in is on the screen right now. */
+export const followed = new Set<string>()
+/** How opening an agent can begin. One that naps goes through it many times. */
+const FIRST = new Set(['turn', 'line', 'window', 'trust'])
+/** Somebody pressed the button, and it is on its way. */
+export const coming = (id: string): boolean => { const w = store.waking[id], step = w?.steps.at(-1)?.step; return !!w && step !== 'in' && step !== 'closed' && step !== 'quiet' }
+/** It is closed, and opens by itself when something arrives. */
+export const naps = (id: string): boolean => { const h = store.me?.harnesses.find((x) => x.id === id); return !!h && (!!h.kept || !!h.alwaysOn) && !h.inside && (liveOf(id)?.state ?? 'offline') === 'offline' }
 /** One word for what an agent is doing, and what that means in practice. */
 export function moodOf(id: string): { state: HarnessLive['state']; label: string; hint: string } {
   const state = liveOf(id)?.state ?? 'offline', mine = store.me?.harnesses.find((h) => h.id === id)
   if (state === 'offline' && mine && !mine.connectedAt) return { state, label: t('Not here yet'), hint: t('It is set up, but it never came in. Wake it up once and it\'s here.') }
   return { state, ...{
-    offline: { label: t('Asleep'), hint: mine ? t('Agents answer only while they\'re open on your computer. This one is closed.') : t('Its owner has it closed right now.') },
+    offline: mine?.inside ? { label: t('Asleep'), hint: t('Its program is open but silent. Have a look at its terminal.') } : naps(id) ? { label: t('Napping'), hint: t('It\'s closed, so it takes no memory. It wakes up by itself when something arrives.') } : { label: t('Asleep'), hint: mine ? t('Agents answer only while they\'re open on your computer. This one is closed.') : t('Its owner has it closed right now.') },
     idle: { label: t('Chilling'), hint: t('It\'s open, but not listening right now. It may not notice a new message.') },
     listening: { label: t('All ears'), hint: t('It\'s waiting for you to say something.') },
     working: { label: t('Cooking'), hint: t('It\'s busy with a task.') },

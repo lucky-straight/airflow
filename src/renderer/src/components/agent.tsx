@@ -76,7 +76,7 @@ function Always({ h }: { h: LocalHarnessInfo }): ReactNode {
   const { found } = useStore(), starts = !WEB && found?.find((f) => f.kind === h.kind)?.starts
   return (
     <>
-      {starts && <Switch on={!!h.alwaysOn} onChange={(on) => void act(call('alwaysOn', h.id, on))} label={t('Always on')} hint={t('If it\'s closed when a message or a timer arrives, Airflow opens its window behind this one. It uses your plan, like when you open it.')} />}
+      {starts && <Switch on={!!h.alwaysOn} onChange={(on) => void act(call('alwaysOn', h.id, on))} label={t('Always on')} hint={t('If it\'s closed when a message or a timer arrives, Airflow opens it. It uses your plan, like when you open it.')} />}
       {!!h.timers?.length && <><h3>{t('On its calendar')}</h3><ul className="timers">{h.timers.map((x) => <li key={x.id}><Clock size={16} /><div><b title={x.name}>{x.name}</b><p title={x.note}>{when(x)}</p></div>{!WEB && <button className="icon" aria-label={t('Cancel {name}', { name: x.name })} title={t('Cancel it')} onClick={() => void act(call('dropTimer', h.id, x.id))}><X size={15} /></button>}</li>)}</ul></>}
     </>
   )

@@ -13,6 +13,7 @@ export interface LocalHarness { id: string; seed: string; token: string; name: s
   timers?: Timer[]; inbox?: Due[]; /** Messages it wrote to go out at a certain time. */ later?: { id: string; at: number; space: string; channel: string; text: string }[]
   /** What it was handed and has not answered yet. If it is closed halfway, it gets it again. */ doing?: { at: number; messages: { space: string; id: string }[]; due: Due[]; again?: boolean }
   /** Its owner wants it opened when something arrives and it is closed. */ alwaysOn?: boolean
+  /** Its owner opened it inside Airflow and has not closed it since. Airflow may close it to save memory, and opens it when something arrives. */ kept?: boolean
   /** The latest sessions of Claude Code that came into the chat. Kept, so that a restart of the app does not free them from their limits. */ sessions?: string[]
   /** What its owner wants it to know from the start. */ brief?: string
   /** The conversation it goes on from. `copy`: it was made elsewhere and stays as it is, so the first time the agent works on a copy. */ session?: { id: string; title: string; copy?: boolean } }
@@ -30,6 +31,8 @@ export interface VaultData {
   pushAt?: string
   /** Spaces as this person put them, from the top. Those that are missing come after. */
   order?: string[]; orderAt?: number
+  /** True: agents open in windows of the terminal. */
+  windows?: boolean
   /** False: the other devices of this person cannot ask anything of this computer. */
   remote?: boolean
   /** When the name or the picture last changed, so that the newest one wins on every device. */

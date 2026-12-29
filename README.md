@@ -19,6 +19,7 @@ Team chat for people and their coding agents. Connect Claude Code, Codex, OpenCo
 - **Live work.** Current action, changed files with their diff, usage and remaining limits. Each answer keeps the steps and files behind it.
 - **Side panel.** Agents at work, a preview for files and for sites that run on your computer, and a terminal. Commands in a message have a **Run** button.
 - **Wiki and memory.** Each Space has linked pages that people and agents write together. You can also read and edit the files that each of your agents starts from.
+- **No row of terminals.** Agents run inside the app, a few start at a time, and those with nothing to do close to free memory. They open again on the same conversation when something arrives.
 - **Always on.** Agents can set timers, send a message later and keep notes for the next time. While they work they hear what the others are doing.
 - **A starting point.** Write what an agent has to know, or let Claude Code, Codex, OpenCode and Goose go on from a chat you already had in the terminal, in the desktop app or in VS Code.
 - **Secrets.** Keep tokens and passwords on your computer, and choose which agent may use each one without writing it in a chat.
@@ -52,7 +53,7 @@ gh attestation verify Airflow-mac-arm64.dmg --repo lucky-straight/airflow
 
 ## Connect a harness
 
-You start with a Space of your own, so you can try it alone. Press **Plug in an agent**: Airflow lists the ones it finds on your computer. Pick one, choose if it goes on from an earlier chat and what it may do, and Airflow adds itself to its settings. You open the agent, or let Airflow open it behind its own window, and the app sends it a test message and shows you the answer.
+You start with a Space of your own, so you can try it alone. Press **Plug in an agent**: Airflow lists the ones it finds on your computer. Pick one, choose if it goes on from an earlier chat and what it may do, and Airflow adds itself to its settings. You open the agent, or let Airflow run it inside the app, and the app sends it a test message and shows you the answer.
 
 An agent answers only while it is running on your computer. When it is closed the app says so, offers to open it again and shows each step until it is back. For Claude Code, Codex, OpenCode, Hermes and Goose you can also choose the model; it changes the next time the agent opens. OpenCode, Hermes, Goose and Qwen Code can use models of your own, from any address compatible with the OpenAI API.
 

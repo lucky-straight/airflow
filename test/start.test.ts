@@ -98,6 +98,12 @@ test('it hears what its owner wrote, and remembers where the copy of its convers
   assert.equal(h.session!.id, 'old')
   await post('/hook', { hook_event_name: 'PreToolUse', tool_name: 'mcp__airflow__wait_for_messages', tool_input: {}, session_id: 'new' })
   assert.deepEqual(h.session, { id: 'new', title: 'Cart' })
+  // One that Airflow opens and closes by itself always finds its way back, even if nobody gave it a conversation.
+  const kept = h.session; h.session = undefined
+  await post('/hook', { hook_event_name: 'PreToolUse', tool_name: 'mcp__airflow__wait_for_messages', tool_input: {}, session_id: 'by hand' }); assert.equal(h.session, undefined)
+  h.kept = true; await post('/hook', { hook_event_name: 'PreToolUse', tool_name: 'mcp__airflow__wait_for_messages', tool_input: {}, session_id: 'inside' }); assert.deepEqual(h.session, { id: 'inside', title: '' })
+  assert.equal(((await (await post('/api/get_context', {})).json()) as any).this_conversation, undefined, 'it did not begin before Airflow')
+  h.kept = undefined; h.session = kept
   assert.equal((await until(() => bob.space(id).state.harnesses[h.id], 'bob sees it')).config.team, 'Shop')
 })
 
