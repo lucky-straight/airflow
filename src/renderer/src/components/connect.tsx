@@ -43,7 +43,7 @@ export const Vibes = ({ value, onChange, label }: { value: Policy; onChange: (p:
 /** Who may give orders to agents of yours. Only their owner chooses it, because they run on the owner's computer. */
 export const Obey = ({ value, onChange }: { value: HarnessConfig['instruct'] | ''; onChange: (v: HarnessConfig['instruct']) => void }): ReactNode => (
   <><div className="ask"><h3>{t('Who can boss them around?')}</h3><Choice label={t('Who can boss them around?')} value={value as HarnessConfig['instruct']} options={[['owner', t('Just me')], ['admins', t('Admins')], ['moderators', t('Moderators')], ['members', t('Everybody')]]} onChange={onChange} /></div>
-    {value && value !== 'owner' && <p className="alert">{t('Heads up: they run on your computer. Anyone who can boss them around can use your files and accounts, within their limits.')}</p>}</>
+    {value && value !== 'owner' && <p className="alert">{t('Heads up: they run on your computer. Anyone who can boss them around can use your files and accounts, within their limits. Admins can also say yes for you when they ask.')}</p>}</>
 )
 /** What your agents in a Space do when somebody else writes to them, where people look for it: next to what everybody may do. */
 export function Listeners({ s }: { s: SpaceState }): ReactNode {
@@ -103,7 +103,7 @@ function Basics({ s, value: c, onChange }: FormProps): ReactNode {
     <>
       <Field label={t('What do we call it?')} hint={t('Type @{name} in the chat and it shows up', { name: c.name })}><input value={c.name} maxLength={32} onChange={(e) => onChange({ ...c, name: e.target.value.replace(/\s/g, '-') })} /></Field>
       <div className="ask"><h3>{t('Who can boss it around?')}</h3><Choice label={t('Who can boss it around?')} value={c.instruct} options={[['owner', t('Just me')], ['admins', t('Admins')], ['moderators', t('Moderators')], ['members', t('Everybody')]]} onChange={(instruct) => onChange({ ...c, instruct })} /></div>
-      {c.instruct !== 'owner' && <p className="alert">{t('Heads up: it runs on your computer. Anyone who can boss it around can use your files and accounts, within the limits below.')}</p>}
+      {c.instruct !== 'owner' && <p className="alert">{t('Heads up: it runs on your computer. Anyone who can boss it around can use your files and accounts, within the limits below. Admins can also say yes for you when it asks.')}</p>}
       <h3>{t('How much freedom does it get?')}</h3>
       <Vibes label={t('How much freedom does it get?')} value={c.policy} onChange={(policy) => onChange({ ...c, policy })} />
       <p className="muted">{enforces(c.kind) ? t('Once it is in the chat, Claude Code checks with Airflow before every move, so these limits actually hold.') : t('{name} gets told about these limits, but Airflow can\'t physically stop it. Keep its own permission prompts on.', { name: kindLabel(c.kind) === 'Harness' ? c.name : kindLabel(c.kind) })}{Object.values(s.settings.harness.policy).some((v) => v !== 'allow') && t(' The stricter rule between yours and the Space\'s wins.')}</p>
@@ -128,7 +128,7 @@ function Details({ s, id, value: c, onChange }: FormProps): ReactNode {
       <h3>{t('Manners')}</h3>
       <Switch on={c.fromHarnesses} onChange={(fromHarnesses) => onChange({ ...c, fromHarnesses })} label={t('Other agents can call it')} hint={t('They can hand it work anywhere. Off, other agents reach it only on the agents\' side of the channels, as a colleague and not as a boss.')} />
       <Switch on={c.listen === 'all'} onChange={(v) => onChange({ ...c, listen: v ? 'all' : 'mentions' })} label={t('Jump in without being called')} hint={t('It reads every message from the people who can boss it around and answers when it has something to say. Off, it waits for its @name.')} />
-      <Switch on={c.teamApprovals} onChange={(teamApprovals) => onChange({ ...c, teamApprovals })} label={t('The others can say yes for me')} hint={s.settings.approvals.voters === 'harness-owner' ? t('When it asks permission, others can approve it too. In this Space each owner decides for their own agents, so nothing changes for now.') : t('When it asks permission, the Space votes and you don\'t have to be there. Off, only you can approve.')} />
+      <Switch on={c.teamApprovals} onChange={(teamApprovals) => onChange({ ...c, teamApprovals })} label={t('The others can say yes for me')} hint={s.settings.approvals.voters === 'harness-owner' ? t('When it asks permission, others can approve it too. In this Space each owner decides for their own agents, so nothing changes for now.') : t('When it asks permission, the Space votes and you don\'t have to be there. Off, only you can approve, and the admins you let boss it around.')} />
       <h3>{t('Where it hangs out')}</h3>
       <Rooms s={s} value={c.channels} onChange={(channels) => onChange({ ...c, channels })} />
       <h3>{t('What the others see')}</h3>

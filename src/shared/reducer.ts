@@ -160,13 +160,14 @@ export function cleared(s: SpaceState, m: Pick<Message, 'id' | 'channel' | 'side
 export const skillsFor = (s: SpaceState, harness: string): Skill[] => (has(s, 'skills') ? Object.values(s.skills).filter((x) => !x.agents || x.agents.includes(harness)) : [])
 
 export function eligibleVoters(s: SpaceState, poll: Pick<Poll, 'rule' | 'channel'>, author: string): string[] {
-  const owner = s.harnesses[author]?.owner ?? author
-  if (poll.rule.voters === 'harness-owner') return s.members[owner]?.active ? [owner] : []
+  const h = s.harnesses[author], owner = h?.owner ?? author
+  // Admins who may tell an agent what to do may also say yes to it. Moderators and members may not, or asking would protect the owner from nobody.
+  if (poll.rule.voters === 'harness-owner') return activeMembers(s).filter((m) => m.id === owner || (h && atLeast(s, m.id, 'admin') && mayInstruct(s, h, m.id, poll.channel) && reads(s, m.id, poll.channel))).map((m) => m.id)
   const min = poll.rule.voters
   return activeMembers(s).filter((m) => RANK[m.role] >= RANK[min] && reads(s, m.id, poll.channel)).map((m) => m.id)
 }
 export function votesNeeded(rule: DecisionRule, eligible: number): number {
-  if (rule.mode === 'first') return 1
+  if (rule.mode === 'first' || rule.voters === 'harness-owner') return 1
   if (rule.mode === 'majority') return Math.floor(eligible / 2) + 1
   return Math.max(1, Math.min(rule.quorum, eligible))
 }

@@ -374,7 +374,7 @@ function contextOf(h: LocalHarness, { engine, monitor, notes: file, secrets }: P
         people, ...(everybody.length > people.length ? { more_people: everybody.length - people.length } : {}),
         other_harnesses: Object.values(s.state.harnesses).filter((x) => x.active && x.id !== h.id).slice(0, 30).map((x) => ({ name: x.config.name, kind: x.config.kind, owner: nameOf(s, x.owner), here_now: monitor.awake(x.id), ...(!monitor.awake(x.id) && engine.data.harnesses.some((y) => y.id === x.id && wakes(y)) ? { wakes_when_called: true } : {}), ...worksAt(s.state, x), ...(x.repo ? { repository: x.repo } : {}) })),
         permissions: effectivePolicy(s.state, me),
-        polls: s.state.settings.polls, approvals: me.config.teamApprovals ? s.state.settings.approvals : 'your owner decides',
+        polls: s.state.settings.polls, approvals: me.config.teamApprovals ? s.state.settings.approvals : 'your owner decides, or an admin who can instruct you',
         repositories: s.state.repos, ...(folders(s.state).length ? { file_folders: folders(s.state).slice(0, 30) } : {}), ...(has(s.state, 'board') ? { board: board(s, false) } : {}),
         ...(has(s.state, 'wiki') && Object.keys(s.state.pages).length ? { wiki: Object.values(s.state.pages).sort((a, b) => b.at - a.at).slice(0, 30).map((p) => ({ title: p.title, about: cut(p.summary, 120) })), wiki_pages: Object.keys(s.state.pages).length } : {}), ...loreOf(s.state, h, left)
       }

@@ -55,7 +55,7 @@ export function PollCard({ s, m }: { s: SpaceState; m: Message }): ReactNode {
   const open = p.status === 'open', allowed = open && voters.includes(me)
   const pickers = (o: number): string[] => voters.filter((v) => p.votes[v] === o), count = (o: number): number => pickers(o).length
   const rule = p.rule.mode === 'first' ? t('First vote wins') : p.approval ? t('Needs {n} yeses', { n: need }) : t('First one to {n} votes wins', { n: need })
-  const who = p.rule.voters === 'harness-owner' ? voters.some(isMine) ? t('it\'s your call') : t('{name} decides', { name: voters.map((v) => nameIn(s, v)).join('') || t('the owner') }) : t({ member: 'everybody votes', moderator: 'moderators vote', admin: 'admins vote', owner: 'the owner votes' }[p.rule.voters])
+  const who = p.rule.voters === 'harness-owner' ? voters.some(isMine) ? t('it\'s your call') : voters.length > 1 ? t('its owner or an admin decides') : t('{name} decides', { name: voters.map((v) => nameIn(s, v)).join('') || t('the owner') }) : t({ member: 'everybody votes', moderator: 'moderators vote', admin: 'admins vote', owner: 'the owner votes' }[p.rule.voters])
   const said = voters.filter((v) => (p.result === 2 ? p.votes[v] === 2 : v in p.votes && p.votes[v] !== 2))
   const outcome = p.status === 'closed' ? t('Closed, nobody decided') : p.result === null ? null : p.options[p.result]
   return (

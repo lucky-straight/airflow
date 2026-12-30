@@ -203,6 +203,12 @@ test('decisions: first vote, quorum, majority, veto, and who may vote', async ()
   await assert.rejects(vote(bob, p, 0), /not allowed/)
   await vote(ann, p, 2)
   assert.equal(get(p).result, 2)
+  // An admin who may tell it what to do may also answer it. A moderator may not, and neither may an admin it does not listen to.
+  const role = (r: 'admin' | 'moderator'): Promise<string> => ann.publish(id, { type: 'member.role', user: bob.me.id, role: r })
+  const asks = async (instruct: 'owner' | 'admins' | 'members'): Promise<void> => { await ann.attach(id, h.id, config('claude', { instruct })); p = await request(); await until(() => bob.space(id).state.index.has(p), 'request seen') }
+  await role('moderator'); await asks('members'); await assert.rejects(vote(bob, p, 0), /not allowed/)
+  await role('admin'); await asks('owner'); await assert.rejects(vote(bob, p, 0), /not allowed/)
+  await asks('admins'); await vote(bob, p, 0); await until(() => get(p).result === 0, 'the admin said yes')
   await ann.attach(id, h.id, config('claude', { teamApprovals: true }))
   p = await request()
   await vote(ann, p, 0)
