@@ -30,6 +30,8 @@ export interface SpaceState {
   rotations: Record<number, string[]>
   members: Record<string, Member>; channels: Record<string, Channel>; harnesses: Record<string, Harness>
   messages: Message[]; index: Map<string, Message>; tasks: Record<string, Task>; milestones: Record<string, Milestone>; pages: Record<string, Page>; skills: Record<string, Skill>
+  /** Who read up to where in a channel, and when, from the oldest. Only what was written after `receiptsFrom`, when the Space started to keep it. */
+  receipts: Record<string, Record<string, { seq: number; at: number }[]>>; receiptsFrom: number
   repos: string[]; /** Taken off the list on purpose, even if an agent works there. */ hidden: string[]; /** Newest last. */ pins: string[]; seen: Set<string>
 }
 
@@ -49,7 +51,7 @@ export const OWNER_APPROVES: DecisionRule = { mode: 'first', quorum: 1, voters: 
 export function emptySpace(id: string): SpaceState {
   return {
     id, kind: 'team', name: '', avatar: null, owner: '', peers: [], settings: DEFAULT_SETTINGS, seq: 0, epoch: 1, rotations: {},
-    members: {}, channels: {}, harnesses: {}, messages: [], index: new Map(), tasks: {}, milestones: {}, pages: {}, skills: {}, repos: [], hidden: [], pins: [], seen: new Set()
+    members: {}, channels: {}, harnesses: {}, messages: [], index: new Map(), tasks: {}, milestones: {}, pages: {}, skills: {}, receipts: {}, receiptsFrom: 0, repos: [], hidden: [], pins: [], seen: new Set()
   }
 }
 
@@ -164,6 +166,17 @@ export function cleared(s: SpaceState, m: Pick<Message, 'id' | 'channel' | 'side
   const k = amongAgents(s, m) ? 'agents' : 'chats', days = s.settings.fileDays?.[k] ?? FILE_DAYS[k]
   return m.files.length > 0 && days > 0 && now - m.ts > days * 86_400_000 && !s.pins.includes(m.id)
 }
+/** Who read a message of a person, and when, first the ones who did it first. Null where nobody keeps track of it. */
+export function readersOf(s: SpaceState, m: Message): { read: { id: string; at: number }[]; not: string[] } | null {
+  if (!s.settings.receipts || m.seq <= s.receiptsFrom || m.side || s.channels[m.channel]?.agents) return null
+  const read: { id: string; at: number }[] = [], not: string[] = []
+  for (const x of activeMembers(s)) {
+    if (x.id === m.author || (s.kind === 'team' && !reads(s, x.id, m.channel))) continue
+    const at = s.receipts[m.channel]?.[x.id]?.find((r) => r.seq >= m.seq)?.at
+    if (at === undefined) not.push(x.id); else read.push({ id: x.id, at })
+  }
+  return { read: read.sort((a, b) => a.at - b.at), not }
+}
 export const skillsFor = (s: SpaceState, harness: string): Skill[] => (has(s, 'skills') ? Object.values(s.skills).filter((x) => !x.agents || x.agents.includes(harness)) : [])
 
 export function eligibleVoters(s: SpaceState, poll: Pick<Poll, 'rule' | 'channel'>, author: string): string[] {
@@ -220,6 +233,8 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     if (!atLeast(s, e.author, 'admin')) return DENIED
     if (b.name) s.name = b.name
     if (b.avatar !== undefined) s.avatar = b.avatar
+    // Turned on it starts from here, and turned off it forgets: nobody finds out later what was read in the meantime.
+    if (b.settings && !!b.settings.receipts !== !!s.settings.receipts) { s.receipts = {}; s.receiptsFrom = e.seq }
     if (b.settings) s.settings = b.settings
   },
   'member.join': (s, e, b) => {
@@ -292,6 +307,14 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     const m = s.index.get(b.target)
     if (!m || m.deleted || !atLeast(s, e.author, 'member')) return DENIED
     s.pins = [...s.pins.filter((x) => x !== m.id), ...(b.on ? [m.id] : [])]
+  },
+  'message.read': (s, e, b) => {
+    const m = s.index.get(b.target)
+    if (!m || m.side || !s.settings.receipts || !s.members[e.author] || !reads(s, e.author, m.channel)) return DENIED
+    const mine = ((s.receipts[m.channel] ??= {})[e.author] ??= [])
+    if (m.seq <= Math.max(s.receiptsFrom, mine.at(-1)?.seq ?? 0)) return 'read already'
+    // Clocks differ: nobody reads something before it is written.
+    mine.push({ seq: m.seq, at: Math.max(e.ts, m.ts) })
   },
   'message.react': (s, e, b) => {
     const m = s.index.get(b.target)

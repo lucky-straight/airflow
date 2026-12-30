@@ -1,3 +1,4 @@
+import type { BellMarks } from './bell.ts'
 import type { Language } from './i18n.ts'
 import type { HarnessLive, Live, SpaceEvent } from './events.ts'
 export interface LocalHarnessInfo { id: string; name: string; kind: string; dir: string | null; connectedAt: number | null; auto: boolean; strict: boolean; model: string | null; /** It still works with the model it had before. */ stale?: boolean; repo: string | null; /** The computer where it lives, when that is not this one. */ on?: string
@@ -18,6 +19,7 @@ export interface Me {
   /** Your own models. The keys never leave the main process. */ endpoints: { id: string; name: string; url: string; models: string[]; kinds: string[]; locked: boolean }[]
   /** Without the values: those never reach the window. */ secrets: { id: string; name: string; note: string; agents: string[]; usedAt: number | null }[]
   github: boolean; githubApp: boolean; read: Record<string, Record<string, number>>; version: string; platform: string
+  /** What you already saw behind the bell, on any device. */ bell: BellMarks
   /** Your Spaces as you put them. */ order: string[]; /** Friends see whether you are around. */ presence: boolean
   /** False: nothing leaves this computer. */ cloud: boolean
   /** Agents open in windows of the terminal, and not inside Airflow. */ windows?: boolean; /** How many agents this computer keeps open inside Airflow. */ seats?: number

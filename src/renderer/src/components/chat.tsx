@@ -1,21 +1,22 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Archive, ArrowDown, AtSign, Bot, Clock, CornerUpLeft, Eye, FileUp, FileX2, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2, UserPlus } from 'lucide-react'
+import { Archive, ArrowDown, AtSign, Bot, Check, CheckCheck, Clock, CornerUpLeft, Eye, FileUp, FileX2, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2, UserPlus } from 'lucide-react'
 import { EMOJI } from '../../../shared/events.ts'
-import { atLeast, calledBy, cleared, eligibleVoters, has, inChannel, mayIn, mayInstruct, votesNeeded, worksIn, type Harness, type Message, type SpaceState } from '../../../shared/reducer.ts'
+import { atLeast, calledBy, cleared, eligibleVoters, has, inChannel, mayIn, mayInstruct, readersOf, votesNeeded, worksIn, type Harness, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
 import { lineBreaks } from '../../../shared/breaks.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
 import { isCommand, isLocal } from '../../../shared/commands.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, aroundOf, call, cooks, changed, chatInSight, clock, go, inviteIn, isMine, isNews, jumpTo as goTo, isRequest, levelOf, liveOf, markRead, moodOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, present, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
+import { act, agentsOf, aroundOf, call, cooks, changed, chatInSight, clock, go, inviteIn, isMine, isNews, jumpTo as goTo, isRequest, levelOf, liveOf, markRead, moodOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, present, publish, readUpTo, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
 import { Avatar, Button, Choice, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
 import { AtWork, Backstage, Sleepers, Trace, Typing } from './activity.tsx'
 import { Attachment, sortOf } from './viewer.tsx'
 import { Composer } from './compose.tsx'
-import { Shut } from './people.tsx'
+import { Receipts, Shut } from './people.tsx'
 
 /** Marks @names inside text, leaving code and links alone. */
 const rehypeMentions = (s: SpaceState) => () => (tree: any): void => {
@@ -94,10 +95,25 @@ function EditForm({ s, m, onDone }: { s: SpaceState; m: Message; onDone: () => v
       <textarea autoFocus value={text} rows={Math.min(10, text.split('\n').length + 1)} onFocus={(e) => e.target.setSelectionRange(text.length, text.length)} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') onDone(); if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form!.requestSubmit() } }} />{touch ? <div className="row"><button type="submit" className="button small primary">{t('Save')}</button><button type="button" className="button small" onClick={onDone}>{t('Never mind')}</button></div> : <small>{t('Enter saves, Esc forgets it')}</small>}</form>
   )
 }
+/** Whether the others read what you wrote. One press says who, and at what time. */
+function Ticks({ s, m }: { s: SpaceState; m: Message }): ReactNode {
+  const [open, setOpen] = useState(false), who = store.waiting.has(m.id) ? null : readersOf(s, m)
+  if (!who || who.read.length + who.not.length === 0) return null
+  const n = who.read.length, all = !who.not.length, when = (at: number): string => (new Date(at).toDateString() === new Date().toDateString() ? clock(at) : `${new Date(at).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}, ${clock(at)}`)
+  const label = !n ? t('Not read yet') : s.kind === 'dm' ? t('Read at {time}', { time: when(who.read[0].at) }) : all ? t('Everybody read it') : t('Read by {n} of {all}', { n, all: n + who.not.length })
+  return <><button className={`ticks ${all ? 'all' : ''}`} title={label} aria-label={label} onClick={() => setOpen(true)}>{n ? <CheckCheck size={15} /> : <Check size={15} />}{n > 0 && !all && <span>{n}</span>}</button>
+    {open && createPortal(<Dialog title={t('Who read it')} onClose={() => setOpen(false)}>
+      {n > 0 && <div className="people">{who.read.map((r) => <div key={r.id}><Avatar s={s} id={r.id} size={32} /><span className="cut-line">{nameIn(s, r.id)}</span><time title={new Date(r.at).toLocaleString(locale())}>{when(r.at)}</time></div>)}</div>}
+      {who.not.length > 0 && <><h3>{t('Not yet')}</h3><div className="people">{who.not.map((id) => <div key={id}><Avatar s={s} id={id} size={32} /><span className="cut-line">{nameIn(s, id)}</span></div>)}</div></>}
+      <p className="muted">{t('An Airflow older than 0.1.23 does not say what was read.')}</p></Dialog>, document.body)}</>
+}
 function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s: SpaceState; m: Message; first: boolean; replies: Message[] | undefined; editing: boolean; onEdit: (on: boolean) => void; onReply: () => void; onJump: (id: string) => void }): ReactNode {
   const mine = isMine(m.author), h = s.harnesses[m.author], me = store.me!.id, role = s.members[m.author]?.role
   const [picker, setPicker] = useState<'' | 'above' | 'below'>(''), [tapped, setTapped] = useState(false)
   const gone = cleared(s, m), quoted = m.replyTo ? s.index.get(m.replyTo) : null, gif = gifIn(m.text), pinned = s.pins.includes(m.id)
+  const words = gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} author={m.author} /></div>
+  // What somebody says about a picture goes under it, as one piece.
+  const captioned = !gone && !gif && !!m.text && m.files.some((f) => sortOf(f.name) === 'image')
   const deletable = mine || isMine(h?.owner ?? '') || atLeast(s, me, 'moderator')
   return (
     <article id={'m-' + m.id} onMouseLeave={() => { setPicker(''); setTapped(false) }} onClick={(e) => { if (narrow.matches && !(e.target as Element).closest('button, a, input, textarea, .codebox')) setTapped(!tapped) }} className={`msg ${store.waiting.has(m.id) ? 'waits' : ''} ${tapped ? 'tapped' : ''} ${mine ? 'mine' : ''} ${h ? 'bot' : ''} ${first ? 'first' : ''}`}>
@@ -108,8 +124,8 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
         {quoted && !quoted.deleted && <button className="quote" onClick={() => onJump(quoted.id)}><b>{nameIn(s, quoted.author)}</b> {gist(quoted.text) || quoted.files[0]?.name}</button>}
         <div className="line">
           {m.poll ? <PollCard s={s} m={m} /> : editing ? <EditForm s={s} m={m} onDone={() => onEdit(false)} />
-            : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} author={m.author} /></div>}{gone ? <p className="gone"><FileX2 size={14} />{plural(m.files.length, 'It had a file, cleared away by now', 'It had {n} files, cleared away by now')}</p> : [true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className={i || some.length < 2 ? 'files' : `files album ${some.length > 4 ? 'three' : ''} ${some.length === 3 ? 'lead' : ''}`}>{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
-          <div className={`meta ${picker ? 'held' : ''}`}><time title={new Date(m.ts).toLocaleString(locale())}>{store.waiting.has(m.id) ? <Clock className="unsent" size={13} aria-label={t('Waiting for the connection')} /> : null}{clock(m.ts)}{m.edited && `, ${t('edited')}`}</time>
+            : <div className="stack">{!captioned && words}{gone ? <p className="gone"><FileX2 size={14} />{plural(m.files.length, 'It had a file, cleared away by now', 'It had {n} files, cleared away by now')}</p> : [true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => { const box = some.length > 0 && <div key={i} className={i || some.length < 2 ? 'files' : `files album ${some.length > 4 ? 'three' : ''} ${some.length === 3 ? 'lead' : ''}`}>{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>; return !i && captioned ? <div key="captioned" className="captioned">{box}{words}</div> : box })}</div>}
+          <div className={`meta ${picker ? 'held' : ''}`}>{mine && <Ticks s={s} m={m} />}<time title={new Date(m.ts).toLocaleString(locale())}>{store.waiting.has(m.id) ? <Clock className="unsent" size={13} aria-label={t('Waiting for the connection')} /> : null}{clock(m.ts)}{m.edited && `, ${t('edited')}`}</time>
             {!editing && <div className="tools">
               {mayIn(s, me, m.channel, 'react') && <button className="icon" title={t('React')} aria-label={t('React')} aria-expanded={!!picker} onClick={(e) => setPicker(picker ? '' : e.currentTarget.getBoundingClientRect().top < 160 ? 'below' : 'above')}><SmilePlus size={16} /></button>}
               {!m.side && !s.channels[m.channel].agents && levelOf(s, m.channel) === 'write' && <button className="icon" title={t('Reply')} aria-label={t('Reply')} onClick={onReply}><CornerUpLeft size={16} /></button>}
@@ -147,7 +163,7 @@ const IDEAS = [
 export const Chat = (p: { s: SpaceState; channel: string; quests: ReactNode }): ReactNode => (isRequest(p.s) ? <Request {...p} /> : levelOf(p.s, p.channel) === 'none' ? <Shut {...p} /> : <Conversation {...p} />)
 
 function Request({ s, channel }: { s: SpaceState; channel: string }): ReactNode {
-  return <div className="page"><Empty art={<Scene name="mail" />} title={t('{name} wants to chat', { name: spaceName(s) })}><p>{t('Here\'s what they wrote. They won\'t know a thing until you accept.')}</p>{s.messages.filter((m) => m.channel === channel && !m.deleted).map((m) => <blockquote key={m.id}>{m.text}</blockquote>)}<div className="row"><Button kind="primary" run={() => call('acceptDirect', s.id)}>{t('Sure, let\'s chat')}</Button><Button run={() => call('leave', s.id)}>{t('Nah')}</Button></div></Empty></div>
+  return <div className="page"><Empty art={<Scene name="mail" />} title={t('{name} wants to chat', { name: spaceName(s) })}><p>{t('Here\'s the first message. Nobody finds out you saw it until you accept.')}</p>{s.messages.filter((m) => m.channel === channel && !m.deleted).map((m) => <blockquote key={m.id}>{m.text}</blockquote>)}<div className="row"><Button kind="primary" run={() => call('acceptDirect', s.id)}>{t('Sure, let\'s chat')}</Button><Button run={() => call('leave', s.id)}>{t('Nah')}</Button></div></Empty></div>
 }
 const carries = (e: DragEvent): boolean => e.dataTransfer.types.includes('Files')
 /** Where to start reading: the first message that nobody read yet, with enough before it to scroll back. In a channel never opened that is its first message, unless there is a whole history. */
@@ -161,7 +177,7 @@ const tidied = (s: SpaceState, all: Message[], first: string | null): number => 
   return i < 0 ? at : Math.min(at, i)
 }
 function beginning(s: SpaceState, channel: string): { from: number; until: number; first: string | null; limit: number } {
-  const from = store.me!.read[s.id]?.[channel] ?? 0, all = s.messages.filter((m) => m.channel === channel && !m.side && !m.deleted), i = all.findIndex((m) => m.seq > from && isNews(m)), at = Math.max(i, all.length - MOST)
+  const from = readUpTo(s, channel), all = s.messages.filter((m) => m.channel === channel && !m.side && !m.deleted), i = all.findIndex((m) => m.seq > from && isNews(m)), at = Math.max(i, all.length - MOST)
   return { from, until: s.seq, ...(i < 0 || (!from && all.length > 150) ? { first: null, limit: 150 } : { first: all[at].id, limit: Math.max(150, all.length - at + 20) }) }
 }
 function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; quests: ReactNode }): ReactNode {
@@ -169,7 +185,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   const [reply, setReply] = useState<Message | null>(null)
   const [begin, setBegin] = useState(() => beginning(s, channel)), { from, until } = begin
   const [limit, setLimit] = useState(begin.limit), [over, setOver] = useState(false)
-  const [number, setNumber] = useState(''), [editing, setEditing] = useState(''), [pins, setPins] = useState(false)
+  const [number, setNumber] = useState(''), [told, setTold] = useState(false), [editing, setEditing] = useState(''), [pins, setPins] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   // The chat stays at its end while it grows, or on the first message that nobody read yet, until the reader moves.
   const hold = useRef(jumpTo ? null : begin.first), stick = useRef(!hold.current), top = useRef(0), [far, setFar] = useState(false), settle = useRef(() => {})
@@ -191,7 +207,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
       if (!present() || !chatInSight() || !unread(s, channel)) return
       // Whoever was away, or on the lists of a phone, starts from what they missed.
       if (back && stick.current && !side) { const b = beginning(s, channel); if (b.first) { hold.current = b.first; stick.current = false; setLimit((n) => Math.max(n, b.limit)); setBegin(b) } }
-      markRead(s, channel)
+      markRead(s, channel, true)
     }, back = (): void => read(true)
     read(lists.current && !nav); lists.current = nav; window.addEventListener('focus', back); document.addEventListener('visibilitychange', back)
     return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back) }
@@ -255,7 +271,8 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
           {decisions.length > 0 && <button className="pill" onClick={() => jump(decisions[0].id)}><Dot state="pending" />{plural(decisions.length, '{n} needs you', '{n} need you')}</button>}
           {pinned.length > 0 && <div className="pins"><button className="icon wide" title={t('Pinned')} aria-label={t('Pinned')} aria-expanded={pins} onClick={() => setPins(!pins)}><Pin size={16} />{pinned.length}</button>
             {pins && <div className="menu" onMouseLeave={() => setPins(false)}>{pinned.map((m) => <button key={m.id} onClick={() => { setPins(false); jump(m.id) }}><Avatar s={s} id={m.author} size={26} /><span><b>{nameIn(s, m.author)}</b><small>{m.poll?.question ?? (gist(m.text) || m.files[0]?.name)}</small></span></button>)}</div>}</div>}
-          {s.kind === 'dm' && <button className="icon" title={t('Is it really them?')} aria-label={t('Verify this person')} onClick={() => void act(call<string>('safetyNumber', peerOf(s))).then((n) => { if (n) setNumber(n) })}><ShieldCheck size={17} /></button>}
+          {s.kind === 'dm' && <button className="icon" title={t('Show who read a message')} aria-label={t('Show who read a message')} aria-pressed={!!s.settings.receipts} onClick={() => setTold(true)}>{s.settings.receipts ? <CheckCheck size={17} className="told" /> : <Check size={17} />}</button>}
+          {s.kind === 'dm' && <button className="icon" title={t('Is it really {name}?', { name: spaceName(s) })} aria-label={t('Verify this person')} onClick={() => void act(call<string>('safetyNumber', peerOf(s))).then((n) => { if (n) setNumber(n) })}><ShieldCheck size={17} /></button>}
           {s.kind === 'team' && !live && !store.dock && <button className="icon" title={t('Show the agents')} aria-label={t('Show the live panel')} onClick={() => setPref('live', true)}><PanelRight size={17} /></button>}</header>
         <div className="list" ref={list} onWheel={free} onTouchMove={free} onPointerDown={free} onKeyDown={free} onScroll={(e) => {
           // New content also fires scroll events: only moving up means that the reader left the bottom.
@@ -288,6 +305,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
           : <Composer key={channel} s={s} channel={channel} reply={reply} setReply={setReply} onEditLast={() => { const m = all.findLast((x) => isMine(x.author) && !x.poll && !gifIn(x.text)); if (m) { setEditing(m.id); document.getElementById('m-' + m.id)?.scrollIntoView({ block: 'nearest' }) } }} />}
         </div>
       </div>
+      {told && <Dialog title={spaceName(s)} onClose={() => setTold(false)}><Receipts value={s.settings} onChange={(settings) => void publish(s.id, { type: 'space.update', settings })} /><p className="muted">{t('Each of you can turn it on or off, and it changes for both.')}</p></Dialog>}
       {number && <Dialog title={t('Is it really {name}?', { name: spaceName(s) })} onClose={() => setNumber('')}><p>{t('Read this number to {name} on a call or in person. Same on both screens? Then nobody is listening in.', { name: spaceName(s) })}</p><p className="number">{number}</p></Dialog>}
     </div>
   )

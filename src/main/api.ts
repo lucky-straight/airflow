@@ -6,6 +6,7 @@ import type { Engine } from './engine.ts'
 import type { GhPages, GitHub } from './github.ts'
 import { gifs } from './giphy.ts'
 import { DEFAULT_RELAY, type VaultData } from './keep.ts'
+import { bellSchema } from '../shared/bell.ts'
 import { accessSchema, bodySchema, fileSchema, spacePlanSchema, type SpaceEvent } from '../shared/events.ts'
 import { t } from '../shared/i18n.ts'
 import { mimeOf } from '../shared/mime.ts'
@@ -99,7 +100,8 @@ export function common(o: { engine: () => Engine; github: () => GitHub; changed:
     setAccess: (id, channel, access) => E().setAccess(text.parse(id), text.parse(channel), accessSchema.nullable().parse(access)),
     removeMember: (id, user) => E().removeMember(text.parse(id), text.parse(user)),
     setRole: (id, user, role) => E().setRole(text.parse(id), text.parse(user), z.enum(['admin', 'moderator', 'member', 'guest']).parse(role)),
-    markRead: (id, channel) => { E().markRead(text.parse(id), text.parse(channel)) },
+    markRead: (id, channel, seen) => { E().markRead(text.parse(id), text.parse(channel), seen === true) },
+    noteBell: (marks) => { E().noteBell(bellSchema.partial().parse(marks)) },
     typing: (id, channel) => E().cast(text.parse(id), { type: 'typing', channel: text.parse(channel) }),
     upload: (space, name, data: ArrayBuffer) => E().upload(text.parse(space), text.parse(name), mimeOf(text.parse(name)), new Uint8Array(data)),
     file: (ref) => E().download(fileSchema.parse(ref)),

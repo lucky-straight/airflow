@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { newKey } from '../src/main/crypto.ts'
 import { Engine } from '../src/main/engine.ts'
 import { Files } from '../src/main/log.ts'
+import { bellSchema, hushed, joinMarks, noMarks } from '../src/shared/bell.ts'
 import { Vault } from '../src/main/vault.ts'
 import { channelOf, plain, say, team, tmp, until, world } from './helpers.ts'
 
@@ -86,4 +87,24 @@ test('devices of one person share what they read, their name, and can talk to ea
     const heard = new Promise((r) => phone.once('self', r)); assert.equal(await a.tell({ hello: 1 }), 1); assert.deepEqual(await heard, { hello: 1 })
     assert.equal(await b.tell('nobody'), 0)
   } finally { await w.close() }
+})
+test('a new device starts from what was read elsewhere, and the bell is the same everywhere', async () => {
+  const w = await world()
+  try {
+    const a = await w.user('Ann'), b = await w.user('Bob'), id = await team(a, b); await say(b, id, 'hi'); await until(() => a.space(id).state.messages.length, 'the message')
+    const ch = channelOf(a, id), seq = a.space(id).state.seq; a.markRead(id, ch); a.noteBell({ seen: { [id]: seq }, hush: { [id]: [[seq, seq]] } }); await new Promise((r) => setTimeout(r, 700))
+    // It hears what was read together with the list of its Spaces, before it has opened any of them.
+    const dir = tmp(), v = new Vault(dir, plain); v.create({ seed: a.data.seed, name: '', avatar: null, relay: a.data.relay }); const web = await w.user('', dir)
+    await until(() => web.spaces.get(id)?.state.messages.length, 'the web'); assert.equal(web.data.spaces[id].read[ch], seq); assert.equal(web.data.bell?.seen[id], seq)
+    // Both say something at the same time, and nothing gets lost.
+    web.noteBell({ hush: { [id]: [[seq + 1, seq + 3]] } }); a.noteBell({ done: { [id]: 4 }, seen: { [id]: seq + 9 } })
+    await until(() => [a, web].every((e) => e.data.bell?.done[id] === 4 && e.data.bell.hush[id].length === 1 && e.data.bell.hush[id][0][1] === seq + 3 && e.data.bell.seen[id] === seq + 9), 'the same on both')
+  } finally { await w.close() }
+})
+test('marks of the bell join in any order, and stay small', () => {
+  const m = joinMarks(joinMarks(noMarks(), { hush: { s: [[5, 6], [9, 9]] } }), { hush: { s: [[7, 8]] } })
+  assert.deepEqual(m.hush.s, [[5, 9]]); assert.deepEqual([4, 5, 9, 10].map((n) => hushed(m, 's', n)), [false, true, true, false]); assert.equal(hushed(m, 'other', 5), false)
+  const many = joinMarks(noMarks(), { hush: { s: Array.from({ length: 300 }, (_, i): [number, number] => [i * 3, i * 3]) } }).hush.s
+  assert.equal(many.length, 100); assert.equal(many.at(-1)![0], 897)
+  assert.ok(!bellSchema.safeParse({ hush: { s: [['x', 1]] } }).success)
 })

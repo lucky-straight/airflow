@@ -3,6 +3,7 @@ import { locale, setLanguage, t } from '../../shared/i18n.ts'
 import { FADES, type Body, type HarnessLive, type Presence, type SpaceEvent } from '../../shared/events.ts'
 import type { Back, Boot, Me, Push, SpaceDump, WakeStep } from '../../shared/ipc.ts'
 import { apply, arranged, emptySpace, eligibleVoters, inOrder, levelIn, placeOf, reads, type Message, type SpaceState } from '../../shared/reducer.ts'
+import { hushed, joinMarks, noMarks, type BellMarks } from '../../shared/bell.ts'
 import type { Found } from '../../main/connect.ts'
 import type { Viewing } from './components/viewer.tsx'
 
@@ -27,7 +28,9 @@ export const store = {
   view: { at: 'inbox', filter: 'all', open: null } as View, link: null as string | null, back: null as Back | null, toast: null as { text: string; bad: boolean } | null,
   device: null as { userCode: string; url: string } | null,
   /** Windows that can be opened from many places. */
-  connect: null as { space: string | null; kind?: string } | null, team: null as { space: string; /** The name of a team that is there already, to add one more. */ join?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models' | 'secrets', tour: false, jump: false, /** The list of what is waiting, from every chat. */ bell: false,
+  connect: null as { space: string | null; kind?: string } | null, team: null as { space: string; /** The name of a team that is there already, to add one more. */ join?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models' | 'secrets' | 'wires', tour: false, jump: false, /** The list of what is waiting, from every chat. */ bell: false,
+  /** What was seen behind the bell. Only ever joined, so what the main process says late undoes nothing. */
+  bellMarks: noMarks(),
   /** Messages from somewhere else, shown for a moment. */
   cards: [] as { space: string; message: string }[],
   agent: null as { id: string; space: string | null; tab?: 'now' | 'rules' | 'memory' | 'home' | 'limits' } | null,
@@ -46,7 +49,7 @@ export const store = {
   /** Agents that live on this computer. Null until somebody looked. */
   found: null as Found[] | null,
   /** A newer Airflow, and how much of it is here. Null percent means that nobody asked for it yet. */
-  update: null as { version: string; percent: number | null; ready: boolean } | null,
+  update: null as { version: string; /** When it was found. */ at: number; percent: number | null; ready: boolean } | null,
   /** Right after an account is created: first a way to get back in, then the first agent. */
   fresh: false as false | 'account' | 'agent',
   /** Another device that wants in. */
@@ -146,7 +149,7 @@ export const prefill = (channel: string, text: string): void => { setDraft(chann
 export const findModels = (id: string): void => { if (id in store.models) return; store.models[id] = null; void call<string[] | null>('models', id).then((m) => { store.models[id] = m; changed() }, () => {}) }
 let asked = 0
 const learn = (me: Me): void => {
-  store.me = me; setLanguage(me.language, me.languages)
+  store.me = me; store.bellMarks = joinMarks(store.bellMarks, me.bell); setLanguage(me.language, me.languages)
   // In a browser the agents are found by the computer, which may answer later than everything else.
   if (WEB && me.harnesses.length && !store.found?.length && Date.now() - asked > 10_000) { asked = Date.now(); void scan() }
 }
@@ -158,11 +161,23 @@ export const present = (): boolean => !document.hidden && (document.hasFocus() |
 export const chatInSight = (): boolean => !(narrow.matches && store.nav)
 /** The channel that is on screen right now. */
 const looking = (space: string, channel: string): boolean => { if (!chatInSight()) return false; const v = store.view, open = v.at === 'space' ? (v.tab === 'chat' ? v : null) : v.at === 'inbox' ? v.open : null, s = store.spaces.get(space); return !!open && open.space === space && !!s && roomOf(s, open.channel) === channel }
+/** In the app, and in this Space or this chat. What happens there is in plain sight, so it does not ring. */
+const inside = (s: SpaceState, channel: string | null): boolean => present() && ((store.view.at === 'space' && store.view.space === s.id) || (store.view.at === 'inbox' && store.view.open?.space === s.id && chatInSight() && (s.kind === 'dm' || (channel !== null && looking(s.id, channel)))))
+let marking: ReturnType<typeof setTimeout> | undefined, marked: Partial<BellMarks> = {}
+/** For this window at once, and for the other devices a moment later. */
+export function noteBell(m: Partial<BellMarks>): void {
+  store.bellMarks = joinMarks(store.bellMarks, m); marked = joinMarks({ ...noMarks(), ...marked }, m); changed()
+  marking ??= setTimeout(() => { const all = marked; marking = undefined; marked = {}; void call('noteBell', all).catch(() => {}) }, 600)
+}
+/** What somebody wants to hear about, in the corner and behind the bell. */
+export const bellMode = (): 'all' | 'me' | 'off' => prefText<'all' | 'me' | 'off'>('cards', 'me')
 /** Said to you, about you, or by an agent of yours. */
-const aboutMe = (s: SpaceState, m: Message): boolean => (m.poll ? needsMe(s, m) : s.kind === 'dm' || m.mentions.includes(store.me!.id) || (m.replyTo !== null && isMine(s.index.get(m.replyTo)?.author ?? '')) || isMine(s.harnesses[m.author]?.owner ?? ''))
+export const aboutMe = (s: SpaceState, m: Message): boolean => (m.poll ? needsMe(s, m) : s.kind === 'dm' || m.mentions.includes(store.me!.id) || (m.replyTo !== null && isMine(s.index.get(m.replyTo)?.author ?? '')) || isMine(s.harnesses[m.author]?.owner ?? ''))
 /** While the app is in front, what matters elsewhere shows up as a card. When it is not, the computer says it. */
 function card(s: SpaceState, e: SpaceEvent): void {
-  const how = prefText<'all' | 'me' | 'off'>('cards', 'me'), m = s.index.get(e.id), me = store.me?.id
+  const how = bellMode(), m = s.index.get(e.id), me = store.me?.id
+  // Every event, also those that never ring: that way one stay in a Space is one piece.
+  if (me && Date.now() - e.ts < 60_000 && inside(s, m?.channel ?? null)) { noteBell({ hush: { [s.id]: [[e.seq, e.seq]] } }); return }
   if (how === 'off' || !m || !me || !present() || Date.now() - e.ts > 60_000 || isMine(m.author) || m.side || s.channels[m.channel]?.agents || looking(s.id, m.channel)) return
   if (how === 'all' || aboutMe(s, m)) store.cards = [...store.cards, { space: s.id, message: m.id }].slice(-3)
 }
@@ -271,7 +286,7 @@ export const nameIn = (s: SpaceState, id: string): string => s.harnesses[id]?.co
 /** What a friend is up to, on whichever device says the most. */
 export function aroundOf(id: string): { state: Presence; label: string } {
   const now = Object.values(store.around[id] ?? {}).filter((x) => Date.now() - x.at < FADES).map((x) => x.state), state = (['working', 'online', 'away'] as const).find((x) => now.includes(x)) ?? 'offline'
-  return { state, label: { working: t('Working with their agents'), online: t('Online'), away: t('Away'), offline: t('Offline') }[state] }
+  return { state, label: { working: t('Working with agents'), online: t('Online'), away: t('Away'), offline: t('Offline') }[state] }
 }
 export const isMine = (id: string): boolean => id === store.me?.id
 export const peerOf = (s: SpaceState): string => s.peers.find((p) => !isMine(p)) ?? s.owner
@@ -335,44 +350,41 @@ export const channelTitle = (s: SpaceState, ch: string): string => (s.kind === '
 export const roomOf = (s: SpaceState, channel: string | null): string | undefined => (channel && s.channels[channel] && !s.channels[channel].archived ? channel : (readable(s)[0] ?? openRooms(s)[0])?.id)
 /** Something to read. A poll that you voted from its own page is something you have seen. */
 export const isNews = (m: Message): boolean => !m.side && !m.deleted && !isMine(m.author) && !(m.poll && store.me!.id in m.poll.votes)
+/** Up to where you read a channel, on any device. Whoever writes in it has seen what was there. */
+export function readUpTo(s: SpaceState, channel: string): number {
+  const mark = store.me?.read[s.id]?.[channel] ?? 0
+  for (let i = s.messages.length - 1; i >= 0 && s.messages[i].seq > mark; i--) { const m = s.messages[i]; if (m.channel === channel && !m.side && isMine(m.author)) return m.seq }
+  return mark
+}
 export function unread(s: SpaceState, channel: string): number {
   // Agents talking to each other are there to be read, not to be answered.
   if (s.channels[channel]?.agents) return 0
-  const from = store.me?.read[s.id]?.[channel] ?? 0
+  const from = readUpTo(s, channel)
   let n = 0
   for (let i = s.messages.length - 1; i >= 0 && s.messages[i].seq > from; i--) { const m = s.messages[i]; if (m.channel === channel && isNews(m)) n++ }
   return n
 }
 export const needsMe = (s: SpaceState, m: Message): boolean =>
   !!m.poll && m.poll.status === 'open' && !(store.me!.id in m.poll.votes) && eligibleVoters(s, m.poll, m.author).includes(store.me!.id)
-export interface Conversation { space: SpaceState; channel: string; last: Message | null; unread: number; decisions: number; mentioned: boolean }
+export interface Conversation { space: SpaceState; channel: string; last: Message | null; unread: number; decisions: number; /** Decisions that came while you were somewhere else. */ calls: number; mentioned: boolean }
 export function conversations(): Conversation[] {
   const me = store.me!.id
-  return [...store.spaces.values()].flatMap((s) => readable(s).map((c) => {
-    const list = s.messages.filter((m) => m.channel === c.id && !m.side && !m.deleted)
-    return { space: s, channel: c.id, last: list.at(-1) ?? null, unread: unread(s, c.id), decisions: list.filter((m) => needsMe(s, m)).length, mentioned: list.some((m) => m.mentions.includes(me)) }
-  })).sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0))
-}
-export interface Notice { space: SpaceState; /** The latest one. */ last: Message; /** How many there are from the same author in the same place. */ n: number; decision: boolean }
-/** What waits for you in every chat, the newest first: what is about you, then the channels that only have something new. All of it comes from what you have not read, so reading a channel is enough to clear it. */
-export function notices(list: Conversation[]): { mine: Notice[]; rooms: { space: SpaceState; channel: string; n: number; ts: number }[] } {
-  const mine: Notice[] = [], rooms: ReturnType<typeof notices>['rooms'] = []
-  for (const c of list) {
-    if (!c.unread && !c.decisions) continue
-    const s = c.space, from = store.me!.read[s.id]?.[c.channel] ?? 0, by = new Map<string, Notice>()
-    let rest = 0
+  return [...store.spaces.values()].flatMap((s) => {
+    const rooms = new Map(readable(s).map((c) => [c.id, { space: s, channel: c.id, last: null as Message | null, unread: 0, decisions: 0, calls: 0, mentioned: false }])), upTo = new Map([...rooms.keys()].map((id) => [id, readUpTo(s, id)]))
+    // Once over the messages, however many channels there are.
     for (const m of s.messages) {
-      if (m.channel !== c.channel || m.side || m.deleted) continue
-      // A decision stays until somebody takes it, also after it was read.
-      if (needsMe(s, m)) mine.push({ space: s, last: m, n: 1, decision: true })
-      else if (m.seq > from && isNews(m)) { if (aboutMe(s, m)) by.set(m.author, { space: s, last: m, n: (by.get(m.author)?.n ?? 0) + 1, decision: false }); else rest++ }
+      const c = rooms.get(m.channel)
+      if (!c || m.side || m.deleted) continue
+      c.last = m
+      if (m.seq > upTo.get(m.channel)! && isNews(m)) c.unread++
+      if (m.mentions.includes(me)) c.mentioned = true
+      if (m.poll && needsMe(s, m)) { c.decisions++; if (!hushed(store.bellMarks, s.id, m.seq)) c.calls++ }
     }
-    mine.push(...by.values())
-    if (rest) rooms.push({ space: s, channel: c.channel, n: rest, ts: c.last?.ts ?? 0 })
-  }
-  return { mine: mine.sort((a, b) => b.last.ts - a.last.ts), rooms: rooms.sort((a, b) => b.ts - a.ts) }
+    return [...rooms.values()]
+  }).sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0))
 }
-export function markRead(s: SpaceState, channel: string): void { void call('markRead', s.id, channel); (store.me!.read[s.id] ??= {})[channel] = s.seq; changed() }
+/** `seen`: it was on the screen, so whoever wrote may find out. */
+export function markRead(s: SpaceState, channel: string, seen = false): void { void call('markRead', s.id, channel, seen); (store.me!.read[s.id] ??= {})[channel] = s.seq; changed() }
 /** Without a channel it opens the first one, as soon as there is one. */
 export function openChannel(space: string, channel: string | null): void {
   const s = store.spaces.get(space)

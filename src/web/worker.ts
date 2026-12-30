@@ -9,6 +9,7 @@ import { Presence } from '../main/presence.ts'
 import { askRemote, computersOf, REACHABLE } from '../main/remote.ts'
 import type { Boot, Computer, Me, Push, SpaceDump } from '../shared/ipc.ts'
 import { LANGUAGES, setLanguage, type Language } from '../shared/i18n.ts'
+import { noMarks } from '../shared/bell.ts'
 import type { HarnessLive } from '../shared/events.ts'
 import { Drawer } from './shelf.ts'
 
@@ -30,7 +31,7 @@ function me(): Me | null {
     id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, presence: d.presence !== false, port: d.port, hostError: null,
     harnesses: [...computers.values()].flatMap((c) => c.harnesses.map((h) => ({ ...h, on: c.name }))), language: d.language ?? 'system', languages, giphy: !!d.giphyKey || computers.size > 0, gifsAway: !d.giphyKey && computers.size > 0, endpoints: [], secrets: [],
     github: !!d.githubToken, githubApp: false, read: Object.fromEntries(Object.entries(d.spaces).map(([k, v]) => [k, v.read])), version: __VERSION__, platform: 'web',
-    cloud: true, order: d.order ?? [], account: d.account ?? { name: null, github: null }, remote: false
+    cloud: true, order: d.order ?? [], bell: d.bell ?? noMarks(), account: d.account ?? { name: null, github: null }, remote: false
   }
 }
 const pushMe = (): void => { const m = me(); if (m) send({ t: 'me', me: m }) }

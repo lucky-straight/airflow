@@ -10,7 +10,7 @@ const look = async (): Promise<number> => {
   const busy = (): boolean => store.update?.percent != null
   if (busy()) return SOON
   // Also when the card is there already: two versions can come out one after the other.
-  try { const version = await call<string | null>('checkUpdate'); if (version && version !== store.update?.version && !busy()) show({ update: { version, percent: null, ready: false } }); return EVERY } catch { return SOON }
+  try { const version = await call<string | null>('checkUpdate'); if (version && version !== store.update?.version && !busy()) show({ update: { version, at: Date.now(), percent: null, ready: false } }); return EVERY } catch { return SOON }
 }
 
 /** Shows up above your name only when there really is something newer. */
@@ -22,7 +22,7 @@ export function UpdateCard(): ReactNode {
   const get = async (): Promise<void> => {
     show({ update: { ...u, percent: 0 } })
     const ok = await act(call('getUpdate').then(() => true))
-    show({ update: { version: store.update?.version ?? u.version, percent: null, ready: !!ok } })
+    show({ update: { version: store.update?.version ?? u.version, at: u.at, percent: null, ready: !!ok } })
   }
   const busy = u.percent !== null
   return (

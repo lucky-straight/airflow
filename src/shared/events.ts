@@ -51,7 +51,9 @@ export const settingsSchema = z.object({
   // After how many days files are cleared away, 0 for never. Missing: a month for those between agents, never for the others.
   fileDays: z.object({ agents: z.number().int().min(0).max(3650), chats: z.number().int().min(0).max(3650) }).partial().optional(),
   // False: what was said before an agent made room in its memory stays in sight. Missing: it is folded away.
-  tidy: z.boolean().optional()
+  tidy: z.boolean().optional(),
+  // True: whoever writes sees who read it, and when. Missing: nobody does.
+  receipts: z.boolean().optional()
 })
 /** What the admins of a Space decided for one agent. Its owner can be stricter, never looser. */
 export const limitsSchema = z.object({ instruct, channels: z.array(id).max(200).nullable(), policy: policySchema })
@@ -112,6 +114,8 @@ const bodies = [
   z.object({ type: z.literal('message.delete'), target: id }),
   z.object({ type: z.literal('message.react'), target: id, emoji: z.enum(EMOJI) }),
   z.object({ type: z.literal('message.pin'), target: id, on: z.boolean() }),
+  // Only where the Space wants it. Up to this message everything in its channel was read.
+  z.object({ type: z.literal('message.read'), target: id }),
   z.object({ type: z.literal('poll.create'), channel: id, question: z.string().trim().min(1).max(500), options: z.array(short).min(2).max(8), detail: z.string().max(8000), capability: z.enum(CAPABILITIES).nullable(), approval: z.boolean(), /** What there is to look at before voting. */ files: z.array(fileSchema).max(10).optional() }),
   z.object({ type: z.literal('poll.vote'), poll: id, option: z.number().int().min(0).max(7) }),
   z.object({ type: z.literal('poll.close'), poll: id }),
