@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Engine } from './engine.ts'
 import type { Due, LocalHarness, Timer } from './keep.ts'
+import { wakes } from './connect.ts'
 import { newId } from './crypto.ts'
 import { inChannel } from '../shared/reducer.ts'
 import { findMentions } from '../shared/mentions.ts'
@@ -65,7 +66,7 @@ export class Agenda {
     if (changed) { this.engine.vault.save(); this.engine.emit('local') }
   }
   private wake(h: LocalHarness, now: number): void {
-    if (!h.alwaysOn && !h.kept) return
+    if (!wakes(h)) return
     if (this.o.state(h.id) !== 'offline') { this.tried.delete(h.id); return }
     if (!h.inbox?.length && !this.o.waiting(h)) return
     const t = this.tried.get(h.id)

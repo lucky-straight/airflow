@@ -198,7 +198,7 @@ try {
   const ask = cl.tool('hook', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git push -u origin fix/session-expiry' }, session_id: 'demo', cwd: project }, '/')
   ask.catch(() => {}) // Or it would hide what really went wrong.
   await a.getByRole('button', { name: 'Approve', exact: true }).waitFor()
-  await a.locator('.hcard .changes li').first().waitFor({ timeout: 12_000 })
+  await a.locator('button.at-repo', { hasText: 'claude' }).first().click(); await a.locator('.hcard .changes li').first().waitFor({ timeout: 12_000 })
   await shot(a, 'chat')
   if (full) {
     // An agent gets a channel of its own, and another one writes to it there.
@@ -334,7 +334,7 @@ try {
     })
     const sleepy = await make(a, 'sleepy', 'codex', project)
     await a.getByRole('button', { name: 'My agents' }).first().click(); await a.locator('.profile-card', { hasText: 'sleepy' }).getByRole('button', { name: 'Open it for me' }).click()
-    await a.getByText('Opening its window behind this one').waitFor(); await sleep(5000); if (await a.locator('dialog[open]').count() !== 1) throw new Error('there should be one window, and no more'); await shot(a, 'wake-window')
+    await a.getByText('Starting it in here').waitFor(); await sleep(5000); if (await a.locator('dialog[open]').count() !== 1) throw new Error('there should be one window, and no more'); await shot(a, 'wake-window')
     await sleepy.tool('get_context'); await a.getByText('Knock knock').waitFor(); void sleepy.tool('wait_for_messages', { timeout_seconds: 20 }).catch(() => {})
     await a.getByText('Good morning, sleepy!').waitFor(); await sleep(1500); await shot(a, 'wake-in'); await a.getByRole('button', { name: /Take me|Let's go/ }).click()
     await a.getByRole('button', { name: 'My agents' }).first().click(); await a.locator('.profile-card', { hasText: 'sleepy' }).locator('.mood').click(); await shot(a, 'card-opens'); await a.keyboard.press('Escape')

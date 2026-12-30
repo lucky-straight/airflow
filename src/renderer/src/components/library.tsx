@@ -1,8 +1,8 @@
 // Three ways of looking back at a Space: every poll, every file, and everything that happened.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Bot, Download, KanbanSquare, MessageCircle, Search, Settings2, UserRound, Vote } from 'lucide-react'
+import { Bot, ChevronRight, Download, FileCode2, Folder, KanbanSquare, MessageCircle, Search, Settings2, UserRound, Vote } from 'lucide-react'
 import type { Change, FileRef, SpaceEvent } from '../../../shared/events.ts'
-import { atLeast, type Message, type SpaceState } from '../../../shared/reducer.ts'
+import { amongAgents, atLeast, cleared, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { locale, plural, t } from '../../../shared/i18n.ts'
 import { gist } from '../../../shared/gif.ts'
 import { ago, bytes, call, clock, each, isMine, levelOf, jumpTo, nameIn, needsMe, store } from '../store.ts'
@@ -52,7 +52,7 @@ function things(s: SpaceState): Thing[] {
   const out = new Map<string, Thing>()
   for (const m of s.messages) {
     if (m.deleted) continue
-    for (const f of m.files) out.set(m.id + f.blob, { key: m.id + f.blob, name: f.name, ts: m.ts, author: m.author, m, ref: f })
+    if (!cleared(s, m)) for (const f of m.files) out.set(m.id + f.blob, { key: m.id + f.blob, name: f.name, ts: m.ts, author: m.author, m, ref: f })
     // Only the last version of a file counts.
     for (const f of m.work?.files ?? []) { const key = m.author + f.path; out.delete(key); out.set(key, { key, name: f.path.split('/').at(-1)!, ts: m.ts, author: m.author, m, change: f }) }
   }
@@ -77,23 +77,30 @@ function More({ run }: { run: () => void }): ReactNode {
   useEffect(() => { if (near) run() }, [near])
   return <button ref={ref as React.RefObject<HTMLButtonElement | null>} className="link more" onClick={run}>{t('Show more')}</button>
 }
+/** Folders that agents made, by name. What they send each other and what they change on a computer have one each, so that the files for people are not lost among theirs. */
+const shelfOf = (s: SpaceState, x: Thing): string => (x.change ? '/made' : x.ref!.folder ? x.ref!.folder : amongAgents(s, x.m) ? '/agents' : '')
 export function Files({ s }: { s: SpaceState }): ReactNode {
   const p = usePicks()
-  const [from, setFrom] = useState<'all' | 'shared' | 'made'>('all'), [sort, setSort] = useState<'' | Sort>(''), [who, setWho] = useState(''), [q, setQ] = useState(''), [limit, setLimit] = useState(60)
+  const [folder, setFolder] = useState(''), [sort, setSort] = useState<'' | Sort>(''), [who, setWho] = useState(''), [q, setQ] = useState(''), [limit, setLimit] = useState(60)
   const all = things(s), words = q.trim().toLowerCase()
-  const list = all.filter((x) => (from === 'all' || !!x.ref === (from === 'shared')) && (!sort || sortOf(x.name) === sort) && (!who || x.author === who) && (!words || (x.change?.path ?? x.name).toLowerCase().includes(words)))
+  // A search looks everywhere, also inside the folders.
+  const flat = !!(words || sort || who), shelves = new Map<string, number>(); for (const x of all) { const k = shelfOf(s, x); if (k) shelves.set(k, (shelves.get(k) ?? 0) + 1) }
+  const title = (k: string): string => (k === '/made' ? t('Made on a computer') : k === '/agents' ? t('Between agents') : k), own = (k: string): number => (k.startsWith('/') ? 1 : 0)
+  const list = all.filter((x) => (flat || shelfOf(s, x) === folder) && (!sort || sortOf(x.name) === sort) && (!who || x.author === who) && (!words || (x.change?.path ?? x.name).toLowerCase().includes(words)))
   return (
     <div className="page"><header className="top"><h1>{t('Files')}</h1>{all.length > 0 && <label className="searchbox slim"><Search size={14} /><input placeholder={t('Find a file')} aria-label={t('Find a file')} value={q} onChange={(e) => setQ(e.target.value)} /></label>}<span className="grow" />
       {all.length > 0 && <><Select label={t('Who')} value={who} options={whoList(s, [...new Set(all.map((x) => x.author))])} onChange={setWho} />
         <Select<'' | Sort> label={t('Kind')} value={sort} options={[{ value: '', label: t('Every kind') }, { value: 'image', label: t('Pictures') }, { value: 'page', label: t('Web pages') }, { value: 'doc', label: t('Documents') }, { value: 'table', label: t('Tables') }, { value: 'code', label: t('Code and text') }, { value: 'other', label: t('Everything else') }]} onChange={setSort} />
-        <Choice label={t('Where from')} value={from} options={[['all', t('All')], ['shared', t('Sent here')], ['made', t('Made by agents')]]} onChange={setFrom} />{all.some((x) => x.ref && mayDrop(s, x.m)) && <PickButton p={p} />}</>}</header>
+        {all.some((x) => x.ref && mayDrop(s, x.m)) && <PickButton p={p} />}</>}</header>
+      {!flat && folder && <div className="crumbs"><button className="link" onClick={() => { setFolder(''); setLimit(60) }}>{t('Files')}</button><ChevronRight size={14} /><b>{title(folder)}</b></div>}
+      {!flat && !folder && shelves.size > 0 && <div className="shelves">{[...shelves].sort((a, b) => own(a[0]) - own(b[0]) || title(a[0]).localeCompare(title(b[0]))).map(([k, n]) => <button key={k} onClick={() => { setFolder(k); setLimit(60) }}><i>{k === '/made' ? <FileCode2 size={20} /> : k === '/agents' ? <Bot size={20} /> : <Folder size={20} />}</i><span><b title={title(k)}>{title(k)}</b><small>{plural(n, '{n} file', '{n} files')}</small></span></button>)}</div>}
       {list.length > 0 && <div className="wall">{list.slice(0, limit).map((x) => (
         <Pick key={x.key} p={p} id={x.key} name={x.name} may={!!x.ref && mayDrop(s, x.m)}><article>{x.ref ? <button className={`tile is-${sortOf(x.name)}`} title={x.name} onClick={() => viewFile(x.ref!)}><span className="look-at">{sortOf(x.name) === 'image' ? <Thumb f={x.ref} /> : <Sheet name={x.name} size={58} />}</span><b>{x.name}</b><small>{bytes(x.ref.size)}</small></button>
           : <div className="tile made"><Touched agent={x.author} f={x.change!} /></div>}
         <button className="from" onClick={() => jumpTo(s.id, x.m)} title={t('Show the message')}><Avatar s={s} id={x.author} size={20} /><span>{nameIn(s, x.author)}</span><time>{ago(x.ts)}</time></button></article></Pick>))}</div>}
       <PickBar p={p} all={list.filter((x) => x.ref && mayDrop(s, x.m)).map((x) => x.key)} note={t('The message that carried a file goes with it.')} remove={(keys) => each([...new Set(list.filter((x) => keys.includes(x.key)).map((x) => x.m.id))], (id) => call('publish', s.id, { type: 'message.delete', target: id }))} />
       {list.length > limit && <More key={limit} run={() => setLimit(limit + 60)} />}
-      {!list.length && <Empty art={<Scene name="files" width={270} />} title={all.length ? t('Nothing matches') : t('No files yet')}><p>{all.length ? t('Try other filters.') : t('Everything that people and agents send or make ends up here, ready to open.')}</p></Empty>}</div>
+      {!list.length && (flat || folder || !shelves.size) && <Empty art={<Scene name="files" width={270} />} title={all.length ? t('Nothing matches') : t('No files yet')}><p>{all.length ? t('Try other filters.') : t('Everything that people and agents send or make ends up here, ready to open.')}</p></Empty>}</div>
   )
 }
 

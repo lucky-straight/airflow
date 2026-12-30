@@ -4,7 +4,7 @@ import { Bot, Hash, Lock, MessageCircle } from 'lucide-react'
 import type { Access, From, Level, Perm, Role, RoomRules } from '../../../shared/events.ts'
 import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, levelIn, worksIn, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, channelsOf, each, groupsOf, isMine, nameIn, openChannel, show, store, toast, useStore } from '../store.ts'
+import { act, agentsOf, aroundOf, call, channelsOf, each, groupsOf, isMine, nameIn, openChannel, show, store, toast, useStore } from '../store.ts'
 import { placed } from './connect.tsx'
 import { Scene } from './art.tsx'
 import { Avatar, Button, Choice, Dialog, Empty, Field, Logo, ROLE, Select, Sure, Toggle } from './ui.tsx'
@@ -27,7 +27,7 @@ export function PersonWindow({ s, id, onClose }: { s: SpaceState; id: string; on
   useStore()
   const m = s.members[id], mine = isMine(id), boss = below(s, id), owner = s.owner === store.me!.id
   if (!m?.active) return null
-  const rooms = channelsOf(s).filter((c) => !c.agents), over = RANK.indexOf(m.role) >= RANK.indexOf('admin')
+  const there = aroundOf(id), rooms = channelsOf(s).filter((c) => !c.agents), over = RANK.indexOf(m.role) >= RANK.indexOf('admin')
   const usual = (k: Perm): boolean => atLeast(s, id, s.settings.perms[k] ?? DEFAULT_SETTINGS.perms[k]!)
   type Say = 'role' | 'yes' | 'no'
   const save = (perms: typeof m.perms, write: boolean | undefined): void => void act(call('publish', s.id, { type: 'member.perms', user: id, perms, ...(write === undefined ? {} : { write }) }))
@@ -36,7 +36,7 @@ export function PersonWindow({ s, id, onClose }: { s: SpaceState; id: string; on
   const writes = RANK.indexOf(m.role) >= RANK.indexOf(s.settings.write ?? 'guest')
   return (
     <Dialog size={boss ? 'steps' : undefined} title={mine ? t('That\'s you') : m.name} onClose={onClose}>
-      <div className="person"><Avatar s={s} id={id} size={72} /><div><h2>{m.name}</h2><p><span className={`role ${m.role}`}>{t(ROLE[m.role])}</span></p></div><span className="grow" />
+      <div className="person"><Avatar s={s} id={id} size={72} /><div><h2>{m.name}</h2><p><span className={`role ${m.role}`}>{t(ROLE[m.role])}</span>{!mine && there.state !== 'offline' && <small className={`there ${there.state}`}><i />{there.label}</small>}</p></div><span className="grow" />
         {!mine && <Button kind="primary" run={async () => { const x = await call<string>('openLink', id); onClose(); openChannel(x, null) }}><MessageCircle size={15} />{t('Text them')}</Button>}</div>
       {boss && <>
         <Field label={t('Role')}><Select<string> label={t('Role of {name}', { name: m.name })} value={m.role} options={ROLES.filter(([r]) => owner || r !== 'admin').map(([r, text]) => ({ value: r, label: t(ROLE[r]), hint: t(text) }))} onChange={(r) => void act(call('setRole', s.id, id, r))} /></Field>

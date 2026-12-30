@@ -23,7 +23,7 @@ export function Newcomer({ s, team, onClose }: { s: SpaceState; team: string; on
   const roleOf = (now: SpaceState, id: string): Skill | undefined => Object.values(now.skills).find((x) => x.kind === 'context' && x.agents?.length === 1 && x.agents[0] === id && partsIn(x.text).length > 0)
   const [lead, setLead] = useState(() => chiefOf(crew.flatMap((h) => { const r = roleOf(s, h.id); return r ? [{ id: h.id, name: h.config.name, text: r.text }] : [] })) ?? mine[0]?.id ?? ''), chief = mine.find((h) => h.id === lead) ?? mine[0]
   const [who, setWho] = useState(''), [name, setName] = useState(''), [topic, setTopic] = useState(''), [chat, setChat] = useState<Found | null>(null), [picking, setPicking] = useState(false)
-  const [p, setP] = useState<Project | null>(null), [brief, setBrief] = useState(''), [policy, setPolicy] = useState<Policy>(chief?.config.policy ?? DEFAULT_POLICY), [obey, setObey] = useState<HarnessConfig['instruct']>(chief?.config.instruct ?? 'owner'), [always, setAlways] = useState(!!me!.harnesses.find((h) => h.id === chief?.id)?.alwaysOn)
+  const [p, setP] = useState<Project | null>(null), [brief, setBrief] = useState(''), [policy, setPolicy] = useState<Policy>(chief?.config.policy ?? DEFAULT_POLICY), [obey, setObey] = useState<HarnessConfig['instruct']>(chief?.config.instruct ?? 'owner'), [always, setAlways] = useState(me!.harnesses.find((h) => h.id === chief?.id)?.alwaysOn !== false)
   // What is already done stays done, so trying again goes on from there.
   const room = useRef(''), hired = useRef<{ id: string; sort?: Desk['sort']; said: string } | null>(null), [busy, setBusy] = useState(false), [over, setOver] = useState(false), [error, setError] = useState('')
   useEffect(() => {

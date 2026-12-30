@@ -3,7 +3,7 @@ import { Check, ChevronDown, Copy, ExternalLink, GripVertical, ListChecks, Maxim
 import type { SpaceState } from '../../../shared/reducer.ts'
 import type { HarnessLive } from '../../../shared/events.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { act, call, isMine, store, toast, WEB } from '../store.ts'
+import { act, aroundOf, call, isMine, store, toast, WEB } from '../store.ts'
 
 const logos = import.meta.glob<string>('../assets/harness/*.webp', { eager: true, query: '?url', import: 'default' })
 export const Logo = ({ kind, size = 28 }: { kind: string; size?: number }): ReactNode => {
@@ -42,6 +42,11 @@ export function Avatar({ s, id, size = 28 }: { s: SpaceState | null; id: string;
   const h = s?.harnesses[id]
   if (h) return <Logo kind={h.config.kind} size={size} />
   return <Face id={id} avatar={isMine(id) ? store.me!.avatar : s?.members[id]?.avatar} size={size} />
+}
+/** A face with a dot that says whether its person is around. Nothing when they are not, or keep it for themselves. */
+export function Around({ id, children }: { id: string; children: ReactNode }): ReactNode {
+  const { state, label } = aroundOf(id)
+  return <span className="around" title={state === 'offline' ? undefined : label}>{children}{state !== 'offline' && <i className={state} role="img" aria-label={label} />}</span>
 }
 export function TeamMark({ name, id, avatar, size = 30 }: { name: string; id: string; avatar?: string | null; size?: number }): ReactNode {
   const box = { width: size, height: size, borderRadius: size * 0.28 }
@@ -214,9 +219,9 @@ export function usePicks(): Picks {
 export const PickButton = ({ p }: { p: Picks }): ReactNode => <button type="button" className="button" aria-pressed={p.on} onClick={() => (p.on ? p.stop() : p.start())}><ListChecks size={15} />{p.on ? t('Done') : t('Select')}</button>
 /** Something that can be picked. While picking, a click anywhere on it only picks it. */
 export function Pick({ p, id, name, may = true, children }: { p: Picks; id: string; name: string; may?: boolean; children: ReactNode }): ReactNode {
-  if (!p.on) return children
-  const on = p.ids.includes(id)
-  return <div className={`pick ${on ? 'on' : ''} ${may ? '' : 'no'}`}><div inert>{children}</div><button type="button" role="checkbox" aria-checked={on} aria-label={name} title={may ? name : t('You can\'t touch this one')} disabled={!may} onClick={() => p.flip(id)}><i>{on && <Check size={13} strokeWidth={3.5} />}</i></button></div>
+  const on = p.on && p.ids.includes(id)
+  // The box around it is always there: with a new one everything inside would be drawn again, and blink.
+  return <div className={p.on ? `pick ${on ? 'on' : ''} ${may ? '' : 'no'}` : 'unpicked'}><div inert={p.on}>{children}</div>{p.on && <button type="button" role="checkbox" aria-checked={on} aria-label={name} title={may ? name : t('You can\'t touch this one')} disabled={!may} onClick={() => p.flip(id)}><i>{on && <Check size={13} strokeWidth={3.5} />}</i></button>}</div>
 }
 /** What can be done with the picked ones. `all` are those on the page that this person may touch. */
 export function PickBar({ p, all, remove, ask = t('Delete'), note, children }: { p: Picks; all: string[]; remove?: (ids: string[]) => Promise<unknown>; ask?: string; note?: string; children?: ReactNode }): ReactNode {

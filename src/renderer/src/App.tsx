@@ -2,8 +2,8 @@ import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ComponentTy
 import { AtSign, BookOpen, Bot, ChevronDown, ChevronLeft, Files as FilesIcon, FolderGit2, FolderPlus, Hash, Inbox, KanbanSquare, Link2, Lock, MessageCircle, Pencil, ScrollText, Plug, Plus, Search, Settings, UserPlus, Users, Vote, WandSparkles } from 'lucide-react'
 import { activeMembers, atLeast, can, has, type SpaceState } from '../../shared/reducer.ts'
 import { t } from '../../shared/i18n.ts'
-import { act, agentsOf, ago, call, changed, channelsOf, columnOf, conversations, go, goBack, groupsOf, homeOf, isMine, isRequest, levelOf, liveOf, moodOf, moveChannel, nameIn, narrow, needsMe, openChannel, openRooms, orderSpaces, peerOf, pref, publish, roomOf, scan, sectionsOf, setPref, show, spaceName, store, spacesOf, unread, useStore, type Conversation } from './store.ts'
-import { AppMark, Avatar, Bones, Button, CopyLine, Dialog, Dot, Edge, Empty, Face, Field, InApp, Logo, moved, ROLE, Switch, TeamMark } from './components/ui.tsx'
+import { act, agentsOf, ago, call, changed, channelsOf, columnOf, conversations, cooks, go, goBack, groupsOf, homeOf, isMine, isRequest, levelOf, liveOf, moodOf, moveChannel, nameIn, narrow, needsMe, openChannel, openRooms, orderSpaces, peerOf, pref, publish, roomOf, scan, sectionsOf, setPref, show, spaceName, store, spacesOf, squadOf, teamOf, unread, useStore, type Conversation } from './store.ts'
+import { AppMark, Around, Avatar, Bones, Button, CopyLine, Dialog, Dot, Edge, Empty, Face, Field, InApp, Logo, moved, ROLE, Switch, TeamMark } from './components/ui.tsx'
 import { Crew, Scene } from './components/art.tsx'
 import { Jump } from './components/jump.tsx'
 import { UpdateCard } from './components/update.tsx'
@@ -64,11 +64,13 @@ export function App(): ReactNode {
   useEffect(() => { if (me) (window.requestIdleCallback ?? setTimeout)(() => { for (const l of loads) void l(); void scan() }, { timeout: 4000 }) }, [!!me])
   useEffect(() => {
     const key = (e: KeyboardEvent): void => { if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && store.me && !store.fresh && (store.jump || !document.querySelector('dialog[open], .tour'))) { e.preventDefault(); show({ jump: !store.jump }) } }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    // A file let go outside of a chat would open in the place of the whole app.
+    const stray = (e: DragEvent): void => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }
+    window.addEventListener('keydown', key); window.addEventListener('dragover', stray); window.addEventListener('drop', stray)
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('dragover', stray); window.removeEventListener('drop', stray) }
   }, [])
   const waiting = me ? conversations() : []
-  const badge = waiting.reduce((n, c) => n + (c.space.kind === 'dm' ? c.unread : c.decisions), 0)
+  const badge = waiting.reduce((n, c) => n + Math.max(c.unread, c.decisions), 0)
   useEffect(() => { if (me) void call('badge', badge).catch(() => {}) }, [badge, !!me])
   // A new account starts in its own place, not in an empty inbox.
   const home = me ? homeOf() : undefined
@@ -126,7 +128,7 @@ export function App(): ReactNode {
     </div>
   )
 }
-const Toast = ({ t: x }: { t: typeof store.toast }): ReactNode => <div className={`toast ${x ? 'on' : ''} ${x?.bad ? 'bad' : ''}`} role="status">{x?.text}</div>
+const Toast = ({ t: x }: { t: typeof store.toast }): ReactNode => <div className={`toast ${x ? 'on' : ''} ${x?.bad ? 'bad' : ''}`} role="status"><span>{x?.text}</span></div>
 
 function Titlebar({ s }: { s?: SpaceState }): ReactNode {
   const { status, view, me } = useStore(), away = me!.cloud && status !== 'online'
@@ -183,7 +185,7 @@ function Rail({ waiting }: { waiting: Conversation[] }): ReactNode {
       {spot(t('Inbox'), view.at === 'inbox', () => go({ at: 'inbox', filter: 'all', open: null }, true), <MessageCircle size={21} />, { badge: mine })}
       {spot(t('My agents'), view.at === 'harnesses', () => go({ at: 'harnesses' }), <Plug size={21} />)}
       <hr />
-      {list.map((s) => <div key={s.id} data-space className={`spot ${held === s.id ? 'held' : ''}`}><i className={view.at === 'space' && view.space === s.id ? 'on' : count(s.id) ? 'dot' : ''} /><button className="pic" title={s.name} aria-label={s.name} aria-current={view.at === 'space' && view.space === s.id} {...on(s.id)} onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: null }, true)}><TeamMark name={s.name} id={s.id} avatar={s.avatar} size={44} /></button></div>)}
+      {list.map((s) => <div key={s.id} data-space className={`spot ${held === s.id ? 'held' : ''}`}><i className={view.at === 'space' && view.space === s.id ? 'on' : count(s.id) ? 'dot' : ''} /><button className="pic" title={s.name} aria-label={s.name} aria-current={view.at === 'space' && view.space === s.id} {...on(s.id)} onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: null }, true)}><TeamMark name={s.name} id={s.id} avatar={s.avatar} size={44} /></button>{count(s.id) > 0 && <em>{count(s.id) > 99 ? '99+' : count(s.id)}</em>}</div>)}
       {spot(t('Create or join a Space'), false, () => show({ add: true }), <Plus size={21} />, { className: 'plus' })}
     </nav>
   )
@@ -219,6 +221,14 @@ function Section({ id, title, add, addLabel, children, more, drop, badge }: { id
 }
 const Nudge = ({ onClick, icon, children }: { onClick: () => void; icon: ReactNode; children: ReactNode }): ReactNode => <button className="nudge" onClick={onClick}>{icon}{children}</button>
 
+/** Agents in a list at the side. Those of a team stay under its name, and a press folds them away. */
+function Mates({ id, list, onOpen }: { id: string; list: { id: string; name: string; kind: string; team: string | null }[]; onOpen: (id: string) => void }): ReactNode {
+  const teams = [...new Set(list.flatMap((h) => h.team ?? []))], one = (h: (typeof list)[0]): ReactNode => <Item key={h.id} onClick={() => onOpen(h.id)} icon={<Logo kind={h.kind} size={22} />} end={<span title={moodOf(h.id).hint}><Dot state={moodOf(h.id).state} /></span>}>{h.name}</Item>
+  return <>{teams.map((team) => {
+    const crew = list.filter((h) => h.team === team), key = `mates-${id}-${team}`, open = pref(key, true), busy = crew.filter((h) => moodOf(h.id).state === 'working').length
+    return <div key={team} className={`mates ${open ? 'open' : ''}`}><button className="item" aria-expanded={open} title={team} onClick={() => setPref(key, !open)}><ChevronDown size={14} /><span>{team}</span><em>{busy ? t('{n} of {all} busy', { n: busy, all: crew.length }) : crew.length}</em></button>{open && <div>{crew.map(one)}</div>}</div>
+  })}{list.filter((h) => !h.team).map(one)}</>
+}
 function HomeSide({ list }: { list: Conversation[] }): ReactNode {
   const { view, me } = useStore()
   const filter = view.at === 'inbox' ? view.filter : null
@@ -230,8 +240,8 @@ function HomeSide({ list }: { list: Conversation[] }): ReactNode {
       <Item on={filter === 'all'} onClick={() => pick('all')} icon={<Inbox size={17} />} count={list.reduce((n, c) => n + c.unread, 0)}>{t('All chats')}</Item>
       <Item on={filter === 'mentions'} onClick={() => pick('mentions')} icon={<AtSign size={17} />}>{t('Mentions')}</Item>
       <Item on={filter === 'decisions'} onClick={() => pick('decisions')} icon={<Vote size={17} />} count={list.reduce((n, c) => n + c.decisions, 0)}>{t('Up to you')}</Item>
-      <Section id="my-agents" title={t('My agents')} add={me!.harnesses.length ? plug : undefined} addLabel={t('Plug in an agent')}>{me!.harnesses.map((h) => <Item key={h.id} onClick={() => openAgent(h.id)} icon={<Logo kind={h.kind} size={22} />} end={<span title={moodOf(h.id).hint}><Dot state={moodOf(h.id).state} /></span>}>{h.name}</Item>)}{!me!.harnesses.length && <Nudge onClick={plug} icon={<Plug size={15} />}>{t('Plug in an agent')}</Nudge>}</Section>
-      <Section id="friends" title={t('Friends')} add={direct.length ? add : undefined} addLabel={t('Add a friend')}>{direct.map((c) => <Item key={c.space.id} strong={c.unread > 0} on={view.at === 'inbox' && view.open?.space === c.space.id} onClick={() => openChannel(c.space.id, c.channel)} icon={<Avatar s={c.space} id={peerOf(c.space)} size={22} />} count={isRequest(c.space) ? t('new') : c.unread}>{spaceName(c.space)}</Item>)}{!direct.length && <Nudge onClick={add} icon={<UserPlus size={15} />}>{t('Add a friend')}</Nudge>}</Section>
+      <Section id="friends" title={t('Friends')} add={direct.length ? add : undefined} addLabel={t('Add a friend')}>{direct.map((c) => <Item key={c.space.id} strong={c.unread > 0} on={view.at === 'inbox' && view.open?.space === c.space.id} onClick={() => openChannel(c.space.id, c.channel)} icon={<Around id={peerOf(c.space)}><Avatar s={c.space} id={peerOf(c.space)} size={22} /></Around>} count={isRequest(c.space) ? t('new') : c.unread}>{spaceName(c.space)}</Item>)}{!direct.length && <Nudge onClick={add} icon={<UserPlus size={15} />}>{t('Add a friend')}</Nudge>}</Section>
+      <Section id="my-agents" title={t('My agents')} add={me!.harnesses.length ? plug : undefined} addLabel={t('Plug in an agent')}><Mates id="mine" list={me!.harnesses.map((h) => ({ id: h.id, name: h.name, kind: h.kind, team: teamOf(h.id) }))} onOpen={(id) => openAgent(id)} />{!me!.harnesses.length && <Nudge onClick={plug} icon={<Plug size={15} />}>{t('Plug in an agent')}</Nudge>}</Section>
     </div></>
   )
 }
@@ -248,9 +258,9 @@ function InboxView({ list, quests }: { list: Conversation[]; quests: ReactNode }
     <div className="split" style={{ '--convs-w': `${wide.width}px` } as React.CSSProperties}>
       <div className="convs"><Edge label={t('Width of the chats')} on=".split" name="--convs-w" {...wide} /><header className="top"><label className="searchbox"><Search size={15} /><input placeholder={t('Find a chat or a message')} aria-label={t('Search')} value={search} onChange={(e) => setSearch(e.target.value)} /></label></header>
         <div className="scroll">{shown.map((c) => {
-          const s = c.space, busy = Object.values(s.harnesses).some((h) => h.active && liveOf(h.id)?.state === 'working' && liveOf(h.id)?.channel === c.channel)
+          const s = c.space, busy = Object.values(s.harnesses).some((h) => h.active && cooks(liveOf(h.id), c.channel))
           return <button key={c.channel} className={`conv ${c.unread ? 'strong' : ''}`} aria-current={room === c.channel} onClick={() => go({ ...view, open: { space: s.id, channel: c.channel } })}>
-            {s.kind === 'dm' ? <Avatar s={s} id={peerOf(s)} size={40} /> : <TeamMark name={s.name} id={s.id} avatar={s.avatar} size={40} />}
+            {s.kind === 'dm' ? <Around id={peerOf(s)}><Avatar s={s} id={peerOf(s)} size={40} /></Around> : <TeamMark name={s.name} id={s.id} avatar={s.avatar} size={40} />}
             <span className="txt"><b>{s.kind === 'dm' ? spaceName(s) : <>#{s.channels[c.channel].name} <span>{s.name}</span></>}</b><small>{c.last ? `${s.kind === 'team' || isMine(c.last.author) ? `${isMine(c.last.author) ? t('You') : nameIn(s, c.last.author)}: ` : ''}${gist(c.last.text) || c.last.files[0]?.name}` : t('Nothing here yet, say hi')}</small></span>
             <span className="end"><time>{c.last && ago(c.last.ts)}</time>{c.decisions ? <Dot state="pending" /> : busy ? <Dot state="working" /> : c.unread ? <em>{c.unread > 99 ? '99+' : c.unread}</em> : null}</span></button>
         })}
@@ -284,8 +294,7 @@ function TeamSide({ s, onSettings, onInvite }: { s: SpaceState; onSettings: () =
   const plug = can(s, me, 'addHarness') ? (): void => show({ connect: { space: s.id } }) : undefined, invite = can(s, me, 'invite') ? onInvite : undefined
   const part = (id: string): ReactNode => {
     if (id === 'channels') return <Section id="channels" title={t('Channels')} drop={groups.length ? under(null) : undefined} add={edits ? () => setChannel('people') : undefined} addLabel={t('New channel')} more={edits && rooms.length > 1 ? { icon: <FolderPlus size={15} />, label: t('New group'), run: () => setGroup('') } : undefined}>{rooms.filter((c) => !c.group).map(room)}</Section>
-    if (id === 'backstage') return (has(s, 'backstage') || has(s, 'board')) && <Section id="backstage" title={t('Agents only')} add={has(s, 'backstage') && edits ? () => setChannel('agents') : undefined} addLabel={t('New channel for agents')}>{has(s, 'backstage') && quiet.filter((c) => !c.group).map(room)}{has(s, 'board') && <Item on={view.tab === 'board'} onClick={() => tab('board')} icon={<KanbanSquare size={17} />} count={doing}>{t('Board')}</Item>}</Section>
-    if (id === 'agents') return <Section id="agents" title={t('Agents')} add={agents.length ? plug : undefined} addLabel={t('Plug in an agent')}>{agents.map((h) => <Item key={h.id} onClick={() => openAgent(h.id, s.id)} icon={<Logo kind={h.config.kind} size={22} />} end={<span title={moodOf(h.id).hint}><Dot state={moodOf(h.id).state} /></span>}>{h.config.name}</Item>)}{!agents.length && (plug ? <Nudge onClick={plug} icon={<Plug size={15} />}>{t('Plug in an agent')}</Nudge> : <p className="hint">{t('None yet')}</p>)}</Section>
+    if (id === 'agents') return <Section id="agents" title={t('Agents')} add={agents.length ? plug : undefined} addLabel={t('Plug in an agent')} more={has(s, 'backstage') && edits ? { icon: <FolderPlus size={15} />, label: t('New channel for agents'), run: () => setChannel('agents') } : undefined}>{has(s, 'backstage') && quiet.filter((c) => !c.group).map(room)}<Mates id={s.id} list={agents.map((h) => ({ id: h.id, name: h.config.name, kind: h.config.kind, team: squadOf(h) }))} onOpen={(id) => openAgent(id, s.id)} />{!agents.length && (plug ? <Nudge onClick={plug} icon={<Plug size={15} />}>{t('Plug in an agent')}</Nudge> : <p className="hint">{t('None yet')}</p>)}</Section>
     if (id === 'people') return <Section id="people" title={t('People')} add={people.length > 1 ? invite : undefined} addLabel={t('Invite people')}>{people.map((m) => <Item key={m.id} onClick={() => openPerson(s.id, m.id)} icon={<Avatar s={s} id={m.id} size={22} />} count={isMine(m.id) ? t('you') : m.role === 'member' ? undefined : t(ROLE[m.role])}>{m.name}</Item>)}{people.length === 1 && invite && <Nudge onClick={invite} icon={<UserPlus size={15} />}>{t('Bring a friend')}</Nudge>}</Section>
     const g = id.slice(2), list = [...rooms, ...(has(s, 'backstage') ? quiet : [])].filter((c) => c.group === g), news = list.reduce((n, c) => n + (c.agents ? 0 : unread(s, c.id)), 0);
     return list.length > 0 && <Section key={g} id={`group-${s.id}-${g}`} title={g} drop={under(g)} badge={news} add={edits ? () => { setInside(g); setChannel('people') } : undefined} addLabel={t('New channel in {name}', { name: g })} more={edits ? { icon: <Pencil size={13} />, label: t('Change the group {name}', { name: g }), run: () => setGroup(g) } : undefined}>{list.map(room)}</Section>
@@ -294,6 +303,7 @@ function TeamSide({ s, onSettings, onInvite }: { s: SpaceState; onSettings: () =
     <><header className="top"><button className="team" title={t('Space settings')} onClick={onSettings}><h1>{s.name}</h1><ChevronDown size={16} /></button>{invite && <button className="icon" title={t('Invite people')} aria-label={t('Invite people to this Space')} onClick={invite}><UserPlus size={17} /></button>}</header><div className="scroll">
       {store.errors[s.id] && <p className="alert">{store.errors[s.id]}</p>}
       <Item on={view.tab === 'harnesses'} onClick={() => tab('harnesses')} icon={<Plug size={17} />}>{t('Agents')}</Item>
+      {has(s, 'board') && <Item on={view.tab === 'board'} onClick={() => tab('board')} icon={<KanbanSquare size={17} />} count={doing}>{t('Board')}</Item>}
       {has(s, 'skills') && <Item on={view.tab === 'skills'} onClick={() => tab('skills')} icon={<WandSparkles size={17} />}>{t('Skills and roles')}</Item>}
       {has(s, 'wiki') && <Item on={view.tab === 'wiki'} onClick={() => tab('wiki')} icon={<BookOpen size={17} />}>{t('Wiki')}</Item>}
       {has(s, 'repos') && <Item on={view.tab === 'repos'} onClick={() => tab('repos')} icon={<FolderGit2 size={17} />}>{t('Repos')}</Item>}

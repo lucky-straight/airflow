@@ -11,6 +11,8 @@ import type { LocalHarness } from './keep.ts'
 
 const OFFLINE_AFTER = 15 * 60_000
 const TELL_EVERY = 500
+/** How long people go on seeing that an agent waits for the others, when nobody works on it any more, and at most. */
+const PATIENCE = 180_000, GIVE_UP = 1_800_000
 /** Nobody works there, so its files are looked at less often. */
 const CALM = 20_000
 /** `owner/name` of a GitHub address, in any of the ways git writes it. */
@@ -24,6 +26,9 @@ interface Runtime {
   /** How far its own record was read. */
   mark: Mark | null; readAt: number; log: string | null; logAt: number
   halted: boolean; session: string | null; replaced: Set<string>; repoAt: number; treeAt: number; /** The last time it had something to do. */ busyAt: number
+  /** People who still wait for its answer, by channel. `asked`: when it last wrote to other agents about it, and `on` is who. */
+  owes: Map<string, { since: number; said: boolean; asked: number; on: string[] }>
+  /** It made room in its memory, and nobody was told yet. */ fresh: boolean
   live: HarnessLive; seen: number; waits: number; asks: number; sent: string; sentAt: number; toldAt: number; telling?: NodeJS.Timeout; transcript: { path: string; offset: number; lastId: string; last: number } | null
 }
 const sign = (f: HarnessLive['files'][number]): string => `${f.status} ${f.add} ${f.del}`
@@ -55,7 +60,7 @@ export class Monitor {
   private rt(id: string): Runtime {
     let r = this.map.get(id)
     if (!r) {
-      r = { live: { type: 'harness', harness: id, state: 'offline', text: '', channel: null, branch: null, files: [], usage: null, steps: [], since: null }, trace: [], before: new Map(), touched: new Set(), own: new Set(this.engine.data.harnesses.find((h) => h.id === id)?.own), hands: new Set(), ran: false, mark: null, readAt: 0, log: null, logAt: 0, halted: false, session: null, replaced: new Set(), repoAt: 0, treeAt: 0, busyAt: Date.now(), seen: 0, waits: 0, asks: 0, sent: '', sentAt: 0, toldAt: 0, transcript: null }
+      r = { live: { type: 'harness', harness: id, state: 'offline', text: '', channel: null, branch: null, files: [], usage: null, steps: [], since: null }, trace: [], before: new Map(), touched: new Set(), own: new Set(this.engine.data.harnesses.find((h) => h.id === id)?.own), hands: new Set(), ran: false, mark: null, readAt: 0, log: null, logAt: 0, halted: false, session: null, replaced: new Set(), repoAt: 0, treeAt: 0, busyAt: Date.now(), seen: 0, waits: 0, asks: 0, owes: new Map(), fresh: false, sent: '', sentAt: 0, toldAt: 0, transcript: null }
       this.map.set(id, r)
     }
     return r
@@ -66,7 +71,7 @@ export class Monitor {
   /** Here, and going to read what is written to it. */
   awake(id: string): boolean { return ['listening', 'working', 'waiting'].includes(this.whereabouts(id)?.state ?? 'offline') }
   /** Since when it has had nothing to do, whether it listens or not. Null while it works or waits for a decision. */
-  free(id: string): number | null { const r = this.rt(id); return r.live.state === 'working' || r.live.state === 'waiting' ? null : r.busyAt }
+  free(id: string): number | null { const r = this.rt(id); return r.live.state === 'working' || r.live.state === 'waiting' || r.owes.size ? null : r.busyAt }
   /** Its program was closed, and we know it for sure. */
   gone(id: string): void { const r = this.rt(id); if (!r.waits && !r.asks) { r.seen = Math.min(r.seen, Date.now() - OFFLINE_AFTER); this.set(id, { state: 'offline', text: '' }) } }
   /** When it last talked to us since the app was opened. Zero if it never did. */
@@ -82,6 +87,23 @@ export class Monitor {
     const r = this.rt(id)
     r.treeAt = 0; r.halted = false; r.ran = false; r.trace = []; r.touched.clear(); r.before = new Map(r.live.files.map((f) => [f.path, sign(f)])); r.live.steps = []
     this.set(id, { state: 'working', text: '', channel, side }, Date.now())
+  }
+  /** Somebody waits for an answer in this channel. It stays so while the agent asks its colleagues, or does something else first. */
+  owe(id: string, channel: string): void { const { owes } = this.rt(id); owes.set(channel, { since: owes.get(channel)?.since ?? Date.now(), said: false, asked: 0, on: [] }) }
+  /** It wrote to the people of a channel, or to other agents. Whoever asks its colleagues is not done yet, also after an "on it". */
+  spoke(id: string, to: string | { agents: string[] }): void {
+    const owes = this.rt(id).owes
+    if (typeof to === 'string') { const o = owes.get(to); if (o) { o.said = true; o.asked = 0 } } else for (const o of owes.values()) { o.said = false; o.asked = Date.now(); o.on = to.agents }
+  }
+  /** It comes back to listen: only what it asked other agents about is still open. */
+  rest(id: string): void { const { owes } = this.rt(id); for (const [c, o] of owes) if (o.said || !o.asked) owes.delete(c) }
+  /** The turn is over. A call of ours that is still open somewhere means that it listens. */
+  idle(id: string): void { this.set(id, { state: this.rt(id).waits ? 'listening' : 'idle', text: '' }) }
+  /** Nobody waits forever: an answer that does not come is forgotten once the others have stopped working on it. */
+  private forgive(id: string): void {
+    const r = this.rt(id), now = Date.now()
+    if (r.live.state === 'working' || r.live.state === 'waiting') return
+    for (const [c, o] of r.owes) { const quiet = now - Math.max(o.asked, r.busyAt); if (o.asked ? now - o.asked > GIVE_UP || (quiet > PATIENCE && !o.on.some((x) => ['working', 'waiting'].includes(this.whereabouts(x)?.state ?? 'offline'))) : quiet > 60_000) r.owes.delete(c) }
   }
   step(id: string, s: Step, path?: string): void {
     const r = this.rt(id)
@@ -102,7 +124,7 @@ export class Monitor {
     r.trace = []; r.touched.clear(); r.before = new Map(r.live.files.map((f) => [f.path, sign(f)]))
     return w.steps.length || w.files.length ? w : undefined
   }
-  halt(id: string): void { const r = this.rt(id); r.halted = true; this.set(id, { text: '' }) }
+  halt(id: string): void { const r = this.rt(id); r.halted = true; r.owes.clear(); this.set(id, { text: '' }) }
   halted(id: string): boolean { return this.rt(id).halted }
   /** Notes which session is talking. False when another one took its place. */
   session(id: string, session: unknown): boolean {
@@ -116,7 +138,7 @@ export class Monitor {
   replace(id: string): void {
     const r = this.rt(id)
     if (r.session) r.replaced.add(r.session)
-    r.session = null
+    r.session = null; r.owes.clear()
     this.engine.emit('replaced', id)
   }
   /** The program hung up while it was listening. If it does not come back soon, it was closed. */
@@ -126,6 +148,7 @@ export class Monitor {
     if (patch.text !== undefined) patch.text = patch.text.slice(0, 300)
     if ([r.live.state, patch.state].some((x) => x === 'working' || x === 'waiting')) r.busyAt = Date.now()
     Object.assign(r.live, patch)
+    if (patch.state === 'offline') r.owes.clear()
     if (since) r.live.since = since; else if (patch.state && patch.state !== 'working' && patch.state !== 'waiting') { r.live.since = null; r.live.steps = [] }
     this.flush(id)
   }
@@ -142,12 +165,17 @@ export class Monitor {
     }
   }
   usage(id: string, u: Partial<Usage>): void {
-    const r = this.rt(id)
+    const r = this.rt(id), had = r.live.usage?.context
+    // Whatever program it is, this much of its memory is freed only when it is summed up or started over.
+    if (typeof had === 'number' && typeof u.context === 'number' && had >= 50 && u.context <= had / 2) r.fresh = true
     r.live.usage = { tokens: 0, model: null, context: null, limits: [], ...r.live.usage, ...u }
     this.flush(id)
   }
+  /** Whether it has forgotten the details of what came before. Told once. */
+  startsFresh(id: string): boolean { const r = this.rt(id), was = r.fresh; r.fresh = false; return was }
   private flush(id: string): void {
     const r = this.rt(id)
+    r.live.owes = r.owes.size ? [...r.owes].slice(-10).map(([channel, o]) => ({ channel, since: o.since })) : undefined
     const text = JSON.stringify(r.live)
     if (text === r.sent && Date.now() - r.sentAt < 20_000) return
     r.sent = text; r.sentAt = Date.now()
@@ -159,7 +187,7 @@ export class Monitor {
   private tell(id: string): void {
     const r = this.rt(id)
     // What happens in a channel that is not for everybody is not told to everybody.
-    const homes = this.engine.homes(id), hush = homes.some(({ space }) => [r.live.channel, r.live.side].some((c) => space.state.channels[c ?? '']?.access))
+    const homes = this.engine.homes(id), hush = homes.some(({ space }) => [r.live.channel, r.live.side, ...r.owes.keys()].some((c) => space.state.channels[c ?? '']?.access))
     for (const { space } of homes) {
       const cfg = space.state.harnesses[id].config
       this.engine.cast(space.id, {
@@ -185,7 +213,7 @@ export class Monitor {
         // Those in the same repository were all looked at with the first one.
         const root = h.dir ? this.roots.get(h.dir)?.root : null
         if (h.dir && Date.now() >= r.treeAt && !(root && looked.has(root))) { const from = Date.now(); await this.readTree(h).catch(() => { r.live.branch = null; r.live.files = [] }); r.treeAt = Date.now() + Math.max(r.live.state === 'working' ? 0 : CALM, Math.min(60_000, (Date.now() - from) * 20)); const now = this.roots.get(h.dir)?.root; if (now) looked.add(now) }
-        this.flush(h.id)
+        this.forgive(h.id); this.flush(h.id)
       }
     } finally { this.busy = false }
   }

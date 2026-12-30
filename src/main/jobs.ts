@@ -109,7 +109,7 @@ export function follow(engine: Engine, id: string, live: HarnessLive): void {
     j.card = ''
     void engine.publish(j.space, { type: 'task.create', title: j.title, notes: '', column: 'doing', channel: j.channel, assignee: id, milestone: null, progress: 0 }, id).then((card) => { j.card = card; if (gone(engine, j)) forget(engine, j.request); else if (j.done) close(engine, id, j) }, () => {})
   }
-  if (live.state === 'listening') { j.done = true; close(engine, id, j) }
+  if (live.state === 'listening' && !live.owes?.some((o) => o.channel === j.channel)) { j.done = true; close(engine, id, j) }
   // It left halfway: the card goes back to where somebody can pick it up.
   if (live.state === 'offline' && j.card) { j.done = true; move(engine, id, j, 'todo', 0) }
 }

@@ -29,6 +29,9 @@ export function tidyUrl(raw: string): string {
   if (u.protocol === 'http:' && !/^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[^.]+\.local|[^.:]+)$/i.test(u.hostname)) throw new Error('an address on the internet has to start with https://')
   return (u.origin + u.pathname).replace(/\/+$/, '').replace(/\/(chat\/completions|completions|models|responses)$/, '')
 }
+/** Not everybody answers like OpenAI: some give the bare list, or put it under another name, and call the name of a model in their own way. */
+const listed = (got: unknown): unknown[] | null => [got, (got as { data?: unknown } | null)?.data, (got as { models?: unknown } | null)?.models].find((x) => Array.isArray(x)) as unknown[] | undefined ?? null
+const called = (m: any): unknown => (typeof m === 'string' ? m : [m?.id, m?.model_id, m?.model, m?.name].find((x) => typeof x === 'string' && MODEL_NAME.test(x)))
 /** Asks which models are there. Also finds out if the address was missing its last part. */
 export async function ask(raw: string, key: string): Promise<{ url: string; models: string[] }> {
   const first = tidyUrl(raw)
@@ -37,8 +40,8 @@ export async function ask(raw: string, key: string): Promise<{ url: string; mode
     const r = await fetch(`${url}/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(12_000) }).catch(() => null)
     if (!r) { problem ||= 'nobody answers at that address'; break }
     if (r.status === 401 || r.status === 403) throw new Error('it answers, but it does not accept that key')
-    const got = r.ok ? await r.json().catch(() => null) as { data?: { id?: unknown }[] } | null : null
-    if (Array.isArray(got?.data)) return { url, models: [...new Set(got.data.map((m) => m?.id).filter((x): x is string => typeof x === 'string' && MODEL_NAME.test(x)))].slice(0, 500) }
+    const got = r.ok ? await r.json().catch(() => null) as unknown : null, list = listed(got)
+    if (list) return { url, models: [...new Set(list.map(called).filter((x): x is string => typeof x === 'string' && MODEL_NAME.test(x)))].slice(0, 500) }
     problem = 'it answers, but not with a list of models'
   }
   throw new Error(problem)

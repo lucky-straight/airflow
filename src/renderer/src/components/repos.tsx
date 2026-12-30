@@ -2,27 +2,15 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ChevronsUpDown, ExternalLink, ListChecks, Lock, Plus, RefreshCw, Search, Trash2, Unplug } from 'lucide-react'
 import type { GhMine, GhRepo, Section } from '../../../main/github.ts'
-import type { Harness, SpaceState } from '../../../shared/reducer.ts'
+import type { SpaceState } from '../../../shared/reducer.ts'
 import { can } from '../../../shared/reducer.ts'
 import { t } from '../../../shared/i18n.ts'
-import { columnOf, act, agentsOf, ago, call, each, folderName, isMine, liveOf, moodOf, nameIn, show, store, toast, useStore } from '../store.ts'
-import { say } from './activity.tsx'
+import { columnOf, act, agentsOf, ago, call, each, show, toast, useStore } from '../store.ts'
+import { AtWork, placeOf } from './harness.tsx'
 import { countOf, Oops, PARTS, RepoView, whyNot } from './repo-view.tsx'
-import { Edge, Bones, Button, Dialog, Dot, Empty, GitHubMark, Logo, matches, Pick, PickBar, SearchBox, Sure, usePicks } from './ui.tsx'
+import { Edge, Bones, Button, Dialog, Empty, GitHubMark, Logo, matches, Pick, PickBar, SearchBox, Sure, usePicks } from './ui.tsx'
 import { Scene } from './art.tsx'
 
-/** The repo of an agent, or the name of its folder when the code is not on GitHub. Folders are only known for your own agents. */
-function placeOf(h: Harness): { repo: string | null; folder: string } {
-  const own = isMine(h.owner) ? store.me!.harnesses.find((x) => x.id === h.id) : undefined
-  return { repo: h.repo ?? own?.repo ?? null, folder: folderName(own?.dir) }
-}
-
-/** One line for an agent that works on what is open. */
-function AtWork({ s, h }: { s: SpaceState; h: Harness }): ReactNode {
-  const l = liveOf(h.id), mood = moodOf(h.id), { folder } = placeOf(h), step = l?.steps.at(-1)
-  const add = l?.files.reduce((n, f) => n + f.add, 0) ?? 0, del = l?.files.reduce((n, f) => n + f.del, 0) ?? 0
-  return <div className="at-repo" title={mood.hint}><Logo kind={h.config.kind} size={30} /><span><b>{h.config.name}</b><small className="cut-line">{mood.state === 'working' && step ? say(step) : l?.branch ? l.branch : isMine(h.owner) ? (folder !== h.config.name && folder) || mood.label : t('with {name}', { name: nameIn(s, h.owner) })}</small></span>{!!l?.files.length && <em><b className="add">+{add}</b> <b className="del">-{del}</b></em>}<Dot state={mood.state} /></div>
-}
 export function Repos({ s }: { s: SpaceState }): ReactNode {
   const { me } = useStore()
   const crew = agentsOf(s).filter((h) => { const p = placeOf(h); return p.repo || p.folder })

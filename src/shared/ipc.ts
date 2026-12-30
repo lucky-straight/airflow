@@ -18,7 +18,7 @@ export interface Me {
   /** Your own models. The keys never leave the main process. */ endpoints: { id: string; name: string; url: string; models: string[]; kinds: string[]; locked: boolean }[]
   /** Without the values: those never reach the window. */ secrets: { id: string; name: string; note: string; agents: string[]; usedAt: number | null }[]
   github: boolean; githubApp: boolean; read: Record<string, Record<string, number>>; version: string; platform: string
-  /** Your Spaces as you put them. */ order: string[]
+  /** Your Spaces as you put them. */ order: string[]; /** Friends see whether you are around. */ presence: boolean
   /** False: nothing leaves this computer. */ cloud: boolean
   /** Agents open in windows of the terminal, and not inside Airflow. */ windows?: boolean; /** How many agents this computer keeps open inside Airflow. */ seats?: number
   /** How you open Airflow on another device. */ account: { name: string | null; github: string | null }

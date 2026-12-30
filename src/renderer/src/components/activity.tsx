@@ -1,12 +1,13 @@
 // What an agent is doing right now, and what it did before each answer.
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, Square } from 'lucide-react'
+import { ChevronDown, ChevronRight, Moon, RotateCw, Square } from 'lucide-react'
 import type { Change, Step, Work } from '../../../shared/events.ts'
 import type { Harness, SpaceState } from '../../../shared/reducer.ts'
 import { enforces } from '../../../shared/harnesses.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { act, call, isMine, liveOf, nameIn, show, store } from '../store.ts'
-import { Avatar } from './ui.tsx'
+import { act, call, coming, isMine, liveOf, nameIn, naps, show, store, stuckFor } from '../store.ts'
+import { reopen, WakeButton } from './harness.tsx'
+import { Avatar, Button } from './ui.tsx'
 import { Sheet, sortOf, viewLocal } from './viewer.tsx'
 
 const VERBS: [string, string][] = [['Running ', 'Running {what}'], ['Editing ', 'Editing {what}'], ['Writing ', 'Writing {what}'], ['Reading ', 'Reading {what}'], ['Searching for ', 'Looking for {what}'], ['Searching ', 'Searching the web for {what}'], ['Delegating: ', 'Handing over: {what}'], ['Using ', 'Using {what}']]
@@ -36,23 +37,38 @@ function Clock({ since }: { since: number }): ReactNode {
 export const Stop = ({ h }: { h: Harness }): ReactNode => (isMine(h.owner) && enforces(h.config.kind) ? <button className="stop" title={t('Stop this job. It stays in the chat')} onClick={() => void act(call('halt', h.id))}><Square size={10} fill="currentColor" />{t('Stop')}</button> : null)
 
 /** The agent at work, where its answer is going to appear. */
-export function AtWork({ s, h }: { s: SpaceState; h: Harness }): ReactNode {
+export function AtWork({ s, h, channel, side }: { s: SpaceState; h: Harness; channel: string; side: boolean }): ReactNode {
   const l = liveOf(h.id)
   const [all, setAll] = useState(false)
   if (!l) return null
+  const owed = side ? undefined : l.owes?.find((o) => o.channel === channel), since = owed?.since ?? l.since, quiet = stuckFor(h.id), mine = store.me!.harnesses.some((x) => x.id === h.id)
+  // It has not forgotten: before it answers here it does something somewhere else.
+  const away = side ? '' : l.state !== 'working' ? t('Waiting for the other agents') : l.side || s.channels[l.channel ?? '']?.agents ? t('Talking with the other agents') : l.channel && l.channel !== channel ? t('Busy with something else first') : ''
   const now = l.steps.at(-1), before = all ? l.steps.slice(0, -1) : l.steps.slice(-4, -1), more = l.steps.length > 4
   return (
     <article className="msg bot first at-work" aria-live="polite">
       <div className="who"><Avatar s={s} id={h.id} size={34} /></div>
       <div className="col"><div className="cooking">
-        <Doing key={now?.kind ?? 'think'} kind={now?.kind ?? 'think'} />
-        <div><header><b className="shimmer">{t('{name} is cooking', { name: h.config.name })}</b><i className="dots" aria-hidden><i /><i /><i /></i><span className="grow" />{l.since && <Clock since={l.since} />}<Stop h={h} /></header>
-          <p title={now && say(now)}>{now ? say(now) : l.text || t('Reading what you wrote')}</p>
+        <Doing key={away ? 'talk' : now?.kind ?? 'think'} kind={away ? 'talk' : now?.kind ?? 'think'} />
+        <div><header><b className="shimmer">{t('{name} is cooking', { name: h.config.name })}</b><i className="dots" aria-hidden><i /><i /><i /></i><span className="grow" />{since && <Clock since={since} />}<Stop h={h} /></header>
+          <p title={away || (now && say(now))}>{away ? away : now ? say(now) : l.text || t('Reading what you wrote')}</p>
           {before.length > 0 && <ul>{before.map((x, i) => <li key={i + x.label} title={say(x)}>{say(x)}</li>)}</ul>}
+          {quiet > 180_000 && <div className="stuck"><span>{t('Nothing new from it for {time}. It may be on something long, or stuck.', { time: took(quiet) })}</span>{mine && <Button kind="small" run={() => reopen(h.id)}><RotateCw size={13} />{t('Start it again')}</Button>}</div>}
           {more && <button className="fold small" aria-expanded={all} onClick={() => setAll(!all)}><ChevronDown size={13} />{all ? t('Only the latest') : t('All {n} steps', { n: l.steps.length })}</button>}</div>
       </div></div>
     </article>
   )
+}
+/** Agents that were asked something while they were closed. The chat says so, right where the answer would be. */
+export function Sleepers({ s, list }: { s: SpaceState; list: Harness[] }): ReactNode {
+  return list.map((h) => { const mine = isMine(h.owner), on = coming(h.id), soon = naps(h.id); return (
+    <article key={h.id} className="msg bot first at-work" aria-live="polite">
+      <div className="who"><Avatar s={s} id={h.id} size={34} /></div>
+      <div className="col"><div className="cooking asleep"><Moon size={22} />
+        <div><b>{on || soon ? t('{name} is waking up', { name: h.config.name }) : t('{name} is asleep', { name: h.config.name })}</b>
+          <p>{on || soon ? t('It got your message, and answers as soon as it is up.') : mine ? t('Your message waits for it. Wake it up to get an answer.') : t('It reads your message when {who} opens it.', { who: nameIn(s, h.owner) })}</p>
+          {mine && !on && !soon && <div className="row"><WakeButton id={h.id} kind={h.config.kind} small inline={false} /></div>}</div></div></div>
+    </article>) })
 }
 /** In the chat of the people: agents that are busy with each other, somewhere people do not write. A press goes there. */
 export function Backstage({ s, crew, room, onGo }: { s: SpaceState; crew: Harness[]; room: string; onGo?: () => void }): ReactNode {

@@ -42,6 +42,8 @@ To rule out a swapped identity, compare the safety number in a direct chat over 
 - **GIFs.** They come from Giphy. Whoever opens a chat with a GIF downloads it from Giphy, which sees their IP address.
 - **Past messages.** There is no forward secrecy. Whoever gets a chat key can read what was encrypted with it, and new members receive the whole history.
 - **Channels closed later.** What was written before a channel was closed had already reached everybody. The app hides it from whoever is locked out, but it was on their computer.
+- **Presence.** Friends see if you are online, away or working. This is encrypted like a message, goes only to direct chats, and is not stored. The relay cannot read it, but it sees that something is sent to those chats every 45 seconds, and it already knows when you are connected. You can turn it off.
+- **Expired files.** The app hides files after the time that a Space chose. Their ciphertext stays on the relay until the Space is deleted, so this is for order and not for secrecy.
 - **Order and delivery.** A hostile relay can delay or withhold events. It cannot forge or read them.
 - **Harnesses.** What you write to an agent goes to its model provider under that provider's terms.
 - **Permissions are a guard rail, not a sandbox.** Commands are classified by pattern, so a script can hide what it does. Only Claude Code is stopped before it acts; other harnesses are asked to comply. If you let others instruct an agent on your machine, run it in a container or under a separate account.

@@ -75,6 +75,8 @@ export const WAYS: Record<string, Way> = {
   'kimi-cli': { bin: 'kimi', traces: inHome('.kimi'), files: inHome('.kimi/mcp.json') }
 }
 const present = (m: Machine, w: Way): boolean => !!(w.bin && which(m, w.bin)) || w.traces(m).some(existsSync)
+/** Whether it opens by itself when something arrives. Those that need somebody to paste their first message do so only if their owner wants it. */
+export const wakes = (h: Pick<LocalHarness, 'alwaysOn' | 'kept' | 'connectedAt' | 'kind'>): boolean => !!h.kept || (h.alwaysOn ?? (!!h.connectedAt && !!WAYS[h.kind]?.args))
 export const detect = (m: Machine): Found[] => Object.entries(WAYS).filter(([, w]) => present(m, w)).map(([kind, w]) => ({ kind, auto: kind === 'claude-code' || w.files!(m).length > 0, folder: kind === 'claude-code' ? 'must' : w.project ? 'can' : 'no', starts: !!(w.bin && which(m, w.bin)) }))
 
 // --- editing files -----------------------------------------------------------

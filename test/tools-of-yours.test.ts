@@ -55,6 +55,16 @@ test('own models: the address is tidied and the list is read', async () => {
     await assert.rejects(ask(at, 'bad'), /does not accept that key/)
   } finally { srv.close() }
 })
+test('own models: the list is found in every shape that servers give it', async () => {
+  let said: unknown
+  const srv = createServer((_q, r) => { r.end(JSON.stringify(said)) })
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok))
+  const at = `http://127.0.0.1:${(srv.address() as { port: number }).port}/v1`
+  try {
+    for (const x of [[{ model_id: 'big', name: 'The Big One' }, { model_id: 'org/small' }], { models: [{ name: 'big' }, { model: 'org/small' }] }, { data: ['big', 'org/small'] }]) { said = x; assert.deepEqual((await ask(at, '')).models, ['big', 'org/small']) }
+    said = { hello: 1 }; await assert.rejects(ask(at, ''), /not with a list/)
+  } finally { srv.close() }
+})
 
 test('memory: only its own files, and never over a version that nobody saw', () => {
   const m = machine(), dir = join(m.home, 'proj'); mkdirSync(join(dir, '.git'), { recursive: true }); mkdirSync(join(dir, 'app'))

@@ -12,7 +12,7 @@ export interface Secret { id: string; name: string; note: string; value: string;
 export interface LocalHarness { id: string; seed: string; token: string; name: string; kind: string; dir: string | null; cursors: Record<string, number>; connectedAt: number | null; /** Its configuration was edited by Airflow, which will also clean it up. */ auto?: boolean; strict?: boolean; /** Model to open it with. */ model?: string | null; repo?: string | null; /** Changed files that are its own work. */ own?: string[]
   timers?: Timer[]; inbox?: Due[]; /** Messages it wrote to go out at a certain time. */ later?: { id: string; at: number; space: string; channel: string; text: string }[]
   /** What it was handed and has not answered yet. If it is closed halfway, it gets it again. */ doing?: { at: number; messages: { space: string; id: string }[]; due: Due[]; again?: boolean }
-  /** Its owner wants it opened when something arrives and it is closed. */ alwaysOn?: boolean
+  /** Whether it opens by itself when something arrives and it is closed. Missing: yes, once it came in, if Airflow can open it without anybody's help. */ alwaysOn?: boolean
   /** Its owner opened it inside Airflow and has not closed it since. Airflow may close it to save memory, and opens it when something arrives. */ kept?: boolean
   /** The latest sessions of Claude Code that came into the chat. Kept, so that a restart of the app does not free them from their limits. */ sessions?: string[]
   /** What its owner wants it to know from the start. */ brief?: string
@@ -35,6 +35,8 @@ export interface VaultData {
   windows?: boolean
   /** False: the other devices of this person cannot ask anything of this computer. */
   remote?: boolean
+  /** False: friends do not see whether this person is around. */
+  presence?: boolean; presenceAt?: number
   /** When the name or the picture last changed, so that the newest one wins on every device. */
   profileAt?: number
   account?: { name: string | null; github: string | null }

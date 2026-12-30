@@ -296,6 +296,9 @@ export class Engine extends EventEmitter<Events> {
     } else if (key === 'order' && value) {
       const { ids, at } = value as { ids: unknown; at: number }
       if (Array.isArray(ids) && at > (this.data.orderAt ?? 0)) { Object.assign(this.data, { order: ids.filter((x) => typeof x === 'string').slice(0, 1000), orderAt: at }); this.vault.save(); this.emit('local') }
+    } else if (key === 'presence' && value) {
+      const { on, at } = value as { on: unknown; at: number }
+      if (typeof on === 'boolean' && at > (this.data.presenceAt ?? 0)) { Object.assign(this.data, { presence: on, presenceAt: at }); this.vault.save(); this.emit('local') }
     }
     this.emit('stored', key, value)
   }
@@ -598,6 +601,11 @@ export class Engine extends EventEmitter<Events> {
   orderSpaces(ids: string[]): void {
     Object.assign(this.data, { order: ids, orderAt: Date.now() }); this.vault.save()
     this.store('order', { ids, at: this.data.orderAt }); this.emit('local')
+  }
+  /** Whether friends see that you are around. Hidden on one device means hidden on all of them. */
+  showPresence(on: boolean): void {
+    Object.assign(this.data, { presence: on, presenceAt: Date.now() }); this.vault.save()
+    this.store('presence', { on, at: this.data.presenceAt }, 0)
   }
   /** So that a new device knows who you are before it has read anything. */
   keepProfile(): void { this.store('profile', { name: this.data.name, avatar: this.data.avatar, at: (this.data.profileAt ??= Date.now()) }, 0) }

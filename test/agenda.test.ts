@@ -61,16 +61,20 @@ test('a message for later goes out by itself, and says so when it cannot', async
   await ann.attach(id, h.id, config('claude')); h.inbox = undefined
 })
 
-test('a closed agent is opened only if its owner said so, and not over and over', () => {
+test('a closed agent is opened when something arrives, unless its owner said no, and not over and over', () => {
   const opened: string[] = [], agenda = new Agenda(ann, { waiting: () => true, state: () => 'offline', open: (x) => opened.push(x) }), now = Date.now()
-  agenda.run(now); assert.equal(opened.length, 0)
-  h.alwaysOn = true
+  // One that never came in is not ready to be opened, and one that needs somebody to paste its first message only if its owner wants it.
+  const { kind, connectedAt } = h
+  h.connectedAt = null; agenda.run(now); assert.equal(opened.length, 0)
+  h.connectedAt = now; h.kind = 'something-else'; agenda.run(now); assert.equal(opened.length, 0)
+  h.kind = kind; h.alwaysOn = false; agenda.run(now); assert.equal(opened.length, 0)
+  h.alwaysOn = undefined
   agenda.run(now); agenda.run(now + MIN); assert.equal(opened.length, 1)
   agenda.run(now + 11 * MIN); agenda.run(now + 20 * MIN); assert.equal(opened.length, 2)
   // One that was opened inside Airflow and not closed by its owner counts too, whatever closed it.
-  h.alwaysOn = undefined; agenda.run(now + 900 * MIN); assert.equal(opened.length, 2)
+  h.alwaysOn = false; agenda.run(now + 900 * MIN); assert.equal(opened.length, 2)
   h.kept = true; agenda.run(now + 900 * MIN); assert.equal(opened.length, 3)
-  h.kept = undefined; agenda.stop()
+  h.kept = h.alwaysOn = undefined; h.connectedAt = connectedAt; agenda.stop()
 })
 
 test('notes come back at the start, and its owner finds them in a file', async () => {
