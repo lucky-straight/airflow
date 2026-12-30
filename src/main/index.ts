@@ -19,7 +19,7 @@ import { HarnessHost } from './harness-host.ts'
 import { Monitor } from './monitor.ts'
 import { Presence } from './presence.ts'
 import { Vault } from './vault.ts'
-import { copyChat, connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, wakes, which, type Machine } from './connect.ts'
+import { copyChat, connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, eager, which, type Machine } from './connect.ts'
 import { desk, project, together } from './desks.ts'
 import { ask, extraEnv, put, slug, TAKES, tidyUrl } from './endpoints.ts'
 import { addMemory, dropMemory, memories, readMemory, writeMemory } from './memory.ts'
@@ -101,7 +101,7 @@ function me(): Me | null {
   const d = engine.data
   return {
     id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, presence: d.presence !== false, port: d.port, hostError,
-    harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo, alwaysOn, kept, timers, session, brief }) => ({ inside: terminals.hosts(id), kept: !!kept, session: session?.title ?? null, briefed: !!brief, alwaysOn: wakes({ kind, alwaysOn, connectedAt: connectedAt ?? 1 }), timers: (timers ?? []).map(({ space: _, channel: __, ...x }) => x), id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
+    harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo, alwaysOn, kept, timers, session, brief }) => ({ inside: terminals.hosts(id), kept: !!kept, session: session?.title ?? null, briefed: !!brief, alwaysOn: !!alwaysOn, timers: (timers ?? []).map(({ space: _, channel: __, ...x }) => x), id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
     language: d.language ?? 'system', languages: app.getPreferredSystemLanguages(), giphy: !!d.giphyKey,
     endpoints: (d.endpoints ?? []).map(({ key, ...x }) => ({ ...x, locked: !!key })),
     secrets: (d.secrets ?? []).map(({ value: _, ...x }) => ({ ...x, usedAt: x.usedAt ?? null })),
@@ -278,7 +278,7 @@ const api: Api = {
     if (going) throw new Error(t('{name} already goes on from that conversation', { name: going.name }))
     const folder = dir && existsSync(dir) ? dir : null, there = seated(machine(), text.parse(kind), folder, E().data.harnesses)
     if (there) throw new Error(folder ? t('{name} already works in that folder. Pick another one', { name: there.name }) : t('{name} already has that seat. Pick a project folder for this one', { name: there.name }))
-    return E().createHarness(text.parse(name), text.parse(kind), folder, strict === true, { ...(from.brief ? { brief: from.brief } : {}), ...(from.session ? { session: { ...from.session, copy: true } } : {}) }).id
+    return E().createHarness(text.parse(name), text.parse(kind), folder, strict === true, { alwaysOn: eager(text.parse(kind)), ...(from.brief ? { brief: from.brief } : {}), ...(from.session ? { session: { ...from.session, copy: true } } : {}) }).id
   },
   // Conversations that took place on this computer, for an agent that should not start from zero.
   past: (kind) => (RESUMES.has(text.parse(kind)) ? past(machine(), text.parse(kind)).map((x) => { const by = holder(E().data.harnesses, text.parse(kind), x.id)?.name; return { ...x, ...(x.dir && !existsSync(x.dir) ? { gone: true } : {}), ...(by ? { by } : {}) } }) : null),

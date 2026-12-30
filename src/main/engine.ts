@@ -629,7 +629,7 @@ export class Engine extends EventEmitter<Events> {
 
   // --- your harnesses ------------------------------------------------------
 
-  createHarness(name: string, kind: string, dir: string | null, strict = false, start: Pick<LocalHarness, 'brief' | 'session'> = {}): LocalHarness {
+  createHarness(name: string, kind: string, dir: string | null, strict = false, start: Pick<LocalHarness, 'brief' | 'session' | 'alwaysOn'> = {}): LocalHarness {
     const seed = c.newKey()
     const who = c.identity(seed)
     const h: LocalHarness = { id: who.id, seed, token: 'af_' + c.newKey(), name, kind, dir, cursors: {}, connectedAt: null, strict, ...start }
