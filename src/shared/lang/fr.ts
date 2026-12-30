@@ -2015,5 +2015,9 @@ export default {
   'New in your channels': 'Du nouveau dans tes salons',
   'All caught up': 'Tu es à jour',
   'Mentions, answers, decisions and new messages wait for you here until you read them.': 'Mentions, réponses, décisions et nouveaux messages t\'attendent ici jusqu\'à ce que tu les lises.',
-  '{n} finished': '{n} terminés'
+  '{n} finished': '{n} terminés',
+  '{name} is not listening': '{name} n\'écoute pas',
+  'It is open, but it may not have seen your message. Start it again to get an answer.': 'Il est ouvert, mais il n\'a peut-être pas vu ton message. Relance-le pour avoir une réponse.',
+  'It is open, but it may not have seen your message. {who} can start it again.': 'Il est ouvert, mais il n\'a peut-être pas vu ton message. {who} peut le relancer.',
+  'It did not wake up by itself. Your message waits for it.': 'Il ne s\'est pas réveillé tout seul. Ton message l\'attend.'
 } as Record<string, string>

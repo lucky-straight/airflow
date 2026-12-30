@@ -23,6 +23,8 @@ import type { Capability, Live, SpaceEvent } from '../shared/events.ts'
 
 const ALWAYS = new Set(['wait_for_messages', 'send_message', 'update_board'])
 const HOUR = 3_600_000
+/** An open agent that has not said anything for this long, while something waits for it, has stopped listening. Between two calls it takes a few seconds. */
+const DEAF_AFTER = 3 * 60_000
 const hash = (s: string): Buffer => createHash('sha256').update(s).digest()
 class HttpError extends Error { readonly code: number; constructor(code: number, m: string) { super(m); this.code = code } }
 
@@ -41,7 +43,7 @@ export class HarnessHost {
   /** `folder` is where the notes of the agents go. `open` starts a closed one, when its owner asked to keep it on. */
   constructor(engine: Engine, monitor: Monitor, github: GitHub, folder: string | null = null, open: (id: string) => void = () => {}) {
     this.engine = engine; this.monitor = monitor; this.github = github; this.folder = folder
-    this.agenda = new Agenda(engine, { waiting: (h) => pending(engine, h).length > 0, state: (id) => monitor.snapshot(id).state, open, also: () => this.relay() })
+    this.agenda = new Agenda(engine, { waiting: (h) => pending(engine, h).length > 0, state: (id) => { const { state } = monitor.snapshot(id); return state === 'idle' && Date.now() - monitor.seen(id) > DEAF_AFTER ? 'offline' : state }, open, also: () => this.relay() })
     this.server = createServer((req, res) => {
       this.handle(req, res).catch((e: Error) => {
         if (res.headersSent) { res.destroy(); return }

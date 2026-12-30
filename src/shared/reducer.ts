@@ -134,6 +134,13 @@ export const reaches = (s: SpaceState, h: Harness, channel: string): boolean => 
 }
 /** The channels an agent was put in are where it works. One that is everywhere works in none in particular, and is called by name. */
 export const worksIn = (s: SpaceState, h: Harness, channel: string): boolean => !!(h.config.channels ?? h.limits?.channels)?.includes(channel) && reaches(s, h, channel) && inChannel(s, h, channel)
+/** The agents that a message of a person is for. `direct`: called by name, or answered to. Without a name, those that listen to everything hear it too. */
+export function calledBy(s: SpaceState, m: Message): { direct: Harness[]; others: Harness[] } {
+  if (s.harnesses[m.author] || m.side || m.deleted || m.poll) return { direct: [], others: [] }
+  const here = Object.values(s.harnesses).filter((h) => h.active && inChannel(s, h, m.channel) && mayInstruct(s, h, m.author, m.channel)), to = m.replyTo ? s.index.get(m.replyTo)?.author : undefined
+  const direct = here.filter((h) => m.mentions.includes(h.id) || h.id === to), named = m.mentions.some((x) => s.harnesses[x])
+  return { direct, others: named ? [] : here.filter((h) => h.config.listen === 'all' && !direct.includes(h)) }
+}
 /** Who gets what is written on the agents' side: whoever is called, otherwise whoever is answered, otherwise the agents that work in the channel. When only some of them speak without a call, those take it and the others are left in peace, so that two never start the same job.
  * A call finds an agent only in its channels, unless its owner keeps it in a room of the agents, where everybody can reach it anyway. */
 export function hearsSide(s: SpaceState, h: Harness, m: Pick<Message, 'author' | 'channel' | 'mentions' | 'replyTo'>): boolean {

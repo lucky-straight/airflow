@@ -80,6 +80,18 @@ test('a closed agent is opened when something arrives if its owner wants it, and
   h.kept = h.alwaysOn = undefined; h.connectedAt = connectedAt; agenda.stop()
 })
 
+test('an open agent that stopped listening is started again for what waits, and one that only pauses is not', async () => {
+  const opened: string[] = [], m = new Monitor(ann), mine = new HarnessHost(ann, m, new GitHub(ann.vault), folder, (x) => opened.push(x)), run = (now = Date.now()): void => (mine as unknown as { agenda: Agenda }).agenda.run(now), { connectedAt } = h
+  h.connectedAt = Date.now(); h.alwaysOn = true; h.inbox = [{ id: 'x', kind: 'timer', at: Date.now(), space: id, channel: channelOf(ann, id), title: 'Look', text: 'x' }]
+  m.touch(h.id); assert.equal(m.snapshot(h.id).state, 'idle')
+  run(); assert.deepEqual(opened, [])
+  m.left(h.id); run(); run(); assert.deepEqual(opened, [h.id])
+  // Started again it comes in, and goes quiet once more without ever listening: that does not begin the count from zero.
+  m.touch(h.id); run(); m.left(h.id); run(Date.now() + 5 * MIN); assert.equal(opened.length, 1); run(Date.now() + 11 * MIN); assert.equal(opened.length, 2)
+  m.set(h.id, { state: 'working' }); run(Date.now() + 200 * MIN); assert.equal(opened.length, 2)
+  h.inbox = h.alwaysOn = undefined; h.connectedAt = connectedAt; m.stop(); mine.close()
+})
+
 test('notes come back at the start, and its owner finds them in a file', async () => {
   await say(ann, id, '@claude hello', [h.id])
   await call('wait_for_messages', { timeout_seconds: 5 })

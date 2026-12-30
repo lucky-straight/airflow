@@ -193,6 +193,8 @@ const inHere = (): boolean => !E().data.windows && (!process.env.AIRFLOW_HIDDEN 
 async function stir(id: string): Promise<void> {
   const at = terminals.about(id)
   if (at && (at.watched || at.still < 120_000)) return
+  // One that is open but does not listen starts again only in here, where we can close it, and when nothing runs under it.
+  if (monitor.snapshot(id).state === 'idle' && (!at || await hasWork(at.pid))) return
   await rouse(id)
 }
 /** Opens an agent and tells the window how it goes. Returns true when its hello message has to be pasted by hand. Two calls at once open it once. */
