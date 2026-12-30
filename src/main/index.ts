@@ -34,6 +34,7 @@ import { dropTimer, notesFile } from './agenda.ts'
 import type { LocalHarness } from './keep.ts'
 import { fileSchema, harnessConfigSchema, type SpaceEvent } from '../shared/events.ts'
 import { LANGUAGES, plural, setLanguage, t, type Language } from '../shared/i18n.ts'
+import { noMarks } from '../shared/bell.ts'
 import { guide, HELLO } from '../shared/harnesses.ts'
 import type { Boot, Me, Push, SpaceDump, WakeStep } from '../shared/ipc.ts'
 
@@ -107,7 +108,7 @@ function me(): Me | null {
     endpoints: (d.endpoints ?? []).map(({ key, ...x }) => ({ ...x, locked: !!key })),
     secrets: (d.secrets ?? []).map(({ value: _, ...x }) => ({ ...x, usedAt: x.usedAt ?? null })),
     github: !!d.githubToken, githubApp: !!GITHUB_CLIENT_ID, read: Object.fromEntries(Object.entries(d.spaces).map(([k, v]) => [k, v.read])), version: app.getVersion(), platform: process.platform,
-    cloud: d.cloud !== false, order: d.order ?? [], account: d.account ?? { name: null, github: null }, remote: d.remote !== false, windows: !!d.windows, seats: SEATS
+    cloud: d.cloud !== false, order: d.order ?? [], bell: d.bell ?? noMarks(), account: d.account ?? { name: null, github: null }, remote: d.remote !== false, windows: !!d.windows, seats: SEATS
   }
 }
 /** Your other devices see which agents live here. */

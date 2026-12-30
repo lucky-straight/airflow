@@ -39,7 +39,7 @@ const here: Record<string, (...a: any[]) => unknown> = {
     if (b) { b.link = takeLink(); b.back = from; if (b.me) stay() }
     return r
   },
-  markRead: (space: string, channel: string) => { clear(channel); return ask('markRead', space, channel) },
+  markRead: (space: string, channel: string, seen?: boolean) => { clear(channel); return ask('markRead', space, channel, seen) },
   linkSeen: () => { sessionStorage.removeItem('link'); return {} },
   tripStart: (relay: string | null) => leave('in', relay, false),
   linkStart: (relay: string | null, first: boolean) => leave('link', relay, first),

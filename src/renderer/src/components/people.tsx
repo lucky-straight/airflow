@@ -1,20 +1,20 @@
 // Who can do what: the window of a person and the window of a channel. Both write the same rules, from two sides.
 import { useState, type ReactNode } from 'react'
 import { Bot, Hash, Lock, MessageCircle } from 'lucide-react'
-import type { Access, From, Level, Perm, Role, RoomRules } from '../../../shared/events.ts'
+import type { Access, From, Level, Perm, Role, RoomRules, Settings } from '../../../shared/events.ts'
 import { activeMembers, atLeast, can, DEFAULT_SETTINGS, has, levelIn, worksIn, type Harness, type SpaceState } from '../../../shared/reducer.ts'
 import { t } from '../../../shared/i18n.ts'
 import { act, agentsOf, aroundOf, call, channelsOf, each, groupsOf, isMine, nameIn, openChannel, show, store, toast, useStore } from '../store.ts'
 import { placed } from './connect.tsx'
 import { Scene } from './art.tsx'
-import { Avatar, Button, Choice, Dialog, Empty, Field, Logo, ROLE, Select, Sure, Toggle } from './ui.tsx'
+import { Avatar, Button, Choice, Dialog, Empty, Field, Logo, ROLE, Select, Sure, Switch, Toggle } from './ui.tsx'
 
 const RANK: Role[] = ['guest', 'member', 'moderator', 'admin', 'owner']
 /** Everybody decides only about people below their own place. */
 export const below = (s: SpaceState, id: string): boolean => { const me = s.members[store.me!.id], x = s.members[id]; return !!me && !!x && atLeast(s, me.id, 'admin') && !isMine(id) && RANK.indexOf(x.role) < RANK.indexOf(me.role) }
 /** What each role may do, from the bottom up. */
 export const ROLES = [['guest', 'Reads and chats. Nothing else'], ['member', 'Everything the Space allows to everybody'], ['moderator', 'Keeps the chat tidy: deletes messages, closes polls, unplugs agents'], ['admin', 'Changes the rules, the roles and who is in']] as const
-export const PERM_TEXT: [Perm, string, string][] = [['createChannels', 'Create and edit channels', 'Names, topics, archiving'], ['invite', 'Invite people', 'Make links to join this Space'], ['addHarness', 'Plug in agents', 'Bring their own agents in here'], ['linkRepos', 'Add repos', 'The ones everybody sees in Repos'], ['createPolls', 'Start polls', 'Ask everybody to choose'], ['writeWiki', 'Write in the wiki', 'Everybody can read it'], ['manageSkills', 'Choose the skills', 'What the agents in here learn, and who gets what']]
+export const PERM_TEXT: [Perm, string, string][] = [['createChannels', 'Create and edit channels', 'Names, topics, archiving'], ['invite', 'Invite people', 'Make links to join this Space'], ['addHarness', 'Plug in agents', 'Connect agents to this Space'], ['linkRepos', 'Add repos', 'The ones everybody sees in Repos'], ['createPolls', 'Start polls', 'Ask everybody to choose'], ['writeWiki', 'Write in the wiki', 'Everybody can read it'], ['manageSkills', 'Choose the skills', 'What the agents in here learn, and who gets what']]
 export const fromWho = (): [From, string][] => [['guest', t('Everybody')], ['member', t('Members')], ['moderator', t('Moderators')], ['admin', t('Admins')]]
 /** What can be decided in one channel. */
 const ROOM: [keyof RoomRules, string, string][] = [['write', 'Write', 'The others read along'], ['agents', 'Call the agents', 'An agent always listens to its owner'], ['react', 'React with an emoji', ''], ['files', 'Send files', 'Pictures and documents'], ['polls', 'Start polls', 'Agents can still ask for permission']]
@@ -23,6 +23,8 @@ const OPEN: Access = { everyone: 'write', people: {} }
 /** Back to nothing when nobody is treated differently from the others. */
 const tidy = (a: Access): Access | null => { const people = Object.fromEntries(Object.entries(a.people).filter(([, l]) => l !== a.everyone)); return a.everyone === 'write' && !Object.keys(people).length ? null : { everyone: a.everyone, people } }
 
+/** For everybody in the Space, whoever writes and whoever reads. */
+export const Receipts = ({ value: c, onChange, disabled }: { value: Settings; onChange: (s: Settings) => void; disabled?: boolean }): ReactNode => <Switch disabled={disabled} on={!!c.receipts} onChange={(receipts) => onChange({ ...c, receipts })} label={t('Show who read a message')} hint={t('Under what you write you see who read it and at what time, and the others see it about you. Agents are not in it.')} />
 export function PersonWindow({ s, id, onClose }: { s: SpaceState; id: string; onClose: () => void }): ReactNode {
   useStore()
   const m = s.members[id], mine = isMine(id), boss = below(s, id), owner = s.owner === store.me!.id
@@ -37,7 +39,7 @@ export function PersonWindow({ s, id, onClose }: { s: SpaceState; id: string; on
   return (
     <Dialog size={boss ? 'steps' : undefined} title={mine ? t('That\'s you') : m.name} onClose={onClose}>
       <div className="person"><Avatar s={s} id={id} size={72} /><div><h2>{m.name}</h2><p><span className={`role ${m.role}`}>{t(ROLE[m.role])}</span>{!mine && there.state !== 'offline' && <small className={`there ${there.state}`}><i />{there.label}</small>}</p></div><span className="grow" />
-        {!mine && <Button kind="primary" run={async () => { const x = await call<string>('openLink', id); onClose(); openChannel(x, null) }}><MessageCircle size={15} />{t('Text them')}</Button>}</div>
+        {!mine && <Button kind="primary" run={async () => { const x = await call<string>('openLink', id); onClose(); openChannel(x, null) }}><MessageCircle size={15} />{t('Send a message')}</Button>}</div>
       {boss && <>
         <Field label={t('Role')}><Select<string> label={t('Role of {name}', { name: m.name })} value={m.role} options={ROLES.filter(([r]) => owner || r !== 'admin').map(([r, text]) => ({ value: r, label: t(ROLE[r]), hint: t(text) }))} onChange={(r) => void act(call('setRole', s.id, id, r))} /></Field>
         <h3>{t('Channels')}</h3>
@@ -45,7 +47,7 @@ export function PersonWindow({ s, id, onClose }: { s: SpaceState; id: string; on
         <h3>{t('Exceptions for {name}', { name: m.name })}</h3><p className="muted">{t('The role decides, unless you say otherwise here.')}</p>
         <div className="policy">{!over && <div><span>{t('Write in the chats')}<small>{writes ? t('The role says yes') : t('The role says no')}</small></span><Choice label={t('Write in the chats')} value={say(m.write)} options={answers()} onChange={(v) => save(m.perms, v === 'role' ? undefined : v === 'yes')} /></div>}
           {PERM_TEXT.map(([k, label]) => <div key={k}><span>{t(label)}<small>{usual(k) ? t('The role says yes') : t('The role says no')}</small></span><Choice label={t(label)} value={say(m.perms[k])} options={answers()} onChange={(v) => setPerm(k, v)} /></div>)}</div>
-        <div className="danger-zone"><p className="muted">{t('Removing someone changes the encryption key and cancels open invites. They keep what they already got.')}</p><Sure ask={t('Remove from the Space')} yes={t('Yes, remove')} run={() => call('removeMember', s.id, id).then(onClose)} /></div></>}
+        <div className="danger-zone"><p className="muted">{t('Removing someone changes the encryption key and cancels open invites. What was already received stays.')}</p><Sure ask={t('Remove from the Space')} yes={t('Yes, remove')} run={() => call('removeMember', s.id, id).then(onClose)} /></div></>}
     </Dialog>
   )
 }
@@ -114,10 +116,10 @@ export function ChannelWindow({ s, id, onClose }: { s: SpaceState; id: string; o
       {!c.agents && has(s, 'backstage') && <Workers s={s} id={id} />}
       <h3>{t('Who gets in')}</h3>
       <AccessEditor s={s} value={access} onChange={setAccess} disabled={!admin} />
-      {admin && locked && <p className="alert">{c.access ? t('It has keys of its own: whoever is locked out can\'t open what gets written here.') : t('From now on it gets keys of its own. What was written before is hidden from whoever is locked out, but their computer already received it.')}</p>}
+      {admin && locked && <p className="alert">{c.access ? t('It has keys of its own: whoever is locked out can\'t open what gets written here.') : t('From now on it gets keys of its own. What was written before is hidden from the ones locked out, but their computers already received it.')}</p>}
       {!c.agents && <><h3>{t('Who can do what in here')}</h3><div className="policy">{ROOM.map(([k, label, hint]) => <div key={k}><span>{t(label)}{hint && <small>{t(hint)}</small>}</span>
         <Select<From | ''> label={t(label)} disabled={!admin} value={rules[k] ?? ''} options={[{ value: '', label: t('Like the Space ({who})', { who: like(k) }) }, ...fromWho().map(([value, label]) => ({ value, label }))]} onChange={(v) => { const { [k]: _, ...rest } = rules; setRules(v ? { ...rest, [k]: v } : rest) }} /></div>)}</div>
-        <p className="muted">{t('Someone with a name of their own in the list above follows that.')}</p></>}
+        <p className="muted">{t('Whoever is named in the list above follows that.')}</p></>}
     </Dialog>
   )
 }

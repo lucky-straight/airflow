@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import { Engine } from '../src/main/engine.ts'
 import { Files } from '../src/main/log.ts'
 import { Vault } from '../src/main/vault.ts'
-import { arranged, calledBy, DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, inOrder, levelIn, mayIn, mayInstruct, placeOf } from '../src/shared/reducer.ts'
+import { arranged, calledBy, DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, inOrder, levelIn, mayIn, mayInstruct, placeOf, readersOf } from '../src/shared/reducer.ts'
 import { skillSource } from '../src/shared/source.ts'
 import { findMentions } from '../src/shared/mentions.ts'
 import { readSkill, repoName, untar } from '../src/main/skills.ts'
@@ -124,6 +124,25 @@ test('a message is for the agents it names or answers, and otherwise for those t
   const s = ann.space(id).state, who = (m: string): string[][] => { const c = calledBy(s, s.index.get(m)!); return [c.direct, c.others].map((l) => l.map((h) => h.config.name)) }
   // Z is not in the channel, an agent calls nobody this way, and Bob may not instruct them.
   assert.deepEqual(ids.map(who), [[['x'], []], [['x'], ['y']], [[], ['y']], [['x'], []], [[], []], [[], []]])
+})
+
+test('who read a message is told only where the Space wants it, and only from then on', async () => {
+  const [ann, bob] = [await w.user('Ann'), await w.user('Bob')], id = await team(ann, bob), general = Object.keys(ann.space(id).state.channels)[0]
+  const both = (what: string): Promise<unknown> => until(() => ann.space(id).state.seq === bob.space(id).state.seq, what), look = (m: string): ReturnType<typeof readersOf> => readersOf(ann.space(id).state, ann.space(id).state.index.get(m)!), turn = (receipts: boolean): Promise<string> => ann.publish(id, { type: 'space.update', settings: { ...ann.space(id).state.settings, receipts } })
+  const old = await write(ann, id, general, 'before'); await both('before')
+  await assert.rejects(bob.publish(id, { type: 'message.read', target: old }), /not allowed/); assert.equal(look(old), null)
+  await assert.rejects(bob.publish(id, { type: 'space.update', settings: { ...DEFAULT_SETTINGS, receipts: true } }), /not allowed/)
+  await turn(true); const one = await write(ann, id, general, 'one'), two = await write(ann, id, general, 'two'); await both('two')
+  assert.deepEqual([look(old), look(one)], [null, { read: [], not: [bob.me.id] }])
+  // Marked in a list is not read. On the screen it is, once for both messages.
+  bob.markRead(id, general); bob.markRead(id, general, true); bob.markRead(id, general, true)
+  await until(() => look(two)?.read.length, 'read')
+  assert.deepEqual([look(one)!.read[0].id, look(one)!.not], [bob.me.id, []]); assert.ok(Math.abs(look(one)!.read[0].at - Date.now()) < 60_000)
+  assert.equal(ann.space(id).events.filter((e) => e.body.type === 'message.read').length, 1)
+  await assert.rejects(bob.publish(id, { type: 'message.read', target: one }), /read already/)
+  // An agent does not count as somebody who reads.
+  const h = bob.createHarness('codex', 'codex', null); await bob.attach(id, h.id, config('codex')); await assert.rejects(bob.publish(id, { type: 'message.read', target: two }, h.id), /not allowed/)
+  await turn(false); assert.equal(look(two), null); await turn(true); assert.equal(look(two), null)
 })
 
 test('admins limit an agent, its owner cannot undo it', async () => {

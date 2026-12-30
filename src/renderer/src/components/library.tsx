@@ -72,7 +72,7 @@ function useNear(): [React.RefObject<HTMLElement | null>, boolean] {
 const Thumb = ({ f }: { f: FileRef }): ReactNode => { const [ref, near] = useNear(); return <span ref={ref} className="thumb">{near ? <Shown f={f} /> : <span className="bone" />}</span> }
 const Shown = ({ f }: { f: FileRef }): ReactNode => { const { src, failed } = usePicture(f); return !src && !failed ? <span className="bone" /> : src ? <img src={src} alt="" loading="lazy" decoding="async" /> : <Sheet name={f.name} size={58} /> }
 /** The rest comes by itself on the way down. */
-function More({ run }: { run: () => void }): ReactNode {
+export function More({ run }: { run: () => void }): ReactNode {
   const [ref, near] = useNear()
   useEffect(() => { if (near) run() }, [near])
   return <button ref={ref as React.RefObject<HTMLButtonElement | null>} className="link more" onClick={run}>{t('Show more')}</button>
@@ -108,7 +108,7 @@ type Kind = 'talk' | 'agents' | 'choices' | 'board' | 'people' | 'rules'
 const KINDS: [Kind, string, ReactNode][] = [['talk', 'Messages', <MessageCircle size={15} />], ['agents', 'Agents', <Bot size={15} />], ['choices', 'Decisions', <Vote size={15} />], ['board', 'Board', <KanbanSquare size={15} />], ['people', 'People', <UserRound size={15} />], ['rules', 'Settings', <Settings2 size={15} />]]
 const COLUMN: Record<string, string> = { backlog: 'Someday', todo: 'Up next', doing: 'Cooking', review: 'Take a look', done: 'Done' }
 /** One line about an event, in words. */
-function tell(s: SpaceState, e: SpaceEvent): { kind: Kind; text: string; more?: string; message?: string } {
+export function tell(s: SpaceState, e: SpaceEvent): { kind: Kind; text: string; more?: string; message?: string } {
   const b = e.body, agent = !!s.harnesses[e.author], n = (id: string): string => nameIn(s, id)
   const talk = agent ? 'agents' as const : 'talk' as const
   const about = (id: string): string => { const m = s.index.get(id); return m && !m.deleted ? gist(m.text) : '' }
@@ -126,6 +126,7 @@ function tell(s: SpaceState, e: SpaceEvent): { kind: Kind; text: string; more?: 
     case 'message.send': { const m = s.index.get(e.id), room = s.channels[b.channel]?.name ?? ''; return m?.deleted ? { kind: talk, text: t('wrote a message in #{room}, later deleted', { room }) } : { kind: talk, text: b.files.length ? plural(b.files.length, 'sent a file in #{room}', 'sent {n} files in #{room}', { room }) : t('wrote in #{room}', { room }), more: b.files.length ? b.files.map((f) => f.name).join(', ') : gist(b.text), message: e.id } }
     case 'message.edit': return { kind: talk, text: t('edited a message'), more: about(b.target), message: b.target }
     case 'message.delete': return { kind: talk, text: t('deleted a message') }
+    case 'message.read': return { kind: talk, text: t('read the chat') }
     case 'message.react': return { kind: talk, text: t('reacted {emoji}', { emoji: b.emoji }), more: about(b.target), message: b.target }
     case 'message.pin': return { kind: talk, text: b.on ? t('pinned a message') : t('unpinned a message'), more: about(b.target), message: b.target }
     case 'poll.create': return { kind: 'choices', text: b.approval ? t('asked for permission') : t('started a poll'), more: s.index.get(e.id)?.deleted ? '' : b.question, message: e.id }
@@ -152,8 +153,8 @@ function tell(s: SpaceState, e: SpaceEvent): { kind: Kind; text: string; more?: 
     case 'skill.delete': return { kind: 'agents', text: t('removed something agents had learnt') }
   }
 }
-/** What happened in a channel that you may not read stays there. */
-const hidden = (s: SpaceState, e: SpaceEvent): boolean => { const b = e.body, c = 'channel' in b && (b.type === 'message.send' || b.type === 'poll.create') ? b.channel : null; return !!c && levelOf(s, c) === 'none' }
+/** What happened in a channel that you may not read stays there. Who read what is under the messages. */
+const hidden = (s: SpaceState, e: SpaceEvent): boolean => { const b = e.body, c = 'channel' in b && (b.type === 'message.send' || b.type === 'poll.create') ? b.channel : null; return b.type === 'message.read' || (!!c && levelOf(s, c) === 'none') }
 export function Log({ s }: { s: SpaceState }): ReactNode {
   const [kind, setKind] = useState<Kind | ''>(''), [who, setWho] = useState(''), [q, setQ] = useState(''), [limit, setLimit] = useState(150)
   const words = q.trim().toLowerCase(), events = (store.logs.get(s.id) ?? []).filter((e) => !hidden(s, e))

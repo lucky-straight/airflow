@@ -35,7 +35,7 @@ export async function wake(id: string, kind: string, inline = false): Promise<vo
 /** For an agent that runs inside the app: a look at its terminal, and the way to close it. */
 const Inside = ({ id, name }: { id: string; name: string }): ReactNode => <>
   <button className="icon" title={t('Its terminal')} aria-label={t('Terminal of {name}', { name })} onClick={() => { show({ agent: null }); void import('./terminal.tsx').then((m) => act(m.showAgent(id))) }}><SquareTerminal size={16} /></button>
-  <button className="icon" title={t('Put it to sleep')} aria-label={t('Put {name} to sleep', { name })} onClick={() => void act(call('closeAgent', id))}><Moon size={16} /></button>
+  <button className="icon" title={t('Put it to sleep')} aria-label={t('Put {name} to sleep', { name })} onClick={() => void act(call('closeAgent', id).then(() => { delete store.waking[id]; changed() }))}><Moon size={16} /></button>
   <button className="icon" title={t('Start it again')} aria-label={t('Start {name} again', { name })} onClick={() => void act(reopen(id))}><RotateCw size={15} /></button></>
 export const WakeButton = ({ id, kind, main, small, inline }: { id: string; kind: string; main?: boolean; small?: boolean; inline?: boolean }): ReactNode => {
   const { found } = useStore()

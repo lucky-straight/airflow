@@ -17,7 +17,7 @@ import { Dock } from './components/dock.tsx'
 import { RollWindow, WakeWindow } from './components/waking.tsx'
 import { FreedomWindow } from './components/connect.tsx'
 import { gist } from '../../shared/gif.ts'
-import { Bell, ringing } from './components/bell.tsx'
+import { ringing } from './notices.ts'
 import type { Access } from '../../shared/events.ts'
 import { AccessEditor, ChannelWindow, GroupPick, GroupWindow, openPerson, PersonWindow } from './components/people.tsx'
 
@@ -34,6 +34,7 @@ function later<P extends object>(load: () => Promise<ComponentType<P>>, meanwhil
     return Ready ? <Ready {...props} /> : meanwhile
   }
 }
+const Bell = later(() => import('./components/bell.tsx').then((m) => m.Bell))
 const Board = later(() => import('./components/board.tsx').then((m) => m.Board), <Bones as="page" />)
 const Repos = later(() => import('./components/repos.tsx').then((m) => m.Repos), <Bones as="page" />)
 const Polls = later(() => import('./components/library.tsx').then((m) => m.Polls), <Bones as="page" />)
@@ -71,7 +72,7 @@ export function App(): ReactNode {
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('dragover', stray); window.removeEventListener('drop', stray) }
   }, [])
   const waiting = me ? conversations() : []
-  const badge = waiting.reduce((n, c) => n + Math.max(c.unread, c.decisions), 0)
+  const badge = waiting.reduce((n, c) => n + Math.max(c.unread, c.calls), 0)
   useEffect(() => { if (me) void call('badge', badge).catch(() => {}) }, [badge, !!me])
   // A new account starts in its own place, not in an empty inbox.
   const home = me ? homeOf() : undefined
@@ -177,7 +178,7 @@ function useSpaceOrder(): { list: SpaceState[]; held: string | null; on: (id: st
 function Rail({ waiting }: { waiting: Conversation[] }): ReactNode {
   const { view, me, bell } = useStore(), { list, held, on, box } = useSpaceOrder()
   const count = (id: string): number => waiting.filter((c) => c.space.id === id).reduce((n, c) => n + c.unread, 0)
-  const mine = waiting.reduce((n, c) => n + (c.space.kind === 'dm' ? c.unread : 0) + c.decisions, 0)
+  const mine = waiting.reduce((n, c) => n + (c.space.kind === 'dm' ? c.unread : 0) + c.calls, 0)
   const spot = (label: string, on: boolean, click: () => void, body: ReactNode, extra: { dot?: boolean; badge?: number; className?: string } = {}): ReactNode => (
     <div key={label} className="spot"><i className={on ? 'on' : extra.dot ? 'dot' : ''} /><button className={extra.className} title={label} aria-label={label} aria-current={on} onClick={click}>{body}</button>{!!extra.badge && <em>{extra.badge > 99 ? '99+' : extra.badge}</em>}</div>
   )
@@ -242,7 +243,7 @@ function HomeSide({ list }: { list: Conversation[] }): ReactNode {
     <><header className="top"><h1>{t('Hey, {name}', { name: me!.name.split(/\s+/)[0] })}</h1></header><div className="scroll">
       <Item on={filter === 'all'} onClick={() => pick('all')} icon={<Inbox size={17} />} count={list.reduce((n, c) => n + c.unread, 0)}>{t('All chats')}</Item>
       <Item on={filter === 'mentions'} onClick={() => pick('mentions')} icon={<AtSign size={17} />}>{t('Mentions')}</Item>
-      <Item on={filter === 'decisions'} onClick={() => pick('decisions')} icon={<Vote size={17} />} count={list.reduce((n, c) => n + c.decisions, 0)}>{t('Up to you')}</Item>
+      <Item on={filter === 'decisions'} onClick={() => pick('decisions')} icon={<Vote size={17} />} count={list.reduce((n, c) => n + c.calls, 0)}>{t('Up to you')}</Item>
       <Section id="friends" title={t('Friends')} add={direct.length ? add : undefined} addLabel={t('Add a friend')}>{direct.map((c) => <Item key={c.space.id} strong={c.unread > 0} on={view.at === 'inbox' && view.open?.space === c.space.id} onClick={() => openChannel(c.space.id, c.channel)} icon={<Around id={peerOf(c.space)}><Avatar s={c.space} id={peerOf(c.space)} size={22} /></Around>} count={isRequest(c.space) ? t('new') : c.unread}>{spaceName(c.space)}</Item>)}{!direct.length && <Nudge onClick={add} icon={<UserPlus size={15} />}>{t('Add a friend')}</Nudge>}</Section>
       <Section id="my-agents" title={t('My agents')} add={me!.harnesses.length ? plug : undefined} addLabel={t('Plug in an agent')}><Mates id="mine" list={me!.harnesses.map((h) => ({ id: h.id, name: h.name, kind: h.kind, team: teamOf(h.id) }))} onOpen={(id) => openAgent(id)} />{!me!.harnesses.length && <Nudge onClick={plug} icon={<Plug size={15} />}>{t('Plug in an agent')}</Nudge>}</Section>
     </div></>
@@ -352,5 +353,5 @@ function Add({ onClose }: { onClose: () => void }): ReactNode {
 function OpenLink({ link }: { link: string }): ReactNode {
   const close = (): void => { store.link = null; void call('linkSeen'); changed() }
   const join = link.startsWith('airflow://join')
-  return <Dialog title={join ? t('You\'re invited!') : t('New friend?')} onClose={close} foot={<><span className="grow" /><button className="button" onClick={close}>{t('Not now')}</button><Button kind="primary" run={async () => { const id = await call<string>('openLink', link); close(); enter(id) }}>{join ? t('Jump in') : t('Say hi')}</Button></>}><Empty small art={<Scene name={join ? 'party' : 'sky'} width={210} />} title={join ? t('Join this Space?') : t('Start a chat with them?')}><p>{join ? t('Everybody in there will see your name and picture.') : t('They get a request and decide if they want to talk.')}</p></Empty><InApp link={link} /></Dialog>
+  return <Dialog title={join ? t('You\'re invited!') : t('New friend?')} onClose={close} foot={<><span className="grow" /><button className="button" onClick={close}>{t('Not now')}</button><Button kind="primary" run={async () => { const id = await call<string>('openLink', link); close(); enter(id) }}>{join ? t('Jump in') : t('Say hi')}</Button></>}><Empty small art={<Scene name={join ? 'party' : 'sky'} width={210} />} title={join ? t('Join this Space?') : t('Start a chat?')}><p>{join ? t('Everybody in there will see your name and picture.') : t('Your request goes out first. You can talk once it is accepted.')}</p></Empty><InApp link={link} /></Dialog>
 }

@@ -5,6 +5,7 @@ import * as c from './crypto.ts'
 import { RelayClient, type Ready, type RelayStatus, type SpaceInfo } from './relay-client.ts'
 import type { Envelope, Shelf } from './log.ts'
 import type { Keep, LocalHarness, Pending, Secret, VaultData, SpaceKeys } from './keep.ts'
+import { bellSchema, joinMarks, noMarks, type BellMarks } from '../shared/bell.ts'
 import { bodySchema, id as idSchema, liveSchema, type Access, type Body, type FileRef, type HarnessConfig, type Live, type SpaceEvent, type SpacePlan } from '../shared/events.ts'
 import { activeMembers, apply, atLeast, backstages, eligibleVoters, emptySpace, has, inChannel, levelIn, reads, type SpaceState } from '../shared/reducer.ts'
 
@@ -80,7 +81,7 @@ export class Engine extends EventEmitter<Events> {
     if (this.data.fresh) { this.data.fresh = false; this.vault.save(); void this.ensureHome().catch(() => {}) }
     if (this.data.cloud !== false) this.relay.connect()
   }
-  stop(): void { this.relay.close() }
+  stop(): void { for (const x of this.telling.values()) clearTimeout(x); this.telling.clear(); this.relay.close() }
   space(id: string): Space { const s = this.spaces.get(id); if (!s) throw new Error('unknown space'); return s }
 
   // --- log -----------------------------------------------------------------
@@ -210,6 +211,8 @@ export class Engine extends EventEmitter<Events> {
   }
   private async onReady({ spaces: list, stored, account }: Ready): Promise<void> {
     this.setAccount(account)
+    // The Spaces come first: on a new device the marks of what was read have nowhere to go without them.
+    for (const i of list) this.takeKeys(i)
     for (const [key, data] of Object.entries(stored ?? {})) this.takeStored(key, data)
     if (stored && !stored.profile && this.data.name) this.keepProfile()
     const mine = new Set(list.map((i) => i.space))
@@ -296,6 +299,9 @@ export class Engine extends EventEmitter<Events> {
     } else if (key === 'order' && value) {
       const { ids, at } = value as { ids: unknown; at: number }
       if (Array.isArray(ids) && at > (this.data.orderAt ?? 0)) { Object.assign(this.data, { order: ids.filter((x) => typeof x === 'string').slice(0, 1000), orderAt: at }); this.vault.save(); this.emit('local') }
+    } else if (key === 'bell' && value) {
+      const p = bellSchema.safeParse(value)
+      if (p.success) { this.data.bell = joinMarks(this.data.bell ?? noMarks(), p.data); this.vault.save(); this.emit('local') }
     } else if (key === 'presence' && value) {
       const { on, at } = value as { on: unknown; at: number }
       if (typeof on === 'boolean' && at > (this.data.presenceAt ?? 0)) { Object.assign(this.data, { presence: on, presenceAt: at }); this.vault.save(); this.emit('local') }
@@ -550,7 +556,7 @@ export class Engine extends EventEmitter<Events> {
   async inviteFriend(id: string, direct: string): Promise<void> {
     const d = this.space(direct).state, peer = d.peers.find((p) => p !== this.me.id), room = Object.keys(d.channels)[0]
     if (d.kind !== 'dm' || !peer || !d.members[peer]?.active || !room) throw new Error('you two are not friends yet')
-    if (this.space(id).state.members[peer]?.active) throw new Error('they are already in')
+    if (this.space(id).state.members[peer]?.active) throw new Error('already in this Space')
     const link = await this.createInvite(id, 168, 1)
     await this.publish(direct, { type: 'message.send', channel: room, text: `${t('Come and join me in {name}', { name: this.space(id).state.name })} ${link}`, replyTo: null, mentions: [], files: [] })
   }
@@ -582,7 +588,25 @@ export class Engine extends EventEmitter<Events> {
     await this.relay.request('leave', { space: id })
     this.forget(id)
   }
-  markRead(id: string, channel: string): void {
+  /** What was seen behind the bell, for all the devices of this person. */
+  noteBell(marks: Partial<BellMarks>): void {
+    this.data.bell = joinMarks(this.data.bell ?? noMarks(), marks); this.vault.save()
+    this.store('bell', this.data.bell, 400)
+  }
+  private telling = new Map<string, NodeJS.Timeout>()
+  /** Where the Space wants it, whoever wrote finds out that it was read. A moment later, so that ten messages in a row are one answer. */
+  private tellRead(id: string, channel: string): void {
+    const key = id + channel
+    if (!this.space(id).state.settings.receipts || this.telling.has(key)) return
+    this.telling.set(key, setTimeout(() => {
+      this.telling.delete(key)
+      const s = this.spaces.get(id)?.state, last = s?.messages.findLast((m) => m.channel === channel && !m.side && !m.deleted && m.author !== this.me.id && !!s.members[m.author])
+      if (s?.settings.receipts && last && last.seq > Math.max(s.receiptsFrom, s.receipts[channel]?.[this.me.id]?.at(-1)?.seq ?? 0)) void this.publish(id, { type: 'message.read', target: last.id }).catch(() => { /* another device said it first */ })
+    }, 1500))
+  }
+  /** `seen`: the messages were on the screen, and not only marked in a list. */
+  markRead(id: string, channel: string, seen = false): void {
+    if (seen) this.tellRead(id, channel)
     const k = this.data.spaces[id]
     if (!k || k.read[channel] === this.space(id).state.seq) return
     k.read[channel] = this.space(id).state.seq

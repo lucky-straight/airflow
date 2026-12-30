@@ -1,6 +1,7 @@
 // What Airflow remembers about you on this device: identity seed, space keys, agent tokens. How it is locked away depends on the place.
 import type { Endpoint } from './endpoints.ts'
 import type { Body } from '../shared/events.ts'
+import type { BellMarks } from '../shared/bell.ts'
 import type { Language } from '../shared/i18n.ts'
 
 /** Something an agent asked to be reminded of: once, every some minutes, or every day at a time of this computer. */
@@ -31,6 +32,8 @@ export interface VaultData {
   pushAt?: string
   /** Spaces as this person put them, from the top. Those that are missing come after. */
   order?: string[]; orderAt?: number
+  /** What this person already saw behind the bell. */
+  bell?: BellMarks
   /** True: agents open in windows of the terminal. */
   windows?: boolean
   /** False: the other devices of this person cannot ask anything of this computer. */

@@ -7,6 +7,7 @@ import { plural, t } from '../../../shared/i18n.ts'
 import { act, call, celebrate, isMine, openChannel, show, store, useStore } from '../store.ts'
 import { Puff, Scene, type SceneName } from './art.tsx'
 import { configFrom, Fold, PolicyEditor } from './connect.tsx'
+import { Receipts } from './people.tsx'
 import { InChat, Parts, Rights, Rule } from './settings.tsx'
 import { Button, Choice, CopyLine, Dialog, Face, Field, Grip, Logo, moved, PicturePick, TeamMark } from './ui.tsx'
 
@@ -139,6 +140,7 @@ export function NewSpace({ onClose }: { onClose: () => void }): ReactNode {
           <div className="vibes" role="radiogroup" aria-label={t('How much freedom do agents get here?')}>{([['chill', t('Chill'), t('They work on their own and ask before pushing, deleting or shipping'), <Leaf size={18} />], ['careful', t('Careful'), t('They ask before anything that leaves a mark'), <ShieldCheck size={18} />], ['locked', t('Look, don\'t touch'), t('They read and chat. Everything else is off'), <Lock size={18} />]] as const).map(([k, a, b, i]) => <button key={k} role="radio" aria-checked={rules.freedom === k} onClick={() => quick({ ...rules, freedom: k })}>{i}<b>{a}</b><small>{b}</small></button>)}</div>
           <div className="ask"><span><h3>{t('How do polls end?')}</h3><small>{rules.polls === 'first' ? t('Whoever votes first settles it. Fast') : t('More than half has to agree. Fair')}</small></span><Choice label={t('How do polls end?')} value={rules.polls} options={[['first', t('First vote')], ['majority', t('Majority')]]} onChange={(polls) => quick({ ...rules, polls })} /></div>
           <div className="ask"><span><h3>{t('Who can invite people?')}</h3><small>{rules.invite === 'admin' ? t('You, and the admins you pick') : t('Anyone who is already in')}</small></span><Choice label={t('Who can invite people?')} value={rules.invite} options={[['admin', t('Admins')], ['member', t('Everybody')]]} onChange={(invite) => quick({ ...rules, invite })} /></div>
+          <Receipts value={plain} onChange={setFine} />
           <Fold label={t('Advanced settings')}><h3>{t('What\'s in here')}</h3><Parts value={plain} onChange={setFine} />
             <h3>{t('Who can do what')}</h3><Rights value={plain} onChange={setFine} />
             <h3>{t('Agents, one permission at a time')}</h3><PolicyEditor value={plain.harness.policy} onChange={(policy) => setFine({ ...plain, harness: { ...plain.harness, policy } })} />

@@ -50,7 +50,7 @@ export function Listeners({ s }: { s: SpaceState }): ReactNode {
   const mine = agentsOf(s).filter((h) => isMine(h.owner)), all = mine.every((h) => h.config.instruct === mine[0].config.instruct)
   if (!mine.length) return null
   const who = all ? { owner: t('Just me'), admins: t('Admins'), moderators: t('Moderators'), members: t('Everybody') }[mine[0].config.instruct] : t('Not all the same')
-  return <div className="policy"><div><span>{t('Boss your agents around')}<small>{t('Each person decides for their own agents, admins included')}</small></span><button type="button" className="button" aria-label={t('Boss your agents around: {who}. Change it', { who })} onClick={() => show({ free: { space: s.id, ids: mine.map((h) => h.id) } })}>{who}<em className="muted">{t('Change')}</em></button></div></div>
+  return <div className="policy"><div><span>{t('Boss your agents around')}<small>{t('You decide for your own agents, and so does everybody else, admins included')}</small></span><button type="button" className="button" aria-label={t('Boss your agents around: {who}. Change it', { who })} onClick={() => show({ free: { space: s.id, ids: mine.map((h) => h.id) } })}>{who}<em className="muted">{t('Change')}</em></button></div></div>
 }
 /** The rules that some of your agents have now, one for each Space they are in. */
 const freedomsOf = (ids: string[], space: string | null): { s: SpaceState; h: Harness }[] => [...store.spaces.values()].filter((s) => !space || s.id === space).flatMap((s) => ids.flatMap((id) => { const h = s.harnesses[id]; return h?.active && isMine(h.owner) ? [{ s, h }] : [] }))
@@ -128,7 +128,7 @@ function Details({ s, id, value: c, onChange }: FormProps): ReactNode {
       <h3>{t('Manners')}</h3>
       <Switch on={c.fromHarnesses} onChange={(fromHarnesses) => onChange({ ...c, fromHarnesses })} label={t('Other agents can call it')} hint={t('They can hand it work anywhere. Off, other agents reach it only on the agents\' side of the channels, as a colleague and not as a boss.')} />
       <Switch on={c.listen === 'all'} onChange={(v) => onChange({ ...c, listen: v ? 'all' : 'mentions' })} label={t('Jump in without being called')} hint={t('It reads every message from the people who can boss it around and answers when it has something to say. Off, it waits for its @name.')} />
-      <Switch on={c.teamApprovals} onChange={(teamApprovals) => onChange({ ...c, teamApprovals })} label={t('The others can say yes for me')} hint={s.settings.approvals.voters === 'harness-owner' ? t('When it asks permission, others can approve it too. In this Space each owner decides for their own agents, so nothing changes for now.') : t('When it asks permission, the Space votes and you don\'t have to be there. Off, only you can approve, and the admins you let boss it around.')} />
+      <Switch on={c.teamApprovals} onChange={(teamApprovals) => onChange({ ...c, teamApprovals })} label={t('The others can say yes for me')} hint={s.settings.approvals.voters === 'harness-owner' ? t('When it asks permission, others can approve it too. In this Space owners decide for their own agents, so nothing changes for now.') : t('When it asks permission, the Space votes and you don\'t have to be there. Off, only you can approve, and the admins you let boss it around.')} />
       <h3>{t('Where it hangs out')}</h3>
       <Rooms s={s} value={c.channels} onChange={(channels) => onChange({ ...c, channels })} />
       <h3>{t('What the others see')}</h3>
