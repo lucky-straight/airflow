@@ -36,6 +36,16 @@ function Tray({ picks, onRemove, onRetry }: { picks: Pick[]; onRemove: (p: Pick)
   )
 }
 
+/** A press anywhere else closes what is open. Not a click: a phone tells nobody about a tap on something that is no button. */
+function useOutside(on: boolean, inside: string, close: () => void): void {
+  const latest = useRef(close); latest.current = close
+  useEffect(() => {
+    if (!on) return
+    const out = (e: PointerEvent): void => { if (!(e.target as Element).closest(inside)) latest.current() }
+    document.addEventListener('pointerdown', out)
+    return () => document.removeEventListener('pointerdown', out)
+  }, [on, inside])
+}
 type Menu = { kind: '@' | '/'; query: string; at: number; pick: number }
 export function Composer({ s, channel, reply, setReply, onEditLast }: { s: SpaceState; channel: string; reply: Message | null; setReply: (m: Message | null) => void; onEditLast: () => void }): ReactNode {
   const { me } = useStore()
@@ -75,6 +85,9 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
       write(next); caret(next.length)
     } else { const name = people[i].name, next = text.slice(0, m.at) + name + ' ' + text.slice(m.at + m.query.length); write(next); caret(m.at + name.length + 1) }
   }
+  // A slash alone was there only to open the list.
+  const shut = (): void => { setMenu(null); if (text === '/') write('') }
+  useOutside(!!menu, '.composer > .menu, .composer > textarea, .menu-key', shut)
   const upload = (p: Pick): void => {
     const set = (patch: Partial<Pick>): void => setPicks((all) => all.map((x) => (x.key === p.key ? { ...x, ...patch } : x)))
     set({ failed: false })
@@ -137,8 +150,8 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
       <div className="bar">
         <input ref={chooser} type="file" multiple hidden onChange={(e) => { add([...e.target.files!]); e.target.value = '' }} />
         {files && <button className="icon" title={t('Drop a file')} aria-label={t('Attach files')} onClick={() => chooser.current!.click()}><Paperclip size={17} /></button>}
-        {agentsOf(s).length > 0 && <button className="icon" title={t('Call an agent')} aria-label={t('Call an agent')} onClick={() => { const v = text && !/\s$/.test(text) ? `${text} @` : `${text}@`; write(v); setMenu({ kind: '@', query: '', at: v.length, pick: 0 }); caret(v.length) }}><AtSign size={17} /></button>}
-        <button className="icon" title={t('Shortcuts')} aria-label={t('Shortcuts')} onClick={() => { if (text) { setOpen('shortcut'); return } write('/'); setMenu({ kind: '/', query: '', at: 1, pick: 0 }); caret(1) }}><Bookmark size={17} /></button>
+        {agentsOf(s).length > 0 && <button className="icon menu-key" title={t('Call an agent')} aria-label={t('Call an agent')} onClick={() => { if (menu?.kind === '@') { shut(); return } const v = text && !/\s$/.test(text) ? `${text} @` : `${text}@`; write(v); setMenu({ kind: '@', query: '', at: v.length, pick: 0 }); caret(v.length) }}><AtSign size={17} /></button>}
+        <button className="icon menu-key" title={t('Shortcuts')} aria-label={t('Shortcuts')} onClick={() => { if (menu?.kind === '/') { shut(); return } if (text) { setOpen('shortcut'); return } write('/'); setMenu({ kind: '/', query: '', at: 1, pick: 0 }); caret(1) }}><Bookmark size={17} /></button>
         <button className="icon gif-key" title={t('Send a GIF')} aria-label={t('Send a GIF')} aria-expanded={open === 'gif'} onClick={() => setOpen(open === 'gif' ? '' : 'gif')}><Clapperboard size={17} /></button>
         {has(s, 'polls') && mayIn(s, me!.id, channel, 'polls') && <button className="icon" title={t('Start a poll')} aria-label={t('Start a poll')} onClick={() => setOpen('poll')}><ChartBarBig size={18} /></button>}
         <span className="grow" />{sending && <span className="loading" />}
@@ -166,7 +179,6 @@ function Shortcuts({ first, onClose }: { first: string; onClose: () => void }): 
 function GifPicker({ onClose, onPick }: { onClose: () => void; onPick: (g: Gif) => void }): ReactNode {
   const { me } = useStore()
   const [q, setQ] = useState(''), [list, setList] = useState<Gif[] | null>(null), [problem, setProblem] = useState('')
-  const el = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!me!.giphy) return
     let live = true
@@ -176,12 +188,11 @@ function GifPicker({ onClose, onPick }: { onClose: () => void; onPick: (g: Gif) 
   useEffect(() => {
     const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
     window.addEventListener('keydown', esc, true)
-    const out = (e: MouseEvent): void => { if (!el.current!.contains(e.target as Node) && !(e.target as Element).closest('.gif-key')) onClose() }
-    document.addEventListener('mousedown', out)
-    return () => { window.removeEventListener('keydown', esc, true); document.removeEventListener('mousedown', out) }
+    return () => window.removeEventListener('keydown', esc, true)
   }, [])
+  useOutside(true, '.gifs, .gif-key', onClose)
   return (
-    <div className="gifs" ref={el} role="dialog" aria-label={t('Send a GIF')}>
+    <div className="gifs" role="dialog" aria-label={t('Send a GIF')}>
       {!me!.giphy ? <Empty small art={<Scene name="party" width={170} />} title={t('GIFs need a key')}><p>{t('Giphy gives you one for free. Add it once and you\'re set.')}</p><button className="button primary" onClick={() => { onClose(); show({ settings: 'gifs' }) }}>{t('Add the key')}</button></Empty>
         : <><label className="searchbox"><input autoFocus placeholder={t('Search GIFs')} aria-label={t('Search GIFs')} value={q} onChange={(e) => setQ(e.target.value)} /></label>
           {problem ? <p className="alert">{t(problem)}</p> : !list ? <span className="loading center" /> : list.length ? <div className="gif-wall"><div>{list.map((g) => <button key={g.id} title={g.title} aria-label={g.title || t('GIF')} onClick={() => onPick(g)}><img src={g.preview} alt="" loading="lazy" style={{ aspectRatio: `${g.width} / ${g.height}` }} /></button>)}</div></div> : <p className="muted center">{t('Nothing. Try another word.')}</p>}
