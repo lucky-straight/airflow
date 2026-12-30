@@ -34,6 +34,6 @@ export type Push =
   | { t: 'waiting'; space: string; ids: string[] } | { t: 'live'; space: string; author: string; live: Live } | { t: 'status'; status: string } | { t: 'link'; link: string }
   | { t: 'wake'; id: string; step: WakeStep } | { t: 'term'; id: string; data: string | null } | { t: 'peek'; id: string }
   | { t: 'ask'; ask: string; boxKey: string; code: string } | { t: 'asked'; ask: string } | { t: 'moved' } | { t: 'notice'; title: string; where?: string; body: string; space: string; channel: string } | { t: 'erased' }
-  | { t: 'device'; userCode: string; url: string } | { t: 'show'; space: string; channel: string } | { t: 'update'; percent: number }
+  | { t: 'device'; userCode: string; url: string } | { t: 'show'; space: string; channel: string } | { t: 'update'; version: string; percent: number }
 export interface Boot { me: Me | null; spaces: SpaceDump[]; status: string; live: Record<string, HarnessLive>; link: string | null; /** The browser is back from GitHub. */ back?: Back }
 export interface Back { how: 'in' | 'link'; /** GitHub said no, or the person did. */ no: boolean; /** It started right after signing up. */ first: boolean; relay: string | null }

@@ -39,6 +39,8 @@ export async function look(current: string, platform: NodeJS.Platform, arch: str
   const url = link(file), sums = link('SHA256SUMS.txt')
   return newer(version, current) && url && sums ? { version, file, url, sums } : null
 }
+/** What to download when somebody says yes. The card may have been there for hours, and something newer may be out. If nobody answers, the one on the card is still good. */
+export const freshest = async (known: Release | null, again: () => Promise<Release | null>): Promise<Release | null> => (await again().catch(() => null)) ?? known
 const hash = async (file: string): Promise<string> => { const h = createHash('sha256'); await pipeline(createReadStream(file), h); return h.digest('hex') }
 
 /** Returns the path of a file whose fingerprint matches the published one. */

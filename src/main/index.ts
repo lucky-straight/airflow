@@ -28,7 +28,7 @@ import { goOn, holder, lives, past, RESUMES, SESSION_ID } from './sessions.ts'
 import { Terminals } from './terminal.ts'
 import { isLocal } from '../shared/commands.ts'
 import { fromFolder, fromGitHub, offers, search } from './skills.ts'
-import { download, look, type Release } from './update.ts'
+import { download, freshest, look, type Release } from './update.ts'
 import { wakeUp } from './wake.ts'
 import { dropTimer, notesFile } from './agenda.ts'
 import type { LocalHarness } from './keep.ts'
@@ -56,6 +56,7 @@ let host: HarnessHost | null = null
 let hostError: string | null = null
 let pendingLink: string | null = null
 let release: Release | null = null
+const lookNow = (): Promise<Release | null> => look(app.getVersion(), process.platform, process.arch, fetch, engine?.data.githubToken)
 const send = (p: Push): void => { if (win && !win.isDestroyed()) win.webContents.send('push', p) }
 const terminals = new Terminals((id, data) => send({ t: 'term', id, data }))
 const SEATS = seatsFor(totalmem(), cpus().length)
@@ -408,10 +409,12 @@ const api: Api = {
     }
     pushMe()
   },
-  checkUpdate: async () => { release = await look(app.getVersion(), process.platform, process.arch, fetch, engine?.data.githubToken); return release?.version ?? null },
+  checkUpdate: async () => { release = await lookNow(); return release?.version ?? null },
   getUpdate: async () => {
-    if (!release) throw new Error('you already have the latest one')
-    const file = await download(release, join(app.getPath('userData'), 'updates'), (percent) => send({ t: 'update', percent }))
+    const next = await freshest(release, lookNow)
+    if (!next) throw new Error('you already have the latest one')
+    release = next
+    const file = await download(next, join(app.getPath('userData'), 'updates'), (percent) => send({ t: 'update', version: next.version, percent }))
     const problem = await openFile(file)
     if (problem) throw new Error(problem)
     // The Windows installer replaces the app on its own. On a Mac people drag it, and that needs the app to be closed.

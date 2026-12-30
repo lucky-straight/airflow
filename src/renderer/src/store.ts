@@ -213,7 +213,7 @@ export async function start(): Promise<void> {
     else if (p.t === 'ask') store.ask = p
     else if (p.t === 'asked') { if (store.ask?.ask === p.ask) store.ask = null }
     else if (p.t === 'show') openChannel(p.space, p.channel)
-    else if (p.t === 'update') { if (store.update) store.update = { ...store.update, percent: p.percent } }
+    else if (p.t === 'update') { if (store.update) store.update = { ...store.update, version: p.version, percent: p.percent } }
     changed()
   })
   const b = await call<Boot>('boot')
