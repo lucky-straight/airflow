@@ -1,10 +1,10 @@
 // The board shows how the work is going. Agents write it, people read it.
 import { useState, type ReactNode } from 'react'
-import { MessageCircle } from 'lucide-react'
+import { Check, ChevronDown, MessageCircle } from 'lucide-react'
 import { COLUMNS, type Column } from '../../../shared/events.ts'
 import { can, mayInstruct, progress, type SpaceState, type Task } from '../../../shared/reducer.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { ago, call, channelsOf, each, liveOf, nameIn, openChannel, prefill, roomOf, store } from '../store.ts'
+import { ago, call, channelsOf, each, liveOf, nameIn, openChannel, pref, prefill, roomOf, setPref, store } from '../store.ts'
 import { Avatar, Dialog, Empty, matches, Pick, PickBar, PickButton, SearchBox, Select, Sure, usePicks } from './ui.tsx'
 import { Scene } from './art.tsx'
 
@@ -25,16 +25,19 @@ export function Board({ s }: { s: SpaceState }): ReactNode {
   const alive = Object.values(s.tasks).filter((x) => !(x.assignee && s.harnesses[x.assignee]?.active === false && x.column !== 'done')), everything = alive.filter((x) => !(x.column === 'done' && Date.now() - x.updatedAt > OLD))
   const tasks = everything.filter((x) => (!room || x.channel === room) && (!goal || x.milestone === goal) && (!who || x.assignee === who) && matches(q, x.title, x.notes, x.assignee && nameIn(s, x.assignee), x.milestone && s.milestones[x.milestone]?.title))
   // A goal counts all of its cards, also those that were finished long ago.
-  const goals = Object.values(s.milestones).map((g) => ({ g, own: alive.filter((x) => x.milestone === g.id) })).filter((x) => x.own.length), people = [...new Set(everything.flatMap((x) => x.assignee ?? []))], task = open ? s.tasks[open] : undefined
+  const goals = Object.values(s.milestones).map((g) => ({ g, own: alive.filter((x) => x.milestone === g.id) })).filter((x) => x.own.length).map((x) => ({ ...x, over: x.own.every((y) => y.column === 'done') })), people = [...new Set(everything.flatMap((x) => x.assignee ?? []))], task = open ? s.tasks[open] : undefined
+  // Finished goals make room for the others. A new card in one of them brings it back by itself.
+  const past = goals.filter((x) => x.over), older = pref('goals-done', false)
+  const tile = ({ g, own, over }: (typeof goals)[0]): ReactNode => <button key={g.id} aria-pressed={goal === g.id} className={goal === g.id ? 'on' : ''} title={g.title} onClick={() => setGoal(goal === g.id ? '' : g.id)}><b>{g.title}</b><em>{progress(own)}%</em><Bar tasks={own} /><small>{over ? t('All done, nice') : tally(own)}{g.due && !over && `, ${dueText(g.due)}`}</small></button>
   return (
     <div className="page board">
       <header className="top"><h1>{t('Board')}</h1><p>{t('Your agents keep it up to date on their own')}</p>{everything.length > 0 && <SearchBox value={q} onChange={setQ} label={t('Find a card')} />}<span className="grow" />
         {people.length > 1 && <div className="who-filter" role="radiogroup" aria-label={t('Who')}>{people.map((x) => <button key={x} role="radio" aria-checked={who === x} title={nameIn(s, x)} onClick={() => setWho(who === x ? '' : x)}><Avatar s={s} id={x} size={26} /></button>)}</div>}
         {everything.length > 0 && <Select label={t('Channel')} value={room} options={[{ value: '', label: t('All channels') }, ...channelsOf(s).map((c) => ({ value: c.id, label: '#' + c.name }))]} onChange={setRoom} />}{may && everything.length > 0 && <PickButton p={p} />}</header>
-      {goals.length > 0 ? <div className="goals">{goals.map(({ g, own }) => {
-        const done = progress(own), over = own.every((x) => x.column === 'done')
-        return <button key={g.id} aria-pressed={goal === g.id} className={goal === g.id ? 'on' : ''} onClick={() => setGoal(goal === g.id ? '' : g.id)}><b>{g.title}</b><em>{done}%</em><Bar tasks={own} /><small>{over ? t('All done, nice') : tally(own)}{g.due && !over && `, ${dueText(g.due)}`}</small></button>
-      })}</div> : everything.length > 0 && <div className="goals"><div><b>{t('All the cards')}</b><em>{progress(tasks)}%</em><Bar tasks={tasks} /><small>{tally(tasks)}</small></div></div>}
+      {goals.length > 0 ? <>
+        <div className="goals">{goals.filter((x) => !x.over).map(tile)}{past.length > 0 && <button className="past" aria-expanded={older} onClick={() => { setPref('goals-done', !older); if (older && past.some((x) => x.g.id === goal)) setGoal('') }}><Check size={14} strokeWidth={3} />{t('{n} finished', { n: past.length })}<ChevronDown size={14} /></button>}</div>
+        {older && past.length > 0 && <div className="goals done">{past.map(tile)}</div>}
+      </> : everything.length > 0 && <div className="goals"><div><b>{t('All the cards')}</b><em>{progress(tasks)}%</em><Bar tasks={tasks} /><small>{tally(tasks)}</small></div></div>}
       {everything.length > 0 && <div className="columns">{COLUMNS.map((c) => {
         const list = tasks.filter((x) => x.column === c).sort((a, b) => b.updatedAt - a.updatedAt)
         return (

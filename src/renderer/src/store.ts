@@ -27,7 +27,7 @@ export const store = {
   view: { at: 'inbox', filter: 'all', open: null } as View, link: null as string | null, back: null as Back | null, toast: null as { text: string; bad: boolean } | null,
   device: null as { userCode: string; url: string } | null,
   /** Windows that can be opened from many places. */
-  connect: null as { space: string | null; kind?: string } | null, team: null as { space: string; /** The name of a team that is there already, to add one more. */ join?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models' | 'secrets', tour: false, jump: false,
+  connect: null as { space: string | null; kind?: string } | null, team: null as { space: string; /** The name of a team that is there already, to add one more. */ join?: string } | null, add: false, building: false, settings: false as boolean | 'me' | 'account' | 'github' | 'gifs' | 'models' | 'secrets', tour: false, jump: false, /** The list of what is waiting, from every chat. */ bell: false,
   /** Messages from somewhere else, shown for a moment. */
   cards: [] as { space: string; message: string }[],
   agent: null as { id: string; space: string | null; tab?: 'now' | 'rules' | 'memory' | 'home' | 'limits' } | null,
@@ -43,8 +43,6 @@ export const store = {
   rallies: {} as Record<string, { name: string; ids: string[] }>, rally: null as string | null,
   /** Agents whose freedom is being changed, in one Space or in all of theirs. */
   free: null as { space: string | null; ids: string[] } | null,
-  /** Agents whose model was changed while they were open. */
-  stale: new Set<string>(),
   /** Agents that live on this computer. Null until somebody looked. */
   found: null as Found[] | null,
   /** A newer Airflow, and how much of it is here. Null percent means that nobody asked for it yet. */
@@ -83,7 +81,7 @@ export async function act<T>(work: Promise<T>): Promise<T | undefined> {
   try { return await work } catch (e) { toast((e as Error).message, true); return undefined }
 }
 export const publish = (space: string, body: Body): Promise<string | undefined> => act(call<string>('publish', space, body))
-export const show = (patch: Partial<Pick<typeof store, 'connect' | 'team' | 'agent' | 'person' | 'room' | 'add' | 'settings' | 'tour' | 'fresh' | 'jump' | 'update' | 'viewer' | 'diff' | 'waker' | 'rally' | 'free' | 'building'>>): void => { Object.assign(store, patch); changed() }
+export const show = (patch: Partial<Pick<typeof store, 'connect' | 'team' | 'agent' | 'person' | 'room' | 'add' | 'settings' | 'tour' | 'fresh' | 'jump' | 'bell' | 'update' | 'viewer' | 'diff' | 'waker' | 'rally' | 'free' | 'building'>>): void => { Object.assign(store, patch); changed() }
 export function setDock(tab: typeof store.dock): void { store.dock = tab; changed() }
 /** Shows a page of this computer at the side. */
 export function openSite(url: string): void { store.look = { url }; setDock('preview') }
@@ -160,12 +158,13 @@ export const present = (): boolean => !document.hidden && (document.hasFocus() |
 export const chatInSight = (): boolean => !(narrow.matches && store.nav)
 /** The channel that is on screen right now. */
 const looking = (space: string, channel: string): boolean => { if (!chatInSight()) return false; const v = store.view, open = v.at === 'space' ? (v.tab === 'chat' ? v : null) : v.at === 'inbox' ? v.open : null, s = store.spaces.get(space); return !!open && open.space === space && !!s && roomOf(s, open.channel) === channel }
+/** Said to you, about you, or by an agent of yours. */
+const aboutMe = (s: SpaceState, m: Message): boolean => (m.poll ? needsMe(s, m) : s.kind === 'dm' || m.mentions.includes(store.me!.id) || (m.replyTo !== null && isMine(s.index.get(m.replyTo)?.author ?? '')) || isMine(s.harnesses[m.author]?.owner ?? ''))
 /** While the app is in front, what matters elsewhere shows up as a card. When it is not, the computer says it. */
 function card(s: SpaceState, e: SpaceEvent): void {
   const how = prefText<'all' | 'me' | 'off'>('cards', 'me'), m = s.index.get(e.id), me = store.me?.id
   if (how === 'off' || !m || !me || !present() || Date.now() - e.ts > 60_000 || isMine(m.author) || m.side || s.channels[m.channel]?.agents || looking(s.id, m.channel)) return
-  const about = m.poll ? needsMe(s, m) : s.kind === 'dm' || m.mentions.includes(me) || (m.replyTo !== null && s.index.get(m.replyTo)?.author === me) || s.harnesses[m.author]?.owner === me
-  if (how === 'all' || about) store.cards = [...store.cards, { space: s.id, message: m.id }].slice(-3)
+  if (how === 'all' || aboutMe(s, m)) store.cards = [...store.cards, { space: s.id, message: m.id }].slice(-3)
 }
 /** What was written before a channel was closed is on this computer, but it is not for whoever was locked out. */
 function sift(s: SpaceState): void {
@@ -354,6 +353,26 @@ export function conversations(): Conversation[] {
     return { space: s, channel: c.id, last: list.at(-1) ?? null, unread: unread(s, c.id), decisions: list.filter((m) => needsMe(s, m)).length, mentioned: list.some((m) => m.mentions.includes(me)) }
   })).sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0))
 }
+export interface Notice { space: SpaceState; /** The latest one. */ last: Message; /** How many there are from the same author in the same place. */ n: number; decision: boolean }
+/** What waits for you in every chat, the newest first: what is about you, then the channels that only have something new. All of it comes from what you have not read, so reading a channel is enough to clear it. */
+export function notices(list: Conversation[]): { mine: Notice[]; rooms: { space: SpaceState; channel: string; n: number; ts: number }[] } {
+  const mine: Notice[] = [], rooms: ReturnType<typeof notices>['rooms'] = []
+  for (const c of list) {
+    if (!c.unread && !c.decisions) continue
+    const s = c.space, from = store.me!.read[s.id]?.[c.channel] ?? 0, by = new Map<string, Notice>()
+    let rest = 0
+    for (const m of s.messages) {
+      if (m.channel !== c.channel || m.side || m.deleted) continue
+      // A decision stays until somebody takes it, also after it was read.
+      if (needsMe(s, m)) mine.push({ space: s, last: m, n: 1, decision: true })
+      else if (m.seq > from && isNews(m)) { if (aboutMe(s, m)) by.set(m.author, { space: s, last: m, n: (by.get(m.author)?.n ?? 0) + 1, decision: false }); else rest++ }
+    }
+    mine.push(...by.values())
+    if (rest) rooms.push({ space: s, channel: c.channel, n: rest, ts: c.last?.ts ?? 0 })
+  }
+  return { mine: mine.sort((a, b) => b.last.ts - a.last.ts), rooms: rooms.sort((a, b) => b.ts - a.ts) }
+}
+export function markRead(s: SpaceState, channel: string): void { void call('markRead', s.id, channel); (store.me!.read[s.id] ??= {})[channel] = s.seq; changed() }
 /** Without a channel it opens the first one, as soon as there is one. */
 export function openChannel(space: string, channel: string | null): void {
   const s = store.spaces.get(space)

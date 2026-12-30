@@ -16,13 +16,13 @@ import { Button, Dialog, Dot, Empty, Field, Logo, matches, Pick, PickBar, PickBu
 
 /** Opens an agent and shows how it goes, in a window of its own or where the button was. */
 async function follow(id: string, how: 'startHarness' | 'reopen', inline = false, fresh = false): Promise<void> {
-  if (WEB) { await call(how, id, fresh); store.stale.delete(id); toast('Your computer is opening it'); return }
+  if (WEB) { await call(how, id, fresh); toast('Your computer is opening it'); return }
   // One window at a time: this one takes the place of the agent's own.
   const at = inline ? {} : { waker: id, agent: null }
   // It is already on its way: a second press shows how it goes, it does not open it twice.
   const on = store.waking[id], last = on?.steps.at(-1)
   if (on && coming(id) && (last?.step === 'turn' || Date.now() - (last?.at ?? on.at) < 90_000)) { show(at); return }
-  store.waking[id] = { steps: [], pasted: false, at: Date.now(), asked: true }; store.stale.delete(id); show(at)
+  store.waking[id] = { steps: [], pasted: false, at: Date.now(), asked: true }; show(at)
   try { if (await call<boolean>(how, id, fresh)) { store.waking[id].pasted = true; changed() } } catch (e) { delete store.waking[id]; show({ waker: null }); throw e }
 }
 /** Opens the agent. Those that Airflow cannot open get their first message copied instead. */
@@ -87,15 +87,16 @@ export const byMaker = (list: string[]): string[] => { const all = new Map<strin
 export const reopen = (id: string, fresh = false): Promise<void> => follow(id, 'reopen', false, fresh)
 /** The model of an agent. It is chosen when the agent opens, so an open one has to be opened again to change it. */
 export function Models({ id, mine, kind }: { id: string; mine: boolean; kind: string }): ReactNode {
-  const { me, models, stale } = useStore()
-  const h = me!.harnesses.find((x) => x.id === id), list = models[id], l = liveOf(id), now = l?.usage?.model, open = !!l && l.state !== 'offline'
+  const { me, models, waking } = useStore()
+  const h = me!.harnesses.find((x) => x.id === id), list = models[id], l = liveOf(id), now = l?.usage?.model, open = !!l && l.state !== 'offline', step = waking[id]?.steps.at(-1)?.step
   useEffect(() => { if (mine) findModels(id) }, [id, mine])
   if (!mine || !h || !list) return now || (mine && open) ? <div className="model" title={mine ? t('Change it in the window of the agent') : t('Model')}><Brain size={15} /><span>{now ?? t('Its own model')}</span></div> : null
-  const choose = (m: string | null): void => void act(call('setModel', id, m)).then(() => { if (open) store.stale.add(id); changed() })
+  const choose = (m: string | null): void => void act(call('setModel', id, m)).then(changed)
   return (
     <div className="model-pick">
       <div className="model"><Select label={t('Model of {name}', { name: h.name })} icon={<Brain size={15} />} value={h.model ?? ''} custom={(x) => t('Use {name}', { name: x })} options={[{ value: '', label: now && !h.model ? now : t('Its own model') }, ...byMaker([...new Set([...list, ...(h.model ? [h.model] : [])])]).map((m) => ({ value: m, ...nice(m) }))]} onChange={(v) => choose(v || null)} /></div>
-      {stale.has(id) && open && <div className="restart"><p>{l.state === 'working' ? t('It switches when it opens again. Let it finish first.') : t('{kind} picks its model when it opens. Open it again to switch now.', { kind: kindLabel(kind) })}</p>{l.state !== 'working' && <Button kind="small" run={() => reopen(id)}><RotateCw size={13} />{t('Open again')}</Button>}</div>}
+      {/* It stays until the agent is in with the new model, however many times it takes. */}
+      {h.stale && !coming(id) && (open || h.inside || step === 'closed' || step === 'quiet') && <div className="restart"><p>{l?.state === 'working' ? t('It switches when it opens again. Let it finish first.') : step === 'closed' || step === 'quiet' ? t('It did not come back with the new model. Try again, or pick another one.') : t('{kind} picks its model when it opens. Open it again to switch now.', { kind: kindLabel(kind) })}</p>{l?.state !== 'working' && <Button kind="small" run={() => reopen(id)}><RotateCw size={13} />{t('Open again')}</Button>}</div>}
     </div>
   )
 }

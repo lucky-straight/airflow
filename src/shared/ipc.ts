@@ -1,6 +1,6 @@
 import type { Language } from './i18n.ts'
 import type { HarnessLive, Live, SpaceEvent } from './events.ts'
-export interface LocalHarnessInfo { id: string; name: string; kind: string; dir: string | null; connectedAt: number | null; auto: boolean; strict: boolean; model: string | null; repo: string | null; /** The computer where it lives, when that is not this one. */ on?: string
+export interface LocalHarnessInfo { id: string; name: string; kind: string; dir: string | null; connectedAt: number | null; auto: boolean; strict: boolean; model: string | null; /** It still works with the model it had before. */ stale?: boolean; repo: string | null; /** The computer where it lives, when that is not this one. */ on?: string
   /** The title of the conversation it goes on from. */ session?: string | null; /** It gets a text from its owner every time it starts. */ briefed?: boolean
   /** Opened by itself when something arrives. */ alwaysOn?: boolean; /** It runs inside Airflow, without a window. */ inside?: boolean; /** Airflow looks after it: if it is closed, it opens again when something arrives. */ kept?: boolean; timers?: { id: string; name: string; note: string; next: number; every?: number; daily?: string; days?: number[] }[] }
 /** A conversation that already took place on this computer, outside of Airflow. */

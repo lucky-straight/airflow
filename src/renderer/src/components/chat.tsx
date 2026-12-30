@@ -9,7 +9,7 @@ import { lineBreaks } from '../../../shared/breaks.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
 import { isCommand, isLocal } from '../../../shared/commands.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, aroundOf, call, cooks, changed, chatInSight, clock, go, inviteIn, isMine, isNews, jumpTo as goTo, isRequest, levelOf, liveOf, moodOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, present, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
+import { act, agentsOf, aroundOf, call, cooks, changed, chatInSight, clock, go, inviteIn, isMine, isNews, jumpTo as goTo, isRequest, levelOf, liveOf, markRead, moodOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, present, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
 import { Avatar, Button, Choice, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
 import { AtWork, Backstage, Sleepers, Trace, Typing } from './activity.tsx'
@@ -191,7 +191,7 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
       if (!present() || !chatInSight() || !unread(s, channel)) return
       // Whoever was away, or on the lists of a phone, starts from what they missed.
       if (back && stick.current && !side) { const b = beginning(s, channel); if (b.first) { hold.current = b.first; stick.current = false; setLimit((n) => Math.max(n, b.limit)); setBegin(b) } }
-      void call('markRead', s.id, channel); (store.me!.read[s.id] ??= {})[channel] = s.seq; changed()
+      markRead(s, channel)
     }, back = (): void => read(true)
     read(lists.current && !nav); lists.current = nav; window.addEventListener('focus', back); document.addEventListener('visibilitychange', back)
     return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back) }

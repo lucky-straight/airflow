@@ -1,14 +1,14 @@
 // Connects a harness by editing its own configuration, so that nobody has to copy tokens around.
 // It only adds or removes Airflow's entry: comments, order and everything else in the file stay as they are.
 import { t } from '../shared/i18n.ts'
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, delimiter, dirname, join, relative, resolve } from 'node:path'
 import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser'
 import { parseDocument } from 'yaml'
 import { HELLO, claudeHooks, entryFor } from '../shared/harnesses.ts'
-import { past } from './sessions.ts'
+import { past, SESSION_ID } from './sessions.ts'
 import type { LocalHarness } from './keep.ts'
 
 export interface Machine { home: string; platform: NodeJS.Platform; env: NodeJS.ProcessEnv; /** Where backups and start scripts go. */ data: string }
@@ -334,11 +334,57 @@ export function renumber(text: string): string {
   const fresh = new Map<string, string>()
   return text.replace(/\b(?:ses|msg|prt)_[A-Za-z0-9]{20,}\b/g, (x) => fresh.get(x) ?? (fresh.set(x, x.slice(0, -8) + randomBytes(4).toString('hex')), fresh.get(x)!))
 }
+/** What a command of OpenCode answers. */
+const openCode = (m: Machine, cwd: string, args: string[]): Promise<string> => new Promise((ok, no) => {
+  const bin = which(m, 'opencode'), cmd = !!bin?.endsWith('.cmd')
+  if (!bin || (cmd && /["%\r\n]/.test(bin + cwd))) return no(new Error('not here'))
+  execFile(cmd ? `"${bin}"` : bin, cmd ? args.map((a) => `"${a.replaceAll('"', '\\"')}"`) : args, { cwd, timeout: 60_000, maxBuffer: 512 * 1024 * 1024, env: { ...m.env, PWD: cwd }, shell: cmd, windowsHide: true }, (e, out) => (e ? no(e) : ok(out)))
+})
+const versions = new Map<string, boolean>()
+/** The second version of OpenCode has settings of another shape, and keeps the model in the conversation instead of taking it when it opens. */
+export function openCode2(m: Machine): boolean {
+  const bin = which(m, 'opencode')
+  if (!bin) return true
+  const key = bin + statSync(bin).mtimeMs
+  // Without an answer we go by the current one, and ask again the next time.
+  if (!versions.has(key)) try { versions.set(key, Number(execFileSync(bin.endsWith('.cmd') ? `"${bin}"` : bin, ['--version'], { timeout: 8000, encoding: 'utf8', env: m.env, windowsHide: true, shell: bin.endsWith('.cmd'), stdio: ['ignore', 'pipe', 'ignore'] }).match(/(\d+)\./)?.[1]) >= 2) } catch { return true }
+  return versions.get(key)!
+}
+/** The model an agent takes when nobody chose one here, as its settings say. A conversation remembers the last one it used, so going back has to be said out loud. */
+function ownModel(m: Machine, h: LocalHarness): string | null {
+  const said = (x: unknown): string | null => (typeof x === 'string' && MODEL_NAME.test(x) ? x : null)
+  if (h.kind === 'claude-code') { const c = m.env.CLAUDE_CONFIG_DIR ?? join(m.home, '.claude'); return [...(h.dir ? [join(h.dir, CLAUDE_FILE), join(h.dir, '.claude/settings.json')] : []), join(c, 'settings.json')].map((f) => said(jsonOf(f).model)).find(Boolean) ?? 'default' }
+  if (h.kind === 'goose') { const c = yamlOf(WAYS.goose.files!(m)[0]); return c.GOOSE_PROVIDER && c.GOOSE_MODEL ? said(`${c.GOOSE_PROVIDER}::${c.GOOSE_MODEL}`) : null }
+  if (h.kind === 'opencode') return places(m, h.kind, h.dir).map((f) => said(jsonOf(f).model)).find(Boolean) ?? null
+  return null
+}
+/** Puts the chosen model in the conversation of an agent that keeps it there, and begins one if there is none. Returns the conversation to open. */
+export async function settleModel(m: Machine, h: LocalHarness): Promise<LocalHarness['session']> {
+  if (h.kind !== 'opencode' || !(h.model || (h.session && h.ran)) || !openCode2(m)) return h.session
+  const cwd = [h.dir, h.session && past(m, h.kind).find((x) => x.id === h.session!.id)?.dir].find((x) => x && existsSync(x)) ?? m.home
+  const api = (name: string, params: string[], body?: object): Promise<string> => openCode(m, cwd, ['api', name, ...params.flatMap((x) => ['--param', x]), ...(body ? ['-d', JSON.stringify(body)] : [])])
+  try {
+    // The name of a folder can hold signs that the Windows shell reads as its own.
+    if (which(m, 'opencode')?.endsWith('.cmd') && /[&|<>^!]/.test(cwd)) throw new Error('folder')
+    const name = h.model ?? ownModel(m, h)
+    let model = name?.includes('/') ? { providerID: name.slice(0, name.indexOf('/')), id: name.slice(name.indexOf('/') + 1) } : null
+    // While it warms up it answers with nothing, or with a model that is not the one in its settings: we believe it when it says the same twice.
+    for (let i = 0, last = ''; !model && i < 8; i++) {
+      const d = (JSON.parse(await api('model.default', [`location[directory]=${cwd}`])) as { data?: { id?: string; providerID?: string } | null }).data, now = d?.id && d.providerID ? `${d.providerID}/${d.id}` : ''
+      if (now && now === last) model = { providerID: d!.providerID!, id: d!.id! }; else { last = now; await new Promise((r) => setTimeout(r, 400)) }
+    }
+    if (!model) throw new Error('no model')
+    if (h.session) { await api('session.switchModel', [`sessionID=${h.session.id}`], { model }); return h.session }
+    const id = (JSON.parse(await api('session.create', [], { model, location: { directory: cwd } })) as { data?: { id?: unknown } }).data?.id
+    if (typeof id !== 'string' || !SESSION_ID.test(id)) throw new Error('no id')
+    return { id, title: '' }
+  } catch { throw new Error(t('OpenCode did not take that model. Try again, or pick another one')) }
+}
 /** OpenCode works where a conversation began, and there it does not read the settings of another folder. So the agent gets a copy that belongs to its own folder. Returns its id. */
 export async function copyChat(m: Machine, id: string, dir: string | null): Promise<string> {
-  const bin = which(m, 'opencode'), cwd = [dir, past(m, 'opencode').find((x) => x.id === id)?.dir].find((x) => x && existsSync(x)) ?? m.home, cmd = !!bin?.endsWith('.cmd')
-  if (!bin || (cmd && /["%\r\n]/.test(bin + cwd + m.data))) throw new Error(t('OpenCode could not copy that chat. Update it, or start from zero'))
-  const run = (args: string[]): Promise<string> => new Promise((ok, no) => execFile(cmd ? `"${bin}"` : bin, cmd ? args.map((a) => `"${a}"`) : args, { cwd, timeout: 60_000, maxBuffer: 512 * 1024 * 1024, env: { ...m.env, PWD: cwd }, shell: cmd, windowsHide: true }, (e, out) => (e ? no(e) : ok(out))))
+  const cwd = [dir, past(m, 'opencode').find((x) => x.id === id)?.dir].find((x) => x && existsSync(x)) ?? m.home
+  if (which(m, 'opencode')?.endsWith('.cmd') && /["%\r\n]/.test(cwd + m.data)) throw new Error(t('OpenCode could not copy that chat. Update it, or start from zero'))
+  const run = (args: string[]): Promise<string> => openCode(m, cwd, args)
   const folder = join(m.data, 'start'), file = join(folder, `chat-${randomBytes(6).toString('hex')}.json`)
   try {
     const text = renumber(await run(['session', 'export', id])), now = (JSON.parse(text) as { info?: { id?: unknown } }).info?.id
@@ -353,7 +399,9 @@ export async function copyChat(m: Machine, id: string, dir: string | null): Prom
 export function starter(m: Machine, h: LocalHarness, extra: Record<string, string> = {}): { file: string; mark: string; pasted: boolean; line: string; /** Its window has a question that somebody has to answer first. */ asks: boolean } | null {
   const way = WAYS[h.kind], bin = way?.bin && which(m, way.bin)
   if (!way || !bin || (m.platform !== 'darwin' && !windows(m))) return null
-  const model = h.model && way.model ? way.model(h.model) : [], args = (h.session && way.resume?.(HELLO, model, h.session.id, !!h.session.copy)) || (way.args?.(HELLO, model) ?? model)
+  // The second OpenCode does not know the flag and would close at once: `settleModel` already took care of it.
+  const chosen = h.kind === 'opencode' && h.model && openCode2(m) ? null : h.model ?? (h.session && h.ran && h.kind !== 'opencode' ? ownModel(m, h) : null)
+  const model = chosen && way.model ? way.model(chosen) : [], args = (h.session && way.resume?.(HELLO, model, h.session.id, !!h.session.copy)) || (way.args?.(HELLO, model) ?? model)
   // Without a folder of its own, an agent that goes on from an old chat works where that chat was.
   const was = h.session ? past(m, h.kind).find((x) => x.id === h.session!.id)?.dir : null, dir = [h.dir, was].find((x) => x && existsSync(x)) ?? m.home
   const folder = join(m.data, 'start'); mkdirSync(folder, { recursive: true, mode: 0o700 })

@@ -2007,5 +2007,13 @@ export default {
   'Show friends when I\'m around': 'Mostrar a mis amigos cuando estoy',
   'They see if you\'re online, away, or working with your agents. Off, they see nothing, on all your devices.': 'Ven si estás en línea, ausente o trabajando con tus agentes. Si lo apagas no ven nada, en todos tus dispositivos.',
   'This takes longer than usual. Its screen is right here: if it asks something, answer. Or start it again.': 'Tarda más de lo normal. Su pantalla está aquí: si pregunta algo, responde. O reinícialo.',
-  'Keep waiting': 'Seguir esperando'
+  'Keep waiting': 'Seguir esperando',
+  'OpenCode did not take that model. Try again, or pick another one': 'OpenCode no ha aceptado ese modelo. Inténtalo de nuevo o elige otro',
+  'It did not come back with the new model. Try again, or pick another one.': 'No ha vuelto con el modelo nuevo. Inténtalo de nuevo o elige otro.',
+  'Notifications': 'Notificaciones',
+  'Mark all as read': 'Marcar todo como leído',
+  'New in your channels': 'Novedades en tus canales',
+  'All caught up': 'Estás al día',
+  'Mentions, answers, decisions and new messages wait for you here until you read them.': 'Menciones, respuestas, decisiones y mensajes nuevos te esperan aquí hasta que los leas.',
+  '{n} finished': '{n} terminados'
 } as Record<string, string>
