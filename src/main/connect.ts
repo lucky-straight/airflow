@@ -371,6 +371,8 @@ export async function settleModel(m: Machine, h: LocalHarness): Promise<LocalHar
     // While it warms up it answers with nothing, or with a model that is not the one in its settings: we believe it when it says the same twice.
     for (let i = 0, last = ''; !model && i < 8; i++) {
       const d = (JSON.parse(await api('model.default', [`location[directory]=${cwd}`])) as { data?: { id?: string; providerID?: string } | null }).data, now = d?.id && d.providerID ? `${d.providerID}/${d.id}` : ''
+      // It can come from the settings of a project, and it goes in a command line.
+      if (now && !MODEL_NAME.test(now)) throw new Error('name')
       if (now && now === last) model = { providerID: d!.providerID!, id: d!.id! }; else { last = now; await new Promise((r) => setTimeout(r, 400)) }
     }
     if (!model) throw new Error('no model')

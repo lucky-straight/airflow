@@ -89,7 +89,7 @@ if (a[0] === '--version') { console.log('${version}'); process.exit() }
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n')
 if (fs.existsSync(${JSON.stringify(log + '.off')})) process.exit(1)
 const n = fs.readFileSync(${JSON.stringify(log)}, 'utf8').split('\\n').filter((x) => x.includes('model.default')).length
-console.log(a[1] === 'session.create' ? '{"data":{"id":"ses_new"}}' : a[1] === 'model.default' ? JSON.stringify({ data: n === 1 ? null : { providerID: 'p', id: n === 2 ? 'early' : 'usual' } }) : '')
+console.log(a[1] === 'session.create' ? '{"data":{"id":"ses_new"}}' : a[1] === 'model.default' ? JSON.stringify({ data: fs.existsSync(${JSON.stringify(log + '.odd')}) ? { providerID: 'p', id: 'x&calc' } : n === 1 ? null : { providerID: 'p', id: n === 2 ? 'early' : 'usual' } }) : '')
 `); chmodSync(bin, 0o755) }
   const asked = (): string[][] => { const all = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]); writeFileSync(log, ''); return all }
   fake('2.4.1')
@@ -101,6 +101,8 @@ console.log(a[1] === 'session.create' ? '{"data":{"id":"ses_new"}}' : a[1] === '
   assert.doesNotMatch(starter(m, h({ model: 'lab/two', session: old }))!.line, / -m /)
   // Back to its own model: its settings say which one, and without them it is asked until the answer settles.
   await settleModel(m, h({ session: old, ran: 'lab/two' })); assert.match(asked().at(-1)!.at(-1)!, /"p","id":"usual"/)
+  // A name that a shell could read as a command goes nowhere.
+  put(log + '.odd', ''); await assert.rejects(settleModel(m, h({ session: old, ran: 'lab/two' })), /did not take that model/); assert.ok(asked().every((a) => a[1] === 'model.default'))
   put(join(m.home, '.config/opencode/opencode.json'), '{"model":"lab/one"}')
   await settleModel(m, h({ session: old, ran: 'lab/two' })); assert.match(asked()[0].at(-1)!, /"lab","id":"one"/)
   put(log + '.off', ''); await assert.rejects(settleModel(m, h({ model: 'lab/two', session: old })), /did not take that model/); writeFileSync(log, '')
