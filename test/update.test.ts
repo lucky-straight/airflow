@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { download, look, newer } from '../src/main/update.ts'
+import { download, freshest, look, newer } from '../src/main/update.ts'
 import { tmp } from './helpers.ts'
 
 const HOME = 'https://github.com/lucky-straight/airflow/releases/download/v0.10.0/'
@@ -40,6 +40,12 @@ test('when GitHub has enough of us for this hour, the public page says it', asyn
 test('somebody who signed in to GitHub asks with their own limit', async () => {
   const seen: (string | null)[] = [], get: typeof fetch = async (u, init) => { seen.push(new Headers(init?.headers).get('authorization')); return release()(u, init) }
   await look('0.2.0', 'darwin', 'arm64', get, 'mine'); await look('0.2.0', 'darwin', 'arm64', get); assert.deepEqual(seen, ['Bearer mine', null])
+})
+test('the one that is downloaded is the latest of that moment, not the one found hours before', async () => {
+  const known = (await look('0.2.0', 'darwin', 'arm64', release()))!, next = { ...known, version: '0.11.0' }
+  assert.equal((await freshest(known, async () => next))?.version, '0.11.0')
+  assert.equal(await freshest(known, async () => { throw new Error('no network') }), known)
+  assert.equal(await freshest(null, async () => null), null)
 })
 test('a download that does not match its fingerprint is thrown away', async () => {
   const dir = tmp(), good = Buffer.from('new version'), r = (await look('0.2.0', 'win32', 'x64', release()))!

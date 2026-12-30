@@ -7,8 +7,10 @@ import { Puff } from './art.tsx'
 /** Milliseconds until the next look. Shorter when nobody answered: no network yet, or GitHub had enough of us for this hour. */
 const EVERY = 3_600_000, SOON = 5 * 60_000
 const look = async (): Promise<number> => {
-  if (store.update) return EVERY
-  try { const version = await call<string | null>('checkUpdate'); if (version) show({ update: { version, percent: null, ready: false } }); return EVERY } catch { return SOON }
+  const busy = (): boolean => store.update?.percent != null
+  if (busy()) return SOON
+  // Also when the card is there already: two versions can come out one after the other.
+  try { const version = await call<string | null>('checkUpdate'); if (version && version !== store.update?.version && !busy()) show({ update: { version, percent: null, ready: false } }); return EVERY } catch { return SOON }
 }
 
 /** Shows up above your name only when there really is something newer. */
@@ -20,7 +22,7 @@ export function UpdateCard(): ReactNode {
   const get = async (): Promise<void> => {
     show({ update: { ...u, percent: 0 } })
     const ok = await act(call('getUpdate').then(() => true))
-    show({ update: { version: u.version, percent: null, ready: !!ok } })
+    show({ update: { version: store.update?.version ?? u.version, percent: null, ready: !!ok } })
   }
   const busy = u.percent !== null
   return (
