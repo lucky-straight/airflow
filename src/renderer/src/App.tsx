@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { AtSign, BookOpen, Bot, ChevronDown, ChevronLeft, Files as FilesIcon, FolderGit2, FolderPlus, Hash, Inbox, KanbanSquare, Link2, Lock, MessageCircle, Pencil, ScrollText, Plug, Plus, Search, Settings, UserPlus, Users, Vote, WandSparkles } from 'lucide-react'
+import { AtSign, Bell as BellIcon, BookOpen, Bot, ChevronDown, ChevronLeft, Files as FilesIcon, FolderGit2, FolderPlus, Hash, Inbox, KanbanSquare, Link2, Lock, MessageCircle, Pencil, ScrollText, Plug, Plus, Search, Settings, UserPlus, Users, Vote, WandSparkles } from 'lucide-react'
 import { activeMembers, atLeast, can, has, type SpaceState } from '../../shared/reducer.ts'
 import { t } from '../../shared/i18n.ts'
 import { act, agentsOf, ago, call, changed, channelsOf, columnOf, conversations, cooks, go, goBack, groupsOf, homeOf, isMine, isRequest, levelOf, liveOf, moodOf, moveChannel, nameIn, narrow, needsMe, openChannel, openRooms, orderSpaces, peerOf, pref, publish, roomOf, scan, sectionsOf, setPref, show, spaceName, store, spacesOf, squadOf, teamOf, unread, useStore, type Conversation } from './store.ts'
@@ -17,6 +17,7 @@ import { Dock } from './components/dock.tsx'
 import { RollWindow, WakeWindow } from './components/waking.tsx'
 import { FreedomWindow } from './components/connect.tsx'
 import { gist } from '../../shared/gif.ts'
+import { Bell, ringing } from './components/bell.tsx'
 import type { Access } from '../../shared/events.ts'
 import { AccessEditor, ChannelWindow, GroupPick, GroupWindow, openPerson, PersonWindow } from './components/people.tsx'
 
@@ -58,7 +59,7 @@ const Splash = (): ReactNode => <div className="full splash drag"><AppMark size=
 const Shell = (): ReactNode => <div className="app shell"><nav className="rail drag" /><aside className="side"><header className="top" /><Bones n={9} /></aside><main><div className="page"><header className="top"><span className="bone" style={{ width: 140, height: 16 }} /></header><Bones as="chat" n={7} /></div></main></div>
 type SpaceTab = 'look' | 'people'
 export function App(): ReactNode {
-  const { ready, me, toast, link, view, connect, team: squad, add, building, waker, rally, free, settings, tour, fresh, jump, spaces, viewer, diff, agent, person, room, nav } = useStore()
+  const { ready, me, toast, link, view, connect, team: squad, add, building, waker, rally, free, settings, tour, fresh, jump, bell, spaces, viewer, diff, agent, person, room, nav } = useStore()
   const [invite, setInvite] = useState<string | null>(null), [team, setTeam] = useState<{ id: string; tab: SpaceTab } | null>(null)
   useEffect(() => { const d = document.documentElement.dataset; d.theme = me?.theme ?? 'system'; d.platform = me?.platform ?? (navigator.platform.startsWith('Mac') ? 'darwin' : '') }, [me?.theme, me?.platform])
   useEffect(() => { if (me) (window.requestIdleCallback ?? setTimeout)(() => { for (const l of loads) void l(); void scan() }, { timeout: 4000 }) }, [!!me])
@@ -119,6 +120,7 @@ export function App(): ReactNode {
       {rally && <RollWindow key={'rally' + rally} id={rally} />}
       {free && <FreedomWindow key={'free' + free.ids.join()} {...free} onClose={() => show({ free: null })} />}
       {waker && <WakeWindow key={'wake' + waker} id={waker} />}
+      {bell && <Bell list={waiting} />}
       {jump && <Jump onClose={() => show({ jump: false })} />}
       {add && <Add onClose={() => show({ add: false })} />}
       <Cards />
@@ -173,7 +175,7 @@ function useSpaceOrder(): { list: SpaceState[]; held: string | null; on: (id: st
   }
 }
 function Rail({ waiting }: { waiting: Conversation[] }): ReactNode {
-  const { view, me } = useStore(), { list, held, on, box } = useSpaceOrder()
+  const { view, me, bell } = useStore(), { list, held, on, box } = useSpaceOrder()
   const count = (id: string): number => waiting.filter((c) => c.space.id === id).reduce((n, c) => n + c.unread, 0)
   const mine = waiting.reduce((n, c) => n + (c.space.kind === 'dm' ? c.unread : 0) + c.decisions, 0)
   const spot = (label: string, on: boolean, click: () => void, body: ReactNode, extra: { dot?: boolean; badge?: number; className?: string } = {}): ReactNode => (
@@ -183,6 +185,7 @@ function Rail({ waiting }: { waiting: Conversation[] }): ReactNode {
     <nav className="rail" ref={box} aria-label={t('Spaces')}>
       {spot(t('Go anywhere ({key})', { key: me!.platform === 'darwin' ? '⌘K' : 'Ctrl+K' }), false, () => show({ jump: true }), <Search size={20} />)}
       {spot(t('Inbox'), view.at === 'inbox', () => go({ at: 'inbox', filter: 'all', open: null }, true), <MessageCircle size={21} />, { badge: mine })}
+      {spot(t('Notifications'), bell, () => show({ bell: !bell }), <BellIcon size={21} />, { badge: bell ? 0 : ringing(waiting) })}
       {spot(t('My agents'), view.at === 'harnesses', () => go({ at: 'harnesses' }), <Plug size={21} />)}
       <hr />
       {list.map((s) => <div key={s.id} data-space className={`spot ${held === s.id ? 'held' : ''}`}><i className={view.at === 'space' && view.space === s.id ? 'on' : count(s.id) ? 'dot' : ''} /><button className="pic" title={s.name} aria-label={s.name} aria-current={view.at === 'space' && view.space === s.id} {...on(s.id)} onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: null }, true)}><TeamMark name={s.name} id={s.id} avatar={s.avatar} size={44} /></button>{count(s.id) > 0 && <em>{count(s.id) > 99 ? '99+' : count(s.id)}</em>}</div>)}

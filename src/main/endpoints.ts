@@ -1,11 +1,10 @@
 // Models that somebody runs or rents on their own, behind an address that speaks like OpenAI. Airflow never calls them:
 // it writes them in the settings of the agents that can use them, the way their manuals say.
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseDocument } from 'yaml'
 import { t } from '../shared/i18n.ts'
-import { fileName, MODEL_NAME, read, readJson, setJson, WAYS, which, write, type Machine } from './connect.ts'
+import { fileName, MODEL_NAME, openCode2, read, readJson, setJson, WAYS, which, write, type Machine } from './connect.ts'
 
 export interface Endpoint { id: string; name: string; url: string; key: string; models: string[]; /** The kinds of agents that got it. */ kinds: string[] }
 /** The agents that take models like these from a file. The others need somebody at their own settings. */
@@ -47,14 +46,10 @@ export async function ask(raw: string, key: string): Promise<{ url: string; mode
   throw new Error(problem)
 }
 
-const newer = new Map<string, boolean>()
 /** The second version of OpenCode changed the shape of its settings, and still reads neither of the two for the other. */
 function second(m: Machine, data: any): boolean {
   if (data.providers) return true
-  const bin = which(m, 'opencode')
-  if (!bin) return !data.provider
-  if (!newer.has(bin)) try { newer.set(bin, Number(execFileSync(bin, ['--version'], { timeout: 8000, encoding: 'utf8', env: m.env, windowsHide: true, shell: bin.endsWith('.cmd') }).match(/(\d+)\./)?.[1]) >= 2) } catch { newer.set(bin, true) }
-  return newer.get(bin)!
+  return which(m, 'opencode') ? openCode2(m) : !data.provider
 }
 const each = <T>(list: string[], make: (x: string) => T): Record<string, T> => Object.fromEntries(list.map((x) => [x, make(x)]))
 

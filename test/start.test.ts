@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, test } from 'node:test'
 import type { Machine } from '../src/main/connect.ts'
-import { copyChat, starter } from '../src/main/connect.ts'
+import { copyChat, settleModel, starter } from '../src/main/connect.ts'
 import type { Engine } from '../src/main/engine.ts'
 import { GitHub } from '../src/main/github.ts'
 import { HarnessHost } from '../src/main/harness-host.ts'
@@ -78,6 +78,45 @@ else { const d = JSON.parse(fs.readFileSync(rest[2], 'utf8')); if (d.info.id ===
   assert.deepEqual(past(m, 'opencode').map((x) => [x.id, x.dir]), [[id, folder], [old, '/a']]); assert.notEqual(id, old)
   assert.deepEqual(readdirSync(join(m.data, 'start')), [], 'the file in between is gone')
   put(bin, '#!/bin/sh\nexit 1\n'); await assert.rejects(copyChat(m, old, folder), /could not copy/)
+})
+
+test('the model of the second OpenCode goes in its conversation, because it closes when it is asked for one at the start', { skip: process.platform === 'win32' }, async () => {
+  const m = machine('darwin'), bin = join(m.home, '.local/bin/opencode'), log = join(m.home, 'log'), folder = tmp()
+  const h = (more: Partial<LocalHarness>): LocalHarness => ({ id: 'a', seed: '', token: 't', name: 'a', kind: 'opencode', dir: folder, cursors: {}, connectedAt: null, ...more })
+  const fake = (version: string): void => { put(bin, `#!${process.execPath}
+const fs = require('node:fs'), a = process.argv.slice(2)
+if (a[0] === '--version') { console.log('${version}'); process.exit() }
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n')
+if (fs.existsSync(${JSON.stringify(log + '.off')})) process.exit(1)
+const n = fs.readFileSync(${JSON.stringify(log)}, 'utf8').split('\\n').filter((x) => x.includes('model.default')).length
+console.log(a[1] === 'session.create' ? '{"data":{"id":"ses_new"}}' : a[1] === 'model.default' ? JSON.stringify({ data: fs.existsSync(${JSON.stringify(log + '.odd')}) ? { providerID: 'p', id: 'x&calc' } : n === 1 ? null : { providerID: 'p', id: n === 2 ? 'early' : 'usual' } }) : '')
+`); chmodSync(bin, 0o755) }
+  const asked = (): string[][] => { const all = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]); writeFileSync(log, ''); return all }
+  fake('2.4.1')
+  assert.deepEqual(await settleModel(m, h({ model: 'lab/maker/two' })), { id: 'ses_new', title: '' })
+  assert.deepEqual(asked().map((a) => [a[1], JSON.parse(a.at(-1)!)]), [['session.create', { model: { providerID: 'lab', id: 'maker/two' }, location: { directory: folder } }]])
+  const old = { id: 'ses_old', title: 'Cart' }
+  assert.equal(await settleModel(m, h({ model: 'lab/two', session: old })), old)
+  assert.deepEqual(asked(), [['api', 'session.switchModel', '--param', 'sessionID=ses_old', '-d', '{"model":{"providerID":"lab","id":"two"}}']])
+  assert.doesNotMatch(starter(m, h({ model: 'lab/two', session: old }))!.line, / -m /)
+  // Back to its own model: its settings say which one, and without them it is asked until the answer settles.
+  await settleModel(m, h({ session: old, ran: 'lab/two' })); assert.match(asked().at(-1)!.at(-1)!, /"p","id":"usual"/)
+  // A name that a shell could read as a command goes nowhere.
+  put(log + '.odd', ''); await assert.rejects(settleModel(m, h({ session: old, ran: 'lab/two' })), /did not take that model/); assert.ok(asked().every((a) => a[1] === 'model.default'))
+  put(join(m.home, '.config/opencode/opencode.json'), '{"model":"lab/one"}')
+  await settleModel(m, h({ session: old, ran: 'lab/two' })); assert.match(asked()[0].at(-1)!, /"lab","id":"one"/)
+  put(log + '.off', ''); await assert.rejects(settleModel(m, h({ model: 'lab/two', session: old })), /did not take that model/); writeFileSync(log, '')
+  // The first one still takes it when it opens.
+  await new Promise((r) => setTimeout(r, 20)); fake('1.2.3')
+  assert.equal(await settleModel(m, h({ model: 'lab/two' })), undefined); assert.equal(readFileSync(log, 'utf8'), ''); assert.match(starter(m, h({ model: 'lab/two' }))!.line, / -m lab\/two /)
+})
+
+test('an agent that goes on from a conversation is told when to go back to its own model', () => {
+  const m = machine('darwin'), of = (kind: string, bin: string, more: Partial<LocalHarness>): string => { put(join(m.home, '.local/bin', bin), ''); return starter(m, { id: 'a', seed: '', token: 't', name: 'a', kind, dir: null, cursors: {}, connectedAt: null, session: { id: 's-1', title: 'x' }, ...more })!.line }
+  put(join(m.home, '.config/goose/config.yaml'), 'GOOSE_PROVIDER: lab\nGOOSE_MODEL: one\n')
+  assert.match(of('goose', 'goose', { ran: 'lab::two' }), /--provider lab --model one/); assert.match(of('goose', 'goose', { ran: 'lab::two', model: 'lab::three' }), /--model three/); assert.doesNotMatch(of('goose', 'goose', {}), /--model/)
+  assert.match(of('claude-code', 'claude', { ran: 'haiku' }), /--model default/); put(join(m.home, '.claude/settings.json'), '{"model":"sonnet"}'); assert.match(of('claude-code', 'claude', { ran: 'haiku' }), /--model sonnet/)
+  assert.doesNotMatch(of('claude-code', 'claude', { ran: null }), /--model/)
 })
 
 let w: Awaited<ReturnType<typeof world>>, ann: Engine, bob: Engine, id: string, h: LocalHarness, host: HarnessHost, monitor: Monitor, port: number, data: string

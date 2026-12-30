@@ -19,7 +19,7 @@ import { HarnessHost } from './harness-host.ts'
 import { Monitor } from './monitor.ts'
 import { Presence } from './presence.ts'
 import { Vault } from './vault.ts'
-import { copyChat, connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, eager, which, type Machine } from './connect.ts'
+import { copyChat, settleModel, connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, eager, which, type Machine } from './connect.ts'
 import { desk, project, together } from './desks.ts'
 import { ask, extraEnv, put, slug, TAKES, tidyUrl } from './endpoints.ts'
 import { addMemory, dropMemory, memories, readMemory, writeMemory } from './memory.ts'
@@ -102,7 +102,7 @@ function me(): Me | null {
   const d = engine.data
   return {
     id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, presence: d.presence !== false, port: d.port, hostError,
-    harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo, alwaysOn, kept, timers, session, brief }) => ({ inside: terminals.hosts(id), kept: !!kept, session: session?.title ?? null, briefed: !!brief, alwaysOn: !!alwaysOn, timers: (timers ?? []).map(({ space: _, channel: __, ...x }) => x), id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
+    harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, ran, repo, alwaysOn, kept, timers, session, brief }) => ({ stale: ran !== undefined && (ran ?? null) !== (model ?? null), inside: terminals.hosts(id), kept: !!kept, session: session?.title ?? null, briefed: !!brief, alwaysOn: !!alwaysOn, timers: (timers ?? []).map(({ space: _, channel: __, ...x }) => x), id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
     language: d.language ?? 'system', languages: app.getPreferredSystemLanguages(), giphy: !!d.giphyKey,
     endpoints: (d.endpoints ?? []).map(({ key, ...x }) => ({ ...x, locked: !!key })),
     secrets: (d.secrets ?? []).map(({ value: _, ...x }) => ({ ...x, usedAt: x.usedAt ?? null })),
@@ -186,7 +186,7 @@ async function wire(id: string): Promise<string[]> {
 }
 /** Claude Code asks what to do with a long conversation before it goes on, and in here nobody would see the question. */
 const NO_QUESTIONS = { CLAUDE_CODE_RESUME_THRESHOLD_MINUTES: '10000000', CLAUDE_CODE_RESUME_TOKEN_THRESHOLD: '1000000000' }
-const waking = new Map<string, AbortController>(), copies = new Map<string, Promise<string>>()
+const waking = new Map<string, AbortController>(), rising = new Map<string, Promise<boolean>>()
 /** A script that takes pictures or a test starts no real agents, unless it says so. */
 const inHere = (): boolean => !E().data.windows && (!process.env.AIRFLOW_HIDDEN || process.env.AIRFLOW_HIDDEN === 'agents')
 /** Something arrived for a closed agent. One that seems closed but still writes on its screen is only busy with something long. */
@@ -195,33 +195,42 @@ async function stir(id: string): Promise<void> {
   if (at && (at.watched || at.still < 120_000)) return
   await rouse(id)
 }
-/** Opens an agent and tells the window how it goes. Returns true when its hello message has to be pasted by hand. */
-async function rouse(id: string, again = false, fresh = false): Promise<boolean> {
+/** Opens an agent and tells the window how it goes. Returns true when its hello message has to be pasted by hand. Two calls at once open it once. */
+function rouse(id: string, again = false, fresh = false): Promise<boolean> {
+  const now = rising.get(id) ?? raise(id, again, fresh).finally(() => rising.delete(id))
+  rising.set(id, now)
+  return now
+}
+async function raise(id: string, again: boolean, fresh: boolean): Promise<boolean> {
   const h = E().harness(id)
   if (crowd.waits(id)) return false
-  if (terminals.hosts(id)) { if (!fresh) conversation(h, terminals.about(id)!.at); await shut(id) } else if (again) {
-    // It is open in a window of its own, where we cannot close it: it gets told to stop, and the new one goes on in a copy.
-    monitor.replace(h.id)
-    if (h.kind === 'claude-code' && h.session) h.session.copy = true
-  }
+  if (hostError) throw new Error(hostError)
+  if (terminals.hosts(id) && !fresh) conversation(h, terminals.about(id)!.at)
   if (h.session && !lives(machine(), h.kind, h.session.id)) { h.session = undefined; vault.save(); pushMe() }
   // Only now, because OpenCode reads the settings of a folder the first time it hears of it, and Airflow has to be in them.
   if (h.kind === 'opencode' && h.session?.copy) {
-    const old = h.session, copy = copies.get(id) ?? copyChat(machine(), old.id, h.dir); copies.set(id, copy)
-    const now = await copy.finally(() => copies.delete(id))
+    const old = h.session, now = await copyChat(machine(), old.id, h.dir)
     if (h.session === old) { h.session = { id: now, title: old.title }; vault.save() }
+  }
+  const model = h.model ?? null, talk = h.session, set = await settleModel(machine(), h)
+  if (h.session === talk && set !== talk) { h.session = set; vault.save() }
+  // What can go wrong is behind us, so only now the one that is open has to go.
+  if (terminals.hosts(id)) await shut(id); else if (again) {
+    // It is open in a window of its own, where we cannot close it: it gets told to stop, and the new one goes on in a copy.
+    monitor.replace(h.id)
+    if (h.kind === 'claude-code' && h.session) h.session.copy = true
   }
   const s = starter(machine(), h, { ...extraEnv(h.kind, E().data.endpoints ?? []), ...(inHere() && h.kind === 'claude-code' ? NO_QUESTIONS : {}) })
   // Where somebody has to paste the first message, a window is what they expect to find.
   const inside = inHere() && !!s && !s.pasted
   if (!s || (again && s.pasted)) throw new Error(again ? 'close it and open it again yourself' : 'open it yourself and send it the hello message')
-  if (hostError) throw new Error(hostError)
   if (inside !== !!h.kept) { h.kept = inside || undefined; vault.save(); pushMe() }
   if (s.pasted) clipboard.writeText(HELLO)
   waking.get(id)?.abort()
   const stop = new AbortController(); waking.set(id, stop)
   const tell = (step: WakeStep): void => {
     if (stop.signal.aborted) return
+    if (step === 'in' && h.ran !== model) { h.ran = model; vault.save(); pushMe() }
     send({ t: 'wake', id, step })
     if (inside && ['in', 'closed', 'quiet'].includes(step)) crowd.settled(id)
     if (inside && step === 'quiet') beckon(h)
@@ -345,7 +354,12 @@ const api: Api = {
   // It stays closed until its owner opens it, or turned on Always on.
   closeAgent: async (id) => { const h = E().harness(text.parse(id)), at = terminals.about(h.id); if (at) conversation(h, at.at); h.kept = undefined; vault.save(); if (waking.has(h.id)) send({ t: 'wake', id: h.id, step: 'closed' }); await shut(h.id); pushMe() },
   openLocal: async (url) => { if (!isLocal(text.parse(url))) throw new Error('that page is not on this computer'); if (!process.env.AIRFLOW_HIDDEN) await shell.openExternal(url) },
-  setModel: (id, model: string | null) => { E().harness(text.parse(id)).model = z.string().regex(MODEL_NAME, 'that does not look like the name of a model').nullable().parse(model); vault.save(); pushMe() },
+  setModel: (id, model: string | null) => {
+    const h = E().harness(text.parse(id)), next = z.string().regex(MODEL_NAME, 'that does not look like the name of a model').nullable().parse(model)
+    // Opened before we kept track of it: it has the one that was chosen until now.
+    if (h.ran === undefined) h.ran = h.model ?? null
+    h.model = next; vault.save(); pushMe()
+  },
   // `fresh` leaves behind the conversation it was going on from.
   reopen: async (id, fresh) => { const h = E().harness(text.parse(id)); if (fresh === true && h.session) { h.session = undefined; vault.save(); pushMe() } await rouse(h.id, true, fresh === true) },
   alwaysOn: (id, on) => { E().harness(text.parse(id)).alwaysOn = on === true; vault.save(); pushMe() },
