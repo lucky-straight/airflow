@@ -3,7 +3,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Archive, ArrowDown, AtSign, Bot, Clock, CornerUpLeft, Eye, FileUp, FileX2, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2, UserPlus } from 'lucide-react'
 import { EMOJI } from '../../../shared/events.ts'
-import { atLeast, cleared, eligibleVoters, has, inChannel, mayIn, mayInstruct, votesNeeded, worksIn, type Message, type SpaceState } from '../../../shared/reducer.ts'
+import { atLeast, calledBy, cleared, eligibleVoters, has, inChannel, mayIn, mayInstruct, votesNeeded, worksIn, type Harness, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
 import { lineBreaks } from '../../../shared/breaks.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
@@ -228,8 +228,10 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
     const m = s.messages.findLast((x) => x.channel === room && !x.deleted && (x.side || s.channels[room].agents))
     return m && levelOf(s, room) !== 'none' ? () => goTo(s.id, m) : undefined
   }
-  // Asked and never answered, because it is closed. Only the latest question counts.
-  const asked = all.findLast((m) => !s.harnesses[m.author] && m.mentions.some((x) => s.harnesses[x])), asleep = !asked || side ? [] : asked.mentions.map((x) => s.harnesses[x]).filter((h) => h?.active && inChannel(s, h, channel) && moodOf(h.id).state === 'offline' && mayInstruct(s, h, asked.author, channel) && !all.some((m) => m.seq > asked.seq && m.author === h.id) && Date.now() - asked.ts < 7 * 86_400_000)
+  // Asked and never answered, because it is closed or does not listen. Only the latest question counts, and one for nobody in particular is fine when anybody took it.
+  const asks = side ? [] : all.slice(-300).filter((m) => !s.harnesses[m.author] && Date.now() - m.ts < 7 * 86_400_000), out = (h: Harness, m: Message): boolean => ['offline', 'idle'].includes(moodOf(h.id).state) && !all.some((x) => x.seq > m.seq && x.author === h.id)
+  const named = asks.findLast((m) => calledBy(s, m).direct.length), loose = asks.findLast((m) => calledBy(s, m).others.length), direct = named ? calledBy(s, named).direct : [], others = loose ? calledBy(s, loose).others : []
+  const asleep = [...(named ? direct.filter((h) => out(h, named)).map((h) => ({ h, m: named })) : []), ...(loose && others.every((h) => out(h, loose)) ? others.filter((h) => !direct.includes(h)).map((h) => ({ h, m: loose })) : [])]
   const news = from > 0 ? all.filter((m) => m.seq > from && m.seq <= until && isNews(m)) : [], pinned = s.pins.map((id) => s.index.get(id)!).filter((m) => m && m.channel === channel && !m.deleted).reverse()
   const decisions = all.filter((m) => needsMe(s, m))
   // What arrived while the reader was further up.

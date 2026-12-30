@@ -31,7 +31,7 @@ export class Agenda {
   private tried = new Map<string, { at: number; times: number }>()
   private sending = new Set<string>()
   private o: { waiting: (h: LocalHarness) => boolean; state: (id: string) => string; open: (id: string) => void; also?: () => void }
-  /** `open` starts a closed agent that its owner turned on for good, or opened inside Airflow and never closed. */
+  /** `state` says offline also for one that is open and has stopped listening for good. `open` starts a closed agent that its owner turned on for good, or opened inside Airflow and never closed. */
   constructor(engine: Engine, o: Agenda['o']) {
     this.engine = engine; this.o = o
     this.timer = setInterval(() => this.run(), 5000)
@@ -67,7 +67,9 @@ export class Agenda {
   }
   private wake(h: LocalHarness, now: number): void {
     if (!wakes(h)) return
-    if (this.o.state(h.id) !== 'offline') { this.tried.delete(h.id); return }
+    const state = this.o.state(h.id)
+    // One that is open and does not listen is not back yet: it is tried again later and later, not at every round.
+    if (state !== 'offline') { if (state !== 'idle') this.tried.delete(h.id); return }
     if (!h.inbox?.length && !this.o.waiting(h)) return
     const t = this.tried.get(h.id)
     if (t && now - t.at < AGAIN[Math.min(t.times, AGAIN.length) - 1]) return

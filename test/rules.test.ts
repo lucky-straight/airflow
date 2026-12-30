@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import { Engine } from '../src/main/engine.ts'
 import { Files } from '../src/main/log.ts'
 import { Vault } from '../src/main/vault.ts'
-import { arranged, DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, inOrder, levelIn, mayIn, mayInstruct, placeOf } from '../src/shared/reducer.ts'
+import { arranged, calledBy, DEFAULT_POLICY, DEFAULT_SETTINGS, effectivePolicy, inChannel, inOrder, levelIn, mayIn, mayInstruct, placeOf } from '../src/shared/reducer.ts'
 import { skillSource } from '../src/shared/source.ts'
 import { findMentions } from '../src/shared/mentions.ts'
 import { readSkill, repoName, untar } from '../src/main/skills.ts'
@@ -113,6 +113,17 @@ test('a channel says who calls the agents, reacts, sends files and starts polls'
   const [bare, full] = [await bob.publish(id, { ...poll(room), files: [file] }), await bob.publish(id, { ...poll(other), files: [file] })]
   await until(() => ann.space(id).state.index.get(full), 'the polls')
   assert.deepEqual([bare, full].map((x) => ann.space(id).state.index.get(x)!.files.length), [0, 1])
+})
+
+test('a message is for the agents it names or answers, and otherwise for those that listen to everything', async () => {
+  const ann = await w.user('Ann'), bob = await w.user('Bob'), id = await team(ann, bob), room = Object.keys(ann.space(id).state.channels)[0], [x, y, z] = ['x', 'y', 'z'].map((n) => ann.createHarness(n, 'codex', null))
+  await ann.attach(id, x.id, config('x')); await ann.attach(id, y.id, config('y', { listen: 'all' })); await ann.attach(id, z.id, config('z', { channels: [] }))
+  const send = async (by: Engine, mentions: string[], replyTo: string | null = null, as?: string): Promise<string> => by.publish(id, { type: 'message.send', channel: room, text: 'hey', mentions, replyTo, files: [] }, as)
+  const said = await send(ann, [], null, x.id), ids = [await send(ann, [x.id]), await send(ann, [], said), await send(ann, []), await send(ann, [x.id, z.id], null), said]
+  await until(() => bob.space(id).seq === ann.space(id).seq, 'all of it'); ids.push(await send(bob, [x.id, y.id])); await until(() => ann.space(id).state.index.get(ids[5]), 'Bob')
+  const s = ann.space(id).state, who = (m: string): string[][] => { const c = calledBy(s, s.index.get(m)!); return [c.direct, c.others].map((l) => l.map((h) => h.config.name)) }
+  // Z is not in the channel, an agent calls nobody this way, and Bob may not instruct them.
+  assert.deepEqual(ids.map(who), [[['x'], []], [['x'], ['y']], [[], ['y']], [['x'], []], [[], []], [[], []]])
 })
 
 test('admins limit an agent, its owner cannot undo it', async () => {

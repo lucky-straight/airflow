@@ -2,10 +2,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Moon, RotateCw, Square } from 'lucide-react'
 import type { Change, Step, Work } from '../../../shared/events.ts'
-import type { Harness, SpaceState } from '../../../shared/reducer.ts'
+import type { Harness, Message, SpaceState } from '../../../shared/reducer.ts'
 import { enforces } from '../../../shared/harnesses.ts'
 import { plural, t } from '../../../shared/i18n.ts'
-import { act, call, coming, isMine, liveOf, nameIn, naps, show, store, stuckFor } from '../store.ts'
+import { act, call, coming, isMine, liveOf, moodOf, nameIn, naps, show, store, stuckFor, useStore } from '../store.ts'
 import { reopen, WakeButton } from './harness.tsx'
 import { Avatar, Button } from './ui.tsx'
 import { Sheet, sortOf, viewLocal } from './viewer.tsx'
@@ -59,16 +59,25 @@ export function AtWork({ s, h, channel, side }: { s: SpaceState; h: Harness; cha
     </article>
   )
 }
-/** Agents that were asked something while they were closed. The chat says so, right where the answer would be. */
-export function Sleepers({ s, list }: { s: SpaceState; list: Harness[] }): ReactNode {
-  return list.map((h) => { const mine = isMine(h.owner), on = coming(h.id), soon = naps(h.id); return (
-    <article key={h.id} className="msg bot first at-work" aria-live="polite">
+/** Agents that were asked something while they were closed or not listening. The chat says so, right where the answer would be. */
+export const Sleepers = ({ s, list }: { s: SpaceState; list: { h: Harness; m: Message }[] }): ReactNode => list.map(({ h, m }) => <Sleeper key={`${h.id}${m.id}${moodOf(h.id).state}`} s={s} h={h} m={m} />)
+function Sleeper({ s, h, m }: { s: SpaceState; h: Harness; m: Message }): ReactNode {
+  const { waking, found } = useStore(), [born] = useState(Date.now), [, tick] = useState(0)
+  useEffect(() => { const i = setInterval(() => tick((n) => n + 1), 5000); return () => clearInterval(i) }, [])
+  const mine = isMine(h.owner), name = h.config.name, open = moodOf(h.id).state === 'idle', step = waking[h.id]?.steps.at(-1)?.step, failed = step === 'closed' || step === 'quiet'
+  // Between one call and the next every agent stops listening for a moment.
+  if (open && Date.now() - Math.max(born, m.ts) < 15_000 && !coming(h.id)) return null
+  // It should be on its way by itself. After a minute that is only a hope, and people get the button.
+  const up = coming(h.id) || (naps(h.id) && !failed && Date.now() - m.ts < 60_000)
+  return (
+    <article className="msg bot first at-work" aria-live="polite">
       <div className="who"><Avatar s={s} id={h.id} size={34} /></div>
       <div className="col"><div className="cooking asleep"><Moon size={22} />
-        <div><b>{on || soon ? t('{name} is waking up', { name: h.config.name }) : t('{name} is asleep', { name: h.config.name })}</b>
-          <p>{on || soon ? t('It got your message, and answers as soon as it is up.') : mine ? t('Your message waits for it. Wake it up to get an answer.') : t('It reads your message when {who} opens it.', { who: nameIn(s, h.owner) })}</p>
-          {mine && !on && !soon && <div className="row"><WakeButton id={h.id} kind={h.config.kind} small inline={false} /></div>}</div></div></div>
-    </article>) })
+        <div><b>{up ? t('{name} is waking up', { name }) : open ? t('{name} is not listening', { name }) : t('{name} is asleep', { name })}</b>
+          <p>{up ? t('It got your message, and answers as soon as it is up.') : open ? mine ? t('It is open, but it may not have seen your message. Start it again to get an answer.') : t('It is open, but it may not have seen your message. {who} can start it again.', { who: nameIn(s, h.owner) }) : mine ? failed || naps(h.id) ? t('It did not wake up by itself. Your message waits for it.') : t('Your message waits for it. Wake it up to get an answer.') : t('It reads your message when {who} opens it.', { who: nameIn(s, h.owner) })}</p>
+          {mine && !up && <div className="row">{open && found?.find((f) => f.kind === h.config.kind)?.starts ? <Button kind="small" run={() => reopen(h.id)}><RotateCw size={13} />{t('Start it again')}</Button> : <WakeButton id={h.id} kind={h.config.kind} small inline={false} />}</div>}</div></div></div>
+    </article>
+  )
 }
 /** In the chat of the people: agents that are busy with each other, somewhere people do not write. A press goes there. */
 export function Backstage({ s, crew, room, onGo }: { s: SpaceState; crew: Harness[]; room: string; onGo?: () => void }): ReactNode {
