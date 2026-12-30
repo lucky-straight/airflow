@@ -5,6 +5,7 @@ import { common, doors, noticeOf, type Api } from '../main/api.ts'
 import { shortCode } from '../main/account.ts'
 import { Engine } from '../main/engine.ts'
 import { GitHub } from '../main/github.ts'
+import { Presence } from '../main/presence.ts'
 import { askRemote, computersOf, REACHABLE } from '../main/remote.ts'
 import type { Boot, Computer, Me, Push, SpaceDump } from '../shared/ipc.ts'
 import { LANGUAGES, setLanguage, type Language } from '../shared/i18n.ts'
@@ -18,13 +19,15 @@ const send = (push: Push): void => ports.forEach((p) => p.postMessage({ push }))
 let drawer: Drawer, engine: Engine | null = null, github: GitHub, languages = ['en'], vapid = ''
 let computers = new Map<string, Computer>(), away: (name: string, args: unknown[]) => Promise<unknown> = () => Promise.reject(new Error('not ready'))
 const live = new Map<string, HarnessLive>()
+/** Whether somebody looks at a page of ours, and when they last did. */
+let presence: Presence | null = null, watching = true, watched = Date.now()
 const E = (): Engine => { if (!engine) throw new Error('not ready'); return engine }
 
 function me(): Me | null {
   if (!engine) return null
   const d = engine.data
   return {
-    id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, port: d.port, hostError: null,
+    id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, presence: d.presence !== false, port: d.port, hostError: null,
     harnesses: [...computers.values()].flatMap((c) => c.harnesses.map((h) => ({ ...h, on: c.name }))), language: d.language ?? 'system', languages, giphy: !!d.giphyKey || computers.size > 0, gifsAway: !d.giphyKey && computers.size > 0, endpoints: [], secrets: [],
     github: !!d.githubToken, githubApp: false, read: Object.fromEntries(Object.entries(d.spaces).map(([k, v]) => [k, v.read])), version: __VERSION__, platform: 'web',
     cloud: true, order: d.order ?? [], account: d.account ?? { name: null, github: null }, remote: false
@@ -39,6 +42,7 @@ async function begin(): Promise<Engine> {
   for (const [id, k] of Object.entries(drawer.data!.spaces)) await prepare(id, drawer.read(id), k.keys)
   const e = (engine = new Engine(drawer, drawer))
   github = new GitHub(drawer); away = askRemote(e); computers = computersOf(e, pushMe)
+  presence = new Presence(e, () => (watching || Date.now() - watched < 600_000 ? 'online' : 'away'))
   e.on('status', (status) => send({ t: 'status', status })); e.on('space', (s) => send({ t: 'space', space: dump(s.id) })); e.on('gone', (space) => send({ t: 'gone', space }))
   e.on('live', (space, author, l) => { if (l.type === 'harness') live.set(l.harness, l); send({ t: 'live', space, author, live: l }) })
   e.on('waiting', (space, ids) => send({ t: 'waiting', space, ids })); e.on('local', pushMe); e.on('asked', (ask) => send({ t: 'asked', ask })); e.on('ask', ({ ask, boxKey }) => send({ t: 'ask', ask, boxKey, code: shortCode(boxKey) })); e.on('erased', () => void wipe())
@@ -52,7 +56,7 @@ async function begin(): Promise<Engine> {
   e.start()
   return e
 }
-async function wipe(): Promise<void> { engine?.stop(); engine = null; await drawer.wipe(); live.clear(); drawer = await Drawer.open(); send({ t: 'erased' }) }
+async function wipe(): Promise<void> { presence?.stop(); engine?.stop(); engine = null; await drawer.wipe(); live.clear(); drawer = await Drawer.open(); send({ t: 'erased' }) }
 /** Asks the computer first, and does it here when there is none to ask. */
 const either = (name: string, here: (...a: any[]) => unknown, mine: () => boolean) => async (...a: unknown[]): Promise<unknown> => (mine() || !computers.size ? here(...a) : away(name, a).catch(() => here(...a)))
 
@@ -65,13 +69,15 @@ const api: Api = {
   repo: either('repo', own.repo, () => !!E().data.githubToken), repoPage: either('repoPage', own.repoPage, () => !!E().data.githubToken), myRepos: either('myRepos', own.myRepos, () => !!E().data.githubToken),
   gifs: (q: string) => (E().data.giphyKey ? own.gifs(q) : away('gifs', [q])),
   detect: () => (engine && computers.size ? away('detect', []) : []),
-  settings: (p: { theme?: 'system' | 'light' | 'dark'; notifications?: boolean; language?: Language | 'system' }) => {
+  settings: (p: { theme?: 'system' | 'light' | 'dark'; notifications?: boolean; presence?: boolean; language?: Language | 'system' }) => {
     const d = E().data
     if (p.theme && ['system', 'light', 'dark'].includes(p.theme)) d.theme = p.theme
     if (typeof p.notifications === 'boolean') d.notifications = p.notifications
+    if (typeof p.presence === 'boolean') { E().showPresence(p.presence); presence?.changed() }
     if (p.language && (p.language === 'system' || p.language in LANGUAGES)) { d.language = p.language as Language; setLanguage(d.language, languages) }
     drawer.save(); pushMe()
   },
+  attend: (here: unknown) => { watching = here === true; watched = Date.now(); presence?.look() },
   pushKey: () => vapid,
   pushTo: async (endpoint: string | null) => { const d = E().data, old = d.pushAt; d.pushAt = endpoint ?? undefined; drawer.save(); if (endpoint) await E().relay.request('push.add', { endpoint }); else if (old) await E().relay.request('push.drop', { endpoint: old }) },
   logOut: async () => { const e = E(); if (e.data.pushAt && e.relay.status === 'online') await e.relay.request('push.drop', { endpoint: e.data.pushAt }).catch(() => {}); await wipe() },
@@ -88,7 +94,7 @@ function start(): Promise<void> {
 function listen(port: Port): void {
   ports.add(port)
   port.onmessage = async (e: MessageEvent<{ n: number; name: string; args: unknown[] } | 'bye'>) => {
-    if (e.data === 'bye') { ports.delete(port); return }
+    if (e.data === 'bye') { ports.delete(port); if (!ports.size) presence?.leave(); return }
     const { n, name, args } = e.data
     try {
       await ready

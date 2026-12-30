@@ -15,7 +15,7 @@ export interface Poll {
 }
 export interface Message {
   id: string; seq: number; ts: number; author: string; channel: string; text: string; replyTo: string | null
-  mentions: string[]; files: FileRef[]; edited: boolean; deleted: boolean; reactions: Record<string, string[]>; poll: Poll | null; work: Work | null; /** Agents that had a part in it. */ with: string[]; /** Written on the agents' side of the channel, away from the chat of the people. */ side: boolean
+  mentions: string[]; files: FileRef[]; edited: boolean; deleted: boolean; reactions: Record<string, string[]>; poll: Poll | null; work: Work | null; /** Agents that had a part in it. */ with: string[]; /** Written on the agents' side of the channel, away from the chat of the people. */ side: boolean; /** Its author had just made room in its memory. */ fresh: boolean
 }
 export interface Task {
   id: string; title: string; notes: string; column: Column; channel: string | null; assignee: string | null
@@ -149,6 +149,14 @@ export function crewOf(s: SpaceState, m: Pick<Message, 'author' | 'channel' | 'm
   const list = m.mentions.filter((x) => { const h = s.harnesses[x]; return h && inChannel(s, h, m.channel) && mayInstruct(s, h, m.author, m.channel) })
   return list.length > 1 && backstages(s).some((c) => list.every((x) => inChannel(s, s.harnesses[x], c.id))) ? list : []
 }
+/** What agents write to each other, in a room of theirs or on their side of a channel. */
+export const amongAgents = (s: SpaceState, m: Pick<Message, 'channel' | 'side'>): boolean => m.side || !!s.channels[m.channel]?.agents
+export const FILE_DAYS = { agents: 30, chats: 0 }
+/** The files of a message were cleared away: they have been here for as long as the Space keeps them. Pinned ones stay. */
+export function cleared(s: SpaceState, m: Pick<Message, 'id' | 'channel' | 'side' | 'ts' | 'files'>, now = Date.now()): boolean {
+  const k = amongAgents(s, m) ? 'agents' : 'chats', days = s.settings.fileDays?.[k] ?? FILE_DAYS[k]
+  return m.files.length > 0 && days > 0 && now - m.ts > days * 86_400_000 && !s.pins.includes(m.id)
+}
 export const skillsFor = (s: SpaceState, harness: string): Skill[] => (has(s, 'skills') ? Object.values(s.skills).filter((x) => !x.agents || x.agents.includes(harness)) : [])
 
 export function eligibleVoters(s: SpaceState, poll: Pick<Poll, 'rule' | 'channel'>, author: string): string[] {
@@ -254,7 +262,7 @@ const handlers: { [T in Body['type']]: Handler<T> } = {
     if (b.side ? !agent || !reaches(s, agent, b.channel) : !actsInChannel(s, e.author, b.channel)) return DENIED
     if (!b.text.trim() && !b.files.length) return 'empty message'
     if (b.files.length && (!has(s, 'files') || !mayIn(s, e.author, b.channel, 'files') || (s.harnesses[e.author] && !s.settings.harness.files))) return DENIED
-    push(s, e, { channel: b.channel, text: b.text, replyTo: b.replyTo, mentions: b.mentions, files: b.files, poll: null, work: s.harnesses[e.author] ? b.work ?? null : null, with: s.harnesses[e.author] ? (b.with ?? []).filter((x) => x !== e.author && s.harnesses[x]) : [], side: !!b.side })
+    push(s, e, { channel: b.channel, text: b.text, replyTo: b.replyTo, mentions: b.mentions, files: b.files, poll: null, fresh: !!agent && !!b.fresh, work: s.harnesses[e.author] ? b.work ?? null : null, with: s.harnesses[e.author] ? (b.with ?? []).filter((x) => x !== e.author && s.harnesses[x]) : [], side: !!b.side })
   },
   'message.edit': (s, e, b) => {
     const m = s.index.get(b.target)
@@ -426,8 +434,8 @@ function drop(s: SpaceState, user: string): void {
   if (s.members[user].role !== 'guest') s.members[user].role = 'member'
   for (const h of Object.values(s.harnesses)) if (h.owner === user) h.active = false
 }
-function push(s: SpaceState, e: SpaceEvent, m: Omit<Message, 'id' | 'seq' | 'ts' | 'author' | 'edited' | 'deleted' | 'reactions' | 'side'> & { side?: boolean }): void {
-  const msg: Message = { id: e.id, seq: e.seq, ts: e.ts, author: e.author, edited: false, deleted: false, reactions: {}, side: false, ...m }
+function push(s: SpaceState, e: SpaceEvent, m: Omit<Message, 'id' | 'seq' | 'ts' | 'author' | 'edited' | 'deleted' | 'reactions' | 'side' | 'fresh'> & { side?: boolean; fresh?: boolean }): void {
+  const msg: Message = { id: e.id, seq: e.seq, ts: e.ts, author: e.author, edited: false, deleted: false, reactions: {}, side: false, fresh: false, ...m }
   s.messages.push(msg)
   s.index.set(msg.id, msg)
 }

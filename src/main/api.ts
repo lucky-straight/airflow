@@ -147,7 +147,7 @@ export function noticeOf(engine: Engine, space: string, ev: SpaceEvent): { title
   const m = s.index.get(ev.id)
   if (!m) return null
   const wanted = m.poll ? eligibleVoters(s, m.poll, m.author).includes(engine.me.id)
-    : s.kind === 'dm' || m.mentions.includes(engine.me.id) || (m.replyTo !== null && mine(s.index.get(m.replyTo)?.author ?? ''))
+    : s.kind === 'dm' || m.mentions.includes(engine.me.id) || s.harnesses[m.author]?.owner === engine.me.id || (m.replyTo !== null && mine(s.index.get(m.replyTo)?.author ?? ''))
   // What agents say to each other never disturbs anybody.
   if (!wanted || m.side || s.channels[m.channel].agents) return null
   const who = s.harnesses[ev.author]?.config.name ?? s.members[ev.author]?.name ?? 'Airflow'

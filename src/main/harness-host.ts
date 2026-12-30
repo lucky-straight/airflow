@@ -11,7 +11,7 @@ import type { GitHub } from './github.ts'
 import type { Monitor } from './monitor.ts'
 import type { LocalHarness } from './keep.ts'
 import { Agenda, notesFile } from './agenda.ts'
-import { answered, ask, focus, greeted, INSTRUCTIONS, knocking, overheard, pending, putCards, restarted, TOOLS, type Ctx, type ToolResult } from './tools.ts'
+import { answered, ask, focus, forgetMidway, greeted, INSTRUCTIONS, interruptions, knocking, overheard, pending, putCards, restarted, TOOLS, type Ctx, type ToolResult } from './tools.ts'
 import { follow, forget, gather, handovers, keepsCards } from './jobs.ts'
 import { classify, judge } from './policy.ts'
 import { helper, secretsOf } from './secrets.ts'
@@ -99,7 +99,7 @@ export class HarnessHost {
 
     if (path === '/mcp') {
       // A program that introduces itself is a new session, and it knows nothing yet.
-      if ([body].flat().some((m) => m?.method === 'initialize')) { greeted.delete(h.id); restarted.add(h.id) }
+      if ([body].flat().some((m) => m?.method === 'initialize')) { greeted.delete(h.id); restarted.add(h.id); forgetMidway(h.id) }
       const mcp = this.mcp(h, ctx)
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
       res.on('close', () => { void transport.close(); void mcp.close() })
@@ -130,28 +130,34 @@ export class HarnessHost {
         // Long waits report progress so that the client does not think the call is dead.
         const token = extra._meta?.progressToken
         let n = 0
-        const beat = token === undefined ? null : setInterval(() => void extra.sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: ++n } }).catch(() => {}), 20_000)
+        const say = (): void => void extra.sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: ++n, message: this.pastime(h.id) } }).catch(() => {})
+        const first = token === undefined ? undefined : setTimeout(say, 1500), beat = token === undefined ? undefined : setInterval(say, 20_000)
         try {
           const r = this.withNews(h, await t.run(h, args, { ...ctx, signal: AbortSignal.any([ctx.signal, extra.signal]) }))
           return { content: [{ type: 'text' as const, text: JSON.stringify(r.data) }, ...(r.images ?? []).map((i) => ({ type: 'image' as const, ...i }))] }
-        } catch (e) { return { isError: true, content: [{ type: 'text' as const, text: (e as Error).message }] } } finally { if (beat) clearInterval(beat) }
+        } catch (e) { return { isError: true, content: [{ type: 'text' as const, text: (e as Error).message }] } } finally { clearTimeout(first); clearInterval(beat) }
       })
     }
     server.registerPrompt('join', { description: 'Join the Airflow chat and stay available' }, () => ({ messages: [{ role: 'user', content: { type: 'text', text: HELLO } }] }))
     return server
   }
 
+  /** Why a call takes long, for whoever looks at the terminal of the agent. */
+  private pastime(id: string): string {
+    const l = this.monitor.snapshot(id)
+    return l.state === 'waiting' ? 'Waiting for a decision in Airflow' : l.owes ? 'Waiting for the other agents' : l.state === 'listening' ? 'Listening. A new message in Airflow goes on from here' : 'Airflow is on it'
+  }
   /** What happened while it worked. A request is told at once. The talk of the others comes once a minute at most: an agent that is interrupted all the time thinks worse. */
-  private news(h: LocalHarness): string[] {
-    const wait = knocking(this.engine, h), quiet = Date.now() - (this.toldAt.get(h.id) ?? 0) < 60_000, talk = quiet ? [] : overheard(this.engine, h)
+  private news(h: LocalHarness): { asks: Record<string, unknown>[]; lines: string[] } {
+    const asks = interruptions(this.engine, this.monitor, h), wait = knocking(this.engine, h), quiet = Date.now() - (this.toldAt.get(h.id) ?? 0) < 60_000, talk = quiet ? [] : overheard(this.engine, h)
     if (talk.length) this.toldAt.set(h.id, Date.now())
-    return [...wait.map((x) => `Waiting for you in Airflow, from ${x}`), ...talk.map((x) => `The other agents, ${x}`)]
+    return { asks, lines: [...wait.map((x) => `Waiting for you in Airflow, from ${x}`), ...talk.map((x) => `The other agents, ${x}`)] }
   }
   /** Every answer to an agent that is on a job brings the news with it, so that it hears the others without stopping. */
   private withNews(h: LocalHarness, r: ToolResult): ToolResult {
     if (this.monitor.snapshot(h.id).state !== 'working' || !r.data || typeof r.data !== 'object' || Array.isArray(r.data) || 'messages' in r.data) return r
-    const news = this.news(h)
-    return news.length ? { ...r, data: { ...r.data, meanwhile: news } } : r
+    const { asks, lines } = this.news(h)
+    return asks.length || lines.length ? { ...r, data: { ...r.data, ...(asks.length ? { new_messages: asks } : {}), ...(lines.length ? { meanwhile: lines } : {}) } } : r
   }
   private toldAt = new Map<string, number>()
   /** Claude Code calls this before every tool use. This is where permissions are enforced and not just requested. The hooks also hear the
@@ -172,7 +178,7 @@ export class HarnessHost {
     if (b.hook_event_name === 'Stop') {
       if (!current) return {}
       const waiting = pending(this.engine, h).length + (h.inbox?.length ?? 0)
-      this.monitor.set(h.id, { state: 'idle', text: '' })
+      this.monitor.idle(h.id)
       return waiting ? { decision: 'block', reason: `${waiting} new thing(s) for you in Airflow. Call wait_for_messages to read them.` } : {}
     }
     if (b.hook_event_name !== 'PreToolUse' || ours) return {}
@@ -186,18 +192,20 @@ export class HarnessHost {
     if (tool === 'TodoWrite') { for (const t of (Array.isArray(input.todos) ? input.todos : []) as Record<string, unknown>[]) this.card(h, String(t.content), t.content, ({ in_progress: 'doing', completed: 'done' } as const)[String(t.status)] ?? 'todo'); return {} }
     const { needs, label, ask: question, detail, kind } = classify(tool, input)
     this.monitor.step(h.id, { kind, label: label.slice(0, 200) }, kind === 'edit' || kind === 'create' ? detail : undefined)
-    if (!needs.length) {
-      // Claude Code shows this next to the result of the tool.
-      const news = this.news(h)
-      return news.length ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `${news.join('\n').slice(0, 2000)}\nThis is news, not a new request: finish what you are doing first.` } } : {}
+    // Claude Code shows this next to the result of the tool.
+    const through = (): unknown => {
+      const { asks, lines } = this.news(h)
+      const text = [asks.length && `People wrote to you in Airflow while you work. These are requests for you, the same as from wait_for_messages: take them in as you go on, and cover them in your answer.\n${JSON.stringify(asks)}`, lines.length && `${lines.join('\n').slice(0, 2000)}\nThis is news, not a new request: finish what you are doing first.`].filter(Boolean).join('\n\n')
+      return text ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } } : {}
     }
+    if (!needs.length) return through()
 
     const homes = this.engine.homes(h.id)
     const f = focus.get(h.id)
     const home = homes.find((x) => x.space.id === f?.space && x.channels.includes(f.channel)) ?? homes.find((x) => x.channels.some((c) => !x.space.state.channels[c].agents)) ?? homes.find((x) => x.channels.length)
     if (!home) return {}
     const { verdict, capability } = judge(effectivePolicy(home.space.state, home.space.state.harnesses[h.id]), needs)
-    if (verdict === 'allow') return {}
+    if (verdict === 'allow') return through()
     if (verdict === 'deny') return answer('deny', `Airflow: "${capability}" is not allowed here. ${blames(home.space.state, home.space.state.harnesses[h.id], capability!)}`)
     const grant = `${h.id}|${home.space.id}|${capability}`
     if ((this.grants.get(grant) ?? 0) > Date.now()) return answer('allow', 'Approved in Airflow for one hour.')

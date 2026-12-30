@@ -46,8 +46,12 @@ export const settingsSchema = z.object({
   features: z.partialRecord(z.enum(FEATURES), z.boolean()).optional(),
   // A community: anybody with the link comes in. Its key is public in practice, so it does not change when somebody leaves.
   open: z.boolean().optional(),
-  // The sections of the list at the side, from the top: channels, backstage, agents, people, and g:<name> for a group. Whatever is missing keeps its usual place.
-  sections: z.array(z.string().max(80)).max(200).optional()
+  // The sections of the list at the side, from the top: channels, agents, people, and g:<name> for a group. Whatever is missing keeps its usual place.
+  sections: z.array(z.string().max(80)).max(200).optional(),
+  // After how many days files are cleared away, 0 for never. Missing: a month for those between agents, never for the others.
+  fileDays: z.object({ agents: z.number().int().min(0).max(3650), chats: z.number().int().min(0).max(3650) }).partial().optional(),
+  // False: what was said before an agent made room in its memory stays in sight. Missing: it is folded away.
+  tidy: z.boolean().optional()
 })
 /** What the admins of a Space decided for one agent. Its owner can be stricter, never looser. */
 export const limitsSchema = z.object({ instruct, channels: z.array(id).max(200).nullable(), policy: policySchema })
@@ -70,7 +74,9 @@ export const harnessConfigSchema = z.object({
 })
 export const fileSchema = z.object({
   blob: id, key: z.string().max(64), name: z.string().min(1).max(200), mime: z.string().max(100),
-  size: z.number().int().min(0).max(26_214_400), hash: z.string().max(64)
+  size: z.number().int().min(0).max(26_214_400), hash: z.string().max(64),
+  /** Where it is kept in Files. Missing: with the loose ones. */
+  folder: z.string().trim().min(1).max(60).optional()
 })
 const change = z.object({ path: z.string().max(500), add: z.number(), del: z.number(), status: z.string().max(2) })
 const step = z.object({ kind: z.enum(['read', 'search', 'edit', 'create', 'run', 'web', 'delegate', 'note']), label: z.string().max(200) })
@@ -101,7 +107,7 @@ const bodies = [
   z.object({ type: z.literal('key.rotate'), epoch: epochSchema, keyHash: z.string().max(64) }),
   z.object({ type: z.literal('channel.create'), name: short, topic: z.string().max(300), /** Only agents write there. People read. */ agents: z.boolean().optional(), group: short.optional() }),
   z.object({ type: z.literal('channel.update'), channel: id, name: short.optional(), topic: z.string().max(300).optional(), archived: z.boolean().optional(), /** Where it stands among the others, from the lowest. Without it a channel stands where it was made. */ place: z.number().min(-1e6).max(1e6).optional(), /** The heading it is listed under. Null: none. */ group: short.nullable().optional(), /** Only from admins. All of them together, every time. */ rules: roomRulesSchema.optional() }),
-  z.object({ type: z.literal('message.send'), channel: id, text: z.string().max(20_000), replyTo: id.nullable(), mentions: z.array(id).max(50), files: z.array(fileSchema).max(10), work: work.optional(), /** On the agents' side of the channel: from an agent to the ones that work there. */ side: z.boolean().optional(), /** Other agents that had a part in this answer. */ with: z.array(id).max(20).optional() }),
+  z.object({ type: z.literal('message.send'), channel: id, text: z.string().max(20_000), replyTo: id.nullable(), mentions: z.array(id).max(50), files: z.array(fileSchema).max(10), work: work.optional(), /** On the agents' side of the channel: from an agent to the ones that work there. */ side: z.boolean().optional(), /** Other agents that had a part in this answer. */ with: z.array(id).max(20).optional(), /** The first thing an agent says after it made room in its memory: what came before, it only knows in short. */ fresh: z.boolean().optional() }),
   z.object({ type: z.literal('message.edit'), target: id, text: z.string().min(1).max(20_000) }),
   z.object({ type: z.literal('message.delete'), target: id }),
   z.object({ type: z.literal('message.react'), target: id, emoji: z.enum(EMOJI) }),
@@ -166,7 +172,13 @@ export const spacePlanSchema: z.ZodType<SpacePlan> = z.object({
 export const COLUMNS: Column[] = ['backlog', 'todo', 'doing', 'review', 'done']
 
 // Live state. Never stored: the relay only passes it to whoever is connected.
+const presence = z.enum(['online', 'away', 'working', 'offline'])
+export type Presence = z.infer<typeof presence>
+/** Somebody who has not said anything for this long is not around any more. */
+export const FADES = 135_000
 export const liveSchema = z.discriminatedUnion('type', [
+  /** Between friends only. `from` tells the devices of a person apart, `working` means that agents of theirs are busy. */
+  z.object({ type: z.literal('presence'), state: presence, from: z.string().max(40) }),
   z.object({ type: z.literal('typing'), channel: id }),
   z.object({
     type: z.literal('harness'), harness: id,
@@ -174,6 +186,8 @@ export const liveSchema = z.discriminatedUnion('type', [
     text: z.string().max(300), channel: id.nullable(),
     /** The channel on whose agents' side the job is going on. Null: the job is for the people. */
     side: id.nullable().optional(),
+    /** Channels where somebody still waits for its answer, also while it talks with other agents, and since when. */
+    owes: z.array(z.object({ channel: id, since: z.number() })).max(10).optional(),
     branch: z.string().max(200).nullable(),
     files: z.array(change).max(200),
     // The last few things it did in this job, and when the job began.

@@ -1,18 +1,18 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ArrowDown, AtSign, Bot, Clock, CornerUpLeft, Eye, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2, UserPlus } from 'lucide-react'
+import { Archive, ArrowDown, AtSign, Bot, Clock, CornerUpLeft, Eye, FileUp, FileX2, Lock, PanelRight, Pencil, Pin, PinOff, Plug, ShieldCheck, SmilePlus, Trash2, UserPlus } from 'lucide-react'
 import { EMOJI } from '../../../shared/events.ts'
-import { atLeast, eligibleVoters, has, inChannel, mayIn, mayInstruct, votesNeeded, worksIn, type Message, type SpaceState } from '../../../shared/reducer.ts'
+import { atLeast, cleared, eligibleVoters, has, inChannel, mayIn, mayInstruct, votesNeeded, worksIn, type Message, type SpaceState } from '../../../shared/reducer.ts'
 import { splitMentions } from '../../../shared/mentions.ts'
 import { lineBreaks } from '../../../shared/breaks.ts'
 import { gifIn, gist } from '../../../shared/gif.ts'
 import { isCommand, isLocal } from '../../../shared/commands.ts'
 import { language, locale, plural, t } from '../../../shared/i18n.ts'
-import { act, agentsOf, call, changed, chatInSight, clock, go, inviteIn, isMine, jumpTo as goTo, isRequest, levelOf, liveOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, present, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
+import { act, agentsOf, aroundOf, call, cooks, changed, chatInSight, clock, go, inviteIn, isMine, isNews, jumpTo as goTo, isRequest, levelOf, liveOf, moodOf, nameIn, narrow, needsMe, openSite, peerOf, pref, prefill, present, publish, roomOf, setPref, show, spaceName, store, toast, unread, useStore, WEB } from '../store.ts'
 import { Avatar, Button, Choice, CodeBox, Dialog, Dot, Empty, ROLE } from './ui.tsx'
 import { Crew, Scene } from './art.tsx'
-import { AtWork, Backstage, Trace, Typing } from './activity.tsx'
+import { AtWork, Backstage, Sleepers, Trace, Typing } from './activity.tsx'
 import { Attachment, sortOf } from './viewer.tsx'
 import { Composer } from './compose.tsx'
 import { Shut } from './people.tsx'
@@ -61,7 +61,7 @@ export function PollCard({ s, m }: { s: SpaceState; m: Message }): ReactNode {
   return (
     <section className={`poll ${p.approval ? 'approval' : ''} ${p.status} ${p.approval && p.result === 2 ? 'denied' : ''}`}>
       <div className="poll-top"><span className="tag">{p.approval ? `${t('Can I?')}${p.capability ? ` (${t(p.capability)})` : ''}` : t('Poll')}</span><Dot state={open ? 'pending' : p.status === 'closed' ? 'offline' : 'done'} /></div>
-      {m.files.length > 0 && <div className={`exhibits ${m.files.length > 1 ? 'many' : ''}`}>{m.files.map((f) => <figure key={f.blob}><Attachment f={f} />{m.files.length > 1 && sortOf(f.name) === 'image' && <figcaption title={f.name}>{f.name}</figcaption>}</figure>)}</div>}
+      {m.files.length > 0 && !cleared(s, m) && <div className={`exhibits ${m.files.length > 1 ? 'many' : ''}`}>{m.files.map((f) => <figure key={f.blob}><Attachment f={f} />{m.files.length > 1 && sortOf(f.name) === 'image' && <figcaption title={f.name}>{f.name}</figcaption>}</figure>)}</div>}
       <h4>{p.question}</h4>
       {p.detail && (p.approval ? <CodeBox text={p.detail} copy={false} limit={8} /> : <Text s={s} text={p.detail} lang={language()} author={m.author} />)}
       {p.approval
@@ -97,7 +97,7 @@ function EditForm({ s, m, onDone }: { s: SpaceState; m: Message; onDone: () => v
 function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s: SpaceState; m: Message; first: boolean; replies: Message[] | undefined; editing: boolean; onEdit: (on: boolean) => void; onReply: () => void; onJump: (id: string) => void }): ReactNode {
   const mine = isMine(m.author), h = s.harnesses[m.author], me = store.me!.id, role = s.members[m.author]?.role
   const [picker, setPicker] = useState<'' | 'above' | 'below'>(''), [tapped, setTapped] = useState(false)
-  const quoted = m.replyTo ? s.index.get(m.replyTo) : null, gif = gifIn(m.text), pinned = s.pins.includes(m.id)
+  const gone = cleared(s, m), quoted = m.replyTo ? s.index.get(m.replyTo) : null, gif = gifIn(m.text), pinned = s.pins.includes(m.id)
   const deletable = mine || isMine(h?.owner ?? '') || atLeast(s, me, 'moderator')
   return (
     <article id={'m-' + m.id} onMouseLeave={() => { setPicker(''); setTapped(false) }} onClick={(e) => { if (narrow.matches && !(e.target as Element).closest('button, a, input, textarea, .codebox')) setTapped(!tapped) }} className={`msg ${store.waiting.has(m.id) ? 'waits' : ''} ${tapped ? 'tapped' : ''} ${mine ? 'mine' : ''} ${h ? 'bot' : ''} ${first ? 'first' : ''}`}>
@@ -108,7 +108,7 @@ function Bubble({ s, m, first, replies, editing, onEdit, onReply, onJump }: { s:
         {quoted && !quoted.deleted && <button className="quote" onClick={() => onJump(quoted.id)}><b>{nameIn(s, quoted.author)}</b> {gist(quoted.text) || quoted.files[0]?.name}</button>}
         <div className="line">
           {m.poll ? <PollCard s={s} m={m} /> : editing ? <EditForm s={s} m={m} onDone={() => onEdit(false)} />
-            : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} author={m.author} /></div>}{[true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className={i || some.length < 2 ? 'files' : `files album ${some.length > 4 ? 'three' : ''} ${some.length === 3 ? 'lead' : ''}`}>{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
+            : <div className="stack">{gif ? <img className="gif" src={gif} alt="GIF" loading="lazy" decoding="async" /> : m.text && <div className="bubble"><Text s={s} text={m.text} lang={language()} author={m.author} /></div>}{gone ? <p className="gone"><FileX2 size={14} />{plural(m.files.length, 'It had a file, cleared away by now', 'It had {n} files, cleared away by now')}</p> : [true, false].map((pic) => m.files.filter((f) => (sortOf(f.name) === 'image') === pic)).map((some, i) => some.length > 0 && <div key={i} className={i || some.length < 2 ? 'files' : `files album ${some.length > 4 ? 'three' : ''} ${some.length === 3 ? 'lead' : ''}`}>{some.map((f) => <Attachment key={f.blob} f={f} />)}</div>)}</div>}
           <div className={`meta ${picker ? 'held' : ''}`}><time title={new Date(m.ts).toLocaleString(locale())}>{store.waiting.has(m.id) ? <Clock className="unsent" size={13} aria-label={t('Waiting for the connection')} /> : null}{clock(m.ts)}{m.edited && `, ${t('edited')}`}</time>
             {!editing && <div className="tools">
               {mayIn(s, me, m.channel, 'react') && <button className="icon" title={t('React')} aria-label={t('React')} aria-expanded={!!picker} onClick={(e) => setPicker(picker ? '' : e.currentTarget.getBoundingClientRect().top < 160 ? 'below' : 'above')}><SmilePlus size={16} /></button>}
@@ -149,39 +149,68 @@ export const Chat = (p: { s: SpaceState; channel: string; quests: ReactNode }): 
 function Request({ s, channel }: { s: SpaceState; channel: string }): ReactNode {
   return <div className="page"><Empty art={<Scene name="mail" />} title={t('{name} wants to chat', { name: spaceName(s) })}><p>{t('Here\'s what they wrote. They won\'t know a thing until you accept.')}</p>{s.messages.filter((m) => m.channel === channel && !m.deleted).map((m) => <blockquote key={m.id}>{m.text}</blockquote>)}<div className="row"><Button kind="primary" run={() => call('acceptDirect', s.id)}>{t('Sure, let\'s chat')}</Button><Button run={() => call('leave', s.id)}>{t('Nah')}</Button></div></Empty></div>
 }
+const carries = (e: DragEvent): boolean => e.dataTransfer.types.includes('Files')
+/** Where to start reading: the first message that nobody read yet, with enough before it to scroll back. In a channel never opened that is its first message, unless there is a whole history. */
+const MOST = 1000
+/** How many messages before an agent made room in its memory stay in sight, for whoever reads. */
+const KEPT = 10
+/** The first message that is not folded away: what came before the last time an agent made room in its memory. */
+const tidied = (s: SpaceState, all: Message[], first: string | null): number => {
+  if (s.settings.tidy === false) return 0
+  const at = Math.max(0, all.findLastIndex((m) => m.fresh) - KEPT), i = first ? all.findIndex((m) => m.id === first) : -1
+  return i < 0 ? at : Math.min(at, i)
+}
+function beginning(s: SpaceState, channel: string): { from: number; until: number; first: string | null; limit: number } {
+  const from = store.me!.read[s.id]?.[channel] ?? 0, all = s.messages.filter((m) => m.channel === channel && !m.side && !m.deleted), i = all.findIndex((m) => m.seq > from && isNews(m)), at = Math.max(i, all.length - MOST)
+  return { from, until: s.seq, ...(i < 0 || (!from && all.length > 150) ? { first: null, limit: 150 } : { first: all[at].id, limit: Math.max(150, all.length - at + 20) }) }
+}
 function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; quests: ReactNode }): ReactNode {
   const { jumpTo, nav } = useStore()
   const [reply, setReply] = useState<Message | null>(null)
-  const [limit, setLimit] = useState(150)
+  const [begin, setBegin] = useState(() => beginning(s, channel)), { from, until } = begin
+  const [limit, setLimit] = useState(begin.limit), [over, setOver] = useState(false)
   const [number, setNumber] = useState(''), [editing, setEditing] = useState(''), [pins, setPins] = useState(false)
   const list = useRef<HTMLDivElement>(null)
-  const stick = useRef(true), top = useRef(0), [far, setFar] = useState(false)
+  // The chat stays at its end while it grows, or on the first message that nobody read yet, until the reader moves.
+  const hold = useRef(jumpTo ? null : begin.first), stick = useRef(!hold.current), top = useRef(0), [far, setFar] = useState(false), settle = useRef(() => {})
+  const free = (): void => { hold.current = null }, toEnd = (): void => { free(); stick.current = true }
   const both = s.kind === 'team' && !s.channels[channel].agents && has(s, 'backstage'), chatter = both ? s.messages.filter((m) => m.channel === channel && m.side && !m.deleted) : []
   const [open, setOpen] = useState(false), side = both && open
   const all = side ? chatter : s.messages.filter((m) => m.channel === channel && !m.side && !m.deleted)
-  const shown = all.slice(-limit)
   const last = all.at(-1)
+  // What an agent has forgotten is folded away. Never under the eyes of somebody who is reading it.
+  const [fold, setFold] = useState(() => tidied(s, all, begin.first)), [whole, setWhole] = useState(false), kept = side || whole ? 0 : fold
+  useLayoutEffect(() => { if (stick.current && !side) setFold(tidied(s, all, null)) }, [last?.id, s.settings.tidy])
+  const shown = all.slice(Math.max(kept, all.length - limit))
   // Who answered what. Only people count: agents answer each other all the time.
   const replies = new Map<string, Message[]>()
   for (const m of all) if (m.replyTo && !s.harnesses[m.author]) { const list = replies.get(m.replyTo); if (list) list.push(m); else replies.set(m.replyTo, [m]) }
-  const [from] = useState(() => store.me!.read[s.id]?.[channel] ?? 0)
-  const [until] = useState(s.seq)
-  const count = unread(s, channel)
+  const count = unread(s, channel), lists = useRef(nav)
   useEffect(() => {
-    const read = (): void => { if (present() && chatInSight() && unread(s, channel)) { void call('markRead', s.id, channel); (store.me!.read[s.id] ??= {})[channel] = s.seq; changed() } }
-    read(); window.addEventListener('focus', read); document.addEventListener('visibilitychange', read)
-    return () => { window.removeEventListener('focus', read); document.removeEventListener('visibilitychange', read) }
+    const read = (back: boolean): void => {
+      if (!present() || !chatInSight() || !unread(s, channel)) return
+      // Whoever was away, or on the lists of a phone, starts from what they missed.
+      if (back && stick.current && !side) { const b = beginning(s, channel); if (b.first) { hold.current = b.first; stick.current = false; setLimit((n) => Math.max(n, b.limit)); setBegin(b) } }
+      void call('markRead', s.id, channel); (store.me!.read[s.id] ??= {})[channel] = s.seq; changed()
+    }, back = (): void => read(true)
+    read(lists.current && !nav); lists.current = nav; window.addEventListener('focus', back); document.addEventListener('visibilitychange', back)
+    return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back) }
   }, [s, channel, count, nav])
-  // Stay at the bottom while content grows, unless the reader scrolled up.
   useLayoutEffect(() => {
     const el = list.current!
-    const down = (): void => { if (stick.current) el.scrollTop = el.scrollHeight }
-    down()
-    const o = new ResizeObserver(down); o.observe(el.firstElementChild!); o.observe(el)
+    settle.current = () => { const at = hold.current && document.getElementById('m-' + hold.current)?.parentElement; if (at) el.scrollTop += at.getBoundingClientRect().top - el.getBoundingClientRect().top - 10; else if (stick.current) el.scrollTop = el.scrollHeight }
+    settle.current()
+    const o = new ResizeObserver(() => settle.current()); o.observe(el.firstElementChild!); o.observe(el)
     return () => o.disconnect()
   }, [])
+  useLayoutEffect(() => settle.current(), [begin])
+  // What you just wrote is always in sight.
+  const lastOne = useRef(last?.id)
+  useLayoutEffect(() => { if (last && last.id !== lastOne.current && isMine(last.author)) { toEnd(); settle.current() } lastOne.current = last?.id }, [last?.id])
   const jump = (id: string): void => {
+    free()
     const i = all.findIndex((m) => m.id === id)
+    if (i < kept) setWhole(true)
     if (i < all.length - limit) setLimit(all.length - i + 20)
     stick.current = false
     setTimeout(() => { const el = document.getElementById('m-' + id); el?.scrollIntoView({ block: 'center' }); el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1200) }, 30)
@@ -190,43 +219,50 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
   const typing = (store.typing[channel] ?? []).filter((x) => Date.now() - x.at < 6000 && !isMine(x.user)).map((x) => x.user)
   // A job is shown where it goes on. What agents do among themselves is a line in the chat, and the whole story on their side.
   const working = Object.values(s.harnesses).flatMap((h) => { const l = h.active ? liveOf(h.id) : null; return l?.state === 'working' ? [{ h, l }] : [] })
-  const busy = working.filter(({ h, l }) => (side ? l.side === channel : !l.side && inChannel(s, h, channel) && (!l.channel || l.channel === channel)))
-  const away = side || s.channels[channel].agents ? [] : working.flatMap(({ h, l }) => { const at = l.side ?? (l.channel && s.channels[l.channel]?.agents ? l.channel : null); return at && (at === channel || (l.side ? l.channel === channel : inChannel(s, h, channel))) ? [{ h, at }] : [] })
+  // Whoever owes an answer here is still at it, also while it talks with its colleagues.
+  const owing = side ? [] : Object.values(s.harnesses).filter((h) => h.active && liveOf(h.id)?.owes && cooks(liveOf(h.id), channel))
+  const busy = [...working.filter(({ h, l }) => (side ? l.side === channel : !l.side && inChannel(s, h, channel) && (!l.channel || l.channel === channel))).map((x) => x.h).filter((h) => !owing.includes(h)), ...owing]
+  const away = side || s.channels[channel].agents ? [] : working.filter((x) => !owing.includes(x.h)).flatMap(({ h, l }) => { const at = l.side ?? (l.channel && s.channels[l.channel]?.agents ? l.channel : null); return at && (at === channel || (l.side ? l.channel === channel : inChannel(s, h, channel))) ? [{ h, at }] : [] })
   const backstage = [...new Set(away.map((x) => x.at))], visit = (room: string): (() => void) | undefined => {
-    if (room === channel) return () => { stick.current = true; setLimit(150); setReply(null); setOpen(true) }
+    if (room === channel) return () => { toEnd(); setLimit(150); setReply(null); setOpen(true) }
     const m = s.messages.findLast((x) => x.channel === room && !x.deleted && (x.side || s.channels[room].agents))
     return m && levelOf(s, room) !== 'none' ? () => goTo(s.id, m) : undefined
   }
-  const news = from > 0 ? all.filter((m) => m.seq > from && m.seq <= until && !isMine(m.author)) : [], pinned = s.pins.map((id) => s.index.get(id)!).filter((m) => m && m.channel === channel && !m.deleted).reverse()
+  // Asked and never answered, because it is closed. Only the latest question counts.
+  const asked = all.findLast((m) => !s.harnesses[m.author] && m.mentions.some((x) => s.harnesses[x])), asleep = !asked || side ? [] : asked.mentions.map((x) => s.harnesses[x]).filter((h) => h?.active && inChannel(s, h, channel) && moodOf(h.id).state === 'offline' && mayInstruct(s, h, asked.author, channel) && !all.some((m) => m.seq > asked.seq && m.author === h.id) && Date.now() - asked.ts < 7 * 86_400_000)
+  const news = from > 0 ? all.filter((m) => m.seq > from && m.seq <= until && isNews(m)) : [], pinned = s.pins.map((id) => s.index.get(id)!).filter((m) => m && m.channel === channel && !m.deleted).reverse()
   const decisions = all.filter((m) => needsMe(s, m))
   // What arrived while the reader was further up.
   const end = useRef(s.seq); if (!far) end.current = s.seq
   const late = far ? all.filter((m) => m.seq > end.current && !isMine(m.author)).length : 0
   const c = s.channels[channel], home = c.agents ? roomOf(s, null) : undefined
+  const there = aroundOf(peerOf(s))
+  const writes = !side && !c.agents && levelOf(s, channel) === 'write', drag = (e: DragEvent): void => { if (carries(e)) { e.preventDefault(); setOver(true) } }
   const live = pref('live', window.innerWidth > 1180), crew = agentsOf(s).filter((h) => inChannel(s, h, channel))
   const rows = useMemo(() => shown.map((m, i) => {
     const p = shown[i - 1]
     const day = !p || new Date(p.ts).toDateString() !== new Date(m.ts).toDateString()
-    const fresh = m.seq > from && (!p || p.seq <= from) && from > 0 && !isMine(m.author)
+    const fresh = from > 0 && m.id === begin.first
     return { m, day, fresh, first: day || fresh || p.author !== m.author || !!m.with.length || !!p.with.length || m.ts - p.ts > 5 * 60_000 || !!m.replyTo }
-  }), [shown.length, shown[0]?.id, last?.id])
+  }), [shown.length, shown[0]?.id, last?.id, begin])
   return (
     <div className="with-panel">
-      <div className="chat">
-        <header className="top"><h1>{s.kind === 'dm' ? spaceName(s) : <button className="room" title={t('Channel settings')} onClick={() => show({ room: { space: s.id, id: channel } })}>{c.agents ? <Bot size={17} className="hash" /> : c.access ? <Lock size={15} className="hash" /> : <span className="hash">#</span>}{c.name}</button>}</h1>{both && (side || backstage.includes(channel) || chatter.length > 0 || agentsOf(s).some((h) => worksIn(s, h, channel))) && <div className={`sides ${backstage.includes(channel) ? 'lively' : ''}`}><Choice label={t('Which side')} value={side ? 'agents' : 'chat'} options={[['chat', t('Chat')], ['agents', t('Agents')]]} onChange={(v) => { stick.current = true; setLimit(150); setReply(null); setOpen(v === 'agents') }} /></div>}{c.topic && <p>{c.topic}</p>}<span className="grow" />
+      <div className="chat" {...(writes ? { onDragEnter: drag, onDragOver: drag, onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) }, onDrop: (e: DragEvent) => { if (!carries(e)) return; e.preventDefault(); setOver(false); window.dispatchEvent(new CustomEvent('dropped', { detail: { channel, files: [...e.dataTransfer.files] } })) } } : {})}>
+        {over && writes && <div className="drop-here" aria-hidden><FileUp size={34} /><b>{t('Drop it here')}</b></div>}
+        <header className="top"><h1>{s.kind === 'dm' ? <>{spaceName(s)}{there.state !== 'offline' && <small className={`there ${there.state}`}><i />{there.label}</small>}</> : <button className="room" title={t('Channel settings')} onClick={() => show({ room: { space: s.id, id: channel } })}>{c.agents ? <Bot size={17} className="hash" /> : c.access ? <Lock size={15} className="hash" /> : <span className="hash">#</span>}{c.name}</button>}</h1>{both && (side || backstage.includes(channel) || chatter.length > 0 || agentsOf(s).some((h) => worksIn(s, h, channel))) && <div className={`sides ${backstage.includes(channel) ? 'lively' : ''}`}><Choice label={t('Which side')} value={side ? 'agents' : 'chat'} options={[['chat', t('Chat')], ['agents', t('Agents')]]} onChange={(v) => { toEnd(); setLimit(150); setReply(null); setOpen(v === 'agents') }} /></div>}{c.topic && <p>{c.topic}</p>}<span className="grow" />
           {decisions.length > 0 && <button className="pill" onClick={() => jump(decisions[0].id)}><Dot state="pending" />{plural(decisions.length, '{n} needs you', '{n} need you')}</button>}
           {pinned.length > 0 && <div className="pins"><button className="icon wide" title={t('Pinned')} aria-label={t('Pinned')} aria-expanded={pins} onClick={() => setPins(!pins)}><Pin size={16} />{pinned.length}</button>
             {pins && <div className="menu" onMouseLeave={() => setPins(false)}>{pinned.map((m) => <button key={m.id} onClick={() => { setPins(false); jump(m.id) }}><Avatar s={s} id={m.author} size={26} /><span><b>{nameIn(s, m.author)}</b><small>{m.poll?.question ?? (gist(m.text) || m.files[0]?.name)}</small></span></button>)}</div>}</div>}
           {s.kind === 'dm' && <button className="icon" title={t('Is it really them?')} aria-label={t('Verify this person')} onClick={() => void act(call<string>('safetyNumber', peerOf(s))).then((n) => { if (n) setNumber(n) })}><ShieldCheck size={17} /></button>}
           {s.kind === 'team' && !live && !store.dock && <button className="icon" title={t('Show the agents')} aria-label={t('Show the live panel')} onClick={() => setPref('live', true)}><PanelRight size={17} /></button>}</header>
-        <div className="list" ref={list} onScroll={(e) => {
+        <div className="list" ref={list} onWheel={free} onTouchMove={free} onPointerDown={free} onKeyDown={free} onScroll={(e) => {
           // New content also fires scroll events: only moving up means that the reader left the bottom.
           const el = e.currentTarget
           if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) stick.current = true; else if (el.scrollTop < top.current) stick.current = false
           top.current = el.scrollTop; setFar(el.scrollHeight - el.scrollTop - el.clientHeight > 320)
         }}>
           <div className={`inner ${all.length ? '' : 'blank'}`}>
-            {all.length > limit && <button className="link more" onClick={() => setLimit(limit + 200)}>{t('Older messages')}</button>}
+            {kept > 0 && kept >= all.length - limit ? <button className="folded-away" onClick={() => { free(); stick.current = false; setWhole(true) }}><Archive size={15} /><span><b>{plural(kept, '{n} older message', '{n} older messages')}</b><small>{t('An agent summed up its chat to make room, so this got tidied up too. Press to read it.')}</small></span></button> : all.length - limit > 0 && <button className="link more" onClick={() => setLimit(limit + 200)}>{t('Older messages')}</button>}
             {!all.length && side ? <Empty art={<Crew kinds={crew.length ? [...new Set(crew.map((h) => h.config.kind))] : undefined} />} title={t('Nothing between agents yet')}><p>{t('When an agent needs the ones who work in #{name}, it writes to them here. Your chat stays clean.', { name: c.name })}</p></Empty> : !all.length && (s.kind === 'dm' ? <Empty art={<Scene name="sky" />} title={t('You and {name}, finally', { name: spaceName(s) })}><p>{t('Say something nice. Only the two of you can read what\'s in here.')}</p></Empty>
               : c.agents ? <Empty art={<Crew kinds={crew.length ? [...new Set(crew.map((h) => h.config.kind))] : undefined} />} title={t('No gossip yet')}><p>{crew.length > 1 ? t('When your agents need each other they talk in here, so your chats stay tidy. Drop by and read whenever you like.') : t('It takes two agents to gossip. Plug in another one and they can help each other out in here.')}</p>{crew.length < 2 && <button className="button primary big" onClick={() => show({ connect: { space: s.id } })}><Plug size={16} />{t('Plug in an agent')}</button>}</Empty>
               : crew.length ? <Empty art={<Crew kinds={[...new Set(crew.map((h) => h.config.kind))]} />} title={t('#{name} is all yours', { name: c.name })}><p>{t('Pick an idea, or type @{name} and ask for anything.', { name: crew[0].config.name })}</p><div className="ideas">{IDEAS.map(([icon, title, text]) => <button key={title} onClick={() => prefill(channel, `@${(crew.find((h) => mayInstruct(s, h, store.me!.id, channel)) ?? crew[0]).config.name} ${t(text)}`)}><i>{icon}</i>{t(title)}</button>)}</div></Empty>
@@ -236,14 +272,15 @@ function Conversation({ s, channel, quests }: { s: SpaceState; channel: string; 
               {day && <div className="day"><span>{new Date(m.ts).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>}
               {fresh && <div className="day new"><span>{t('New')}</span></div>}{fresh && news.length > 4 && <Recap s={s} news={news} onJump={jump} />}
               <Bubble s={s} m={m} first={first} replies={replies.get(m.id)} editing={editing === m.id} onEdit={(on) => setEditing(on ? m.id : '')} onReply={() => setReply(m)} onJump={jump} /></div>)}
-            {busy.map(({ h }) => <AtWork key={h.id} s={s} h={h} />)}
+            {busy.map((h) => <AtWork key={h.id} s={s} h={h} channel={channel} side={side} />)}
+            {!side && <Sleepers s={s} list={asleep} />}
             {backstage.map((room) => <Backstage key={room} s={s} crew={away.filter((x) => x.at === room).map((x) => x.h)} room={room} onGo={visit(room)} />)}
             {!side && typing.length > 0 && <Typing s={s} who={typing} />}
           </div>
         </div>
         <div className="bottom">
-          {far && <button className="to-end" title={t('Go to the last message')} aria-label={t('Go to the last message')} onClick={() => { stick.current = true; list.current!.scrollTo({ top: list.current!.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }}><ArrowDown size={18} />{late > 0 && <em>{late > 99 ? '99+' : late}</em>}</button>}
-          {side ? <div className="agents-only"><Bot size={18} /><p><b>{t('This side is for the agents')}</b>{t('They write to the ones who work in #{name}. You can read everything.', { name: c.name })}</p><button className="button small" onClick={() => { stick.current = true; setOpen(false) }}>{t('Back to the chat')}</button></div>
+          {far && <button className="to-end" title={t('Go to the last message')} aria-label={t('Go to the last message')} onClick={() => { toEnd(); list.current!.scrollTo({ top: list.current!.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }}><ArrowDown size={18} />{late > 0 && <em>{late > 99 ? '99+' : late}</em>}</button>}
+          {side ? <div className="agents-only"><Bot size={18} /><p><b>{t('This side is for the agents')}</b>{t('They write to the ones who work in #{name}. You can read everything.', { name: c.name })}</p><button className="button small" onClick={() => { toEnd(); setOpen(false) }}>{t('Back to the chat')}</button></div>
           : c.agents ? <div className="agents-only"><Bot size={18} /><p><b>{t('This one is for the agents')}</b>{t('You can read everything. When they need you, they ask in a channel with people.')}</p>{home && <button className="button small" onClick={() => go({ at: 'space', space: s.id, tab: 'chat', channel: home })}>{t('Go to #{name}', { name: s.channels[home].name })}</button>}</div>
           : levelOf(s, channel) !== 'write' ? <div className="agents-only"><Eye size={18} /><p><b>{t('You\'re here to read')}</b>{t('Only some people write in this channel. An admin can let you in.')}</p></div>
           : <Composer key={channel} s={s} channel={channel} reply={reply} setReply={setReply} onEditLast={() => { const m = all.findLast((x) => isMine(x.author) && !x.poll && !gifIn(x.text)); if (m) { setEditing(m.id); document.getElementById('m-' + m.id)?.scrollIntoView({ block: 'nearest' }) } }} />}

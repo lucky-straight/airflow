@@ -1,7 +1,7 @@
 // Electron shell: window, IPC, notifications, links.
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell } from 'electron'
 import { existsSync, writeFileSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
 import { cpus, homedir, hostname, totalmem } from 'node:os'
@@ -17,8 +17,9 @@ import { Files } from './log.ts'
 import { GitHub, GITHUB_CLIENT_ID } from './github.ts'
 import { HarnessHost } from './harness-host.ts'
 import { Monitor } from './monitor.ts'
+import { Presence } from './presence.ts'
 import { Vault } from './vault.ts'
-import { copyChat, connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, which, type Machine } from './connect.ts'
+import { copyChat, connect, detect, disconnect, MODEL_NAME, models, projectOf, refresh, seated, starter, eager, which, type Machine } from './connect.ts'
 import { desk, project, together } from './desks.ts'
 import { ask, extraEnv, put, slug, TAKES, tidyUrl } from './endpoints.ts'
 import { addMemory, dropMemory, memories, readMemory, writeMemory } from './memory.ts'
@@ -49,6 +50,7 @@ let win: BrowserWindow | null = null
 let vault: Vault
 let engine: Engine | null = null
 let monitor: Monitor
+let presence: Presence
 let github: GitHub
 let host: HarnessHost | null = null
 let hostError: string | null = null
@@ -98,7 +100,7 @@ function me(): Me | null {
   if (!engine) return null
   const d = engine.data
   return {
-    id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, port: d.port, hostError,
+    id: engine.me.id, name: d.name, avatar: d.avatar, relay: d.relay, contactLink: engine.contactLink, theme: d.theme, notifications: d.notifications, presence: d.presence !== false, port: d.port, hostError,
     harnesses: d.harnesses.map(({ id, name, kind, dir, connectedAt, auto, strict, model, repo, alwaysOn, kept, timers, session, brief }) => ({ inside: terminals.hosts(id), kept: !!kept, session: session?.title ?? null, briefed: !!brief, alwaysOn: !!alwaysOn, timers: (timers ?? []).map(({ space: _, channel: __, ...x }) => x), id, name, kind, dir, connectedAt, auto: !!auto, strict: !!strict, model: model ?? null, repo: repo ?? null })),
     language: d.language ?? 'system', languages: app.getPreferredSystemLanguages(), giphy: !!d.giphyKey,
     endpoints: (d.endpoints ?? []).map(({ key, ...x }) => ({ ...x, locked: !!key })),
@@ -122,6 +124,7 @@ async function startEngine(): Promise<void> {
   const e = (engine = new Engine(vault, new Files(vault.dir)))
   github = new GitHub(vault)
   monitor = new Monitor(e)
+  presence = new Presence(e, () => (e.data.harnesses.some((h) => monitor.snapshot(h.id).state === 'working') ? 'working' : powerMonitor.getSystemIdleTime() > 600 ? 'away' : 'online'))
   e.on('status', (status) => send({ t: 'status', status }))
   e.on('space', (s) => send({ t: 'space', space: dump(s.id) }))
   e.on('waiting', (space, ids) => send({ t: 'waiting', space, ids }))
@@ -223,8 +226,8 @@ async function rouse(id: string, again = false, fresh = false): Promise<boolean>
     if (inside && step === 'quiet') beckon(h)
   }
   const open = async (file: string): Promise<void> => {
-    if (inside) try { seat(id, { file, mark: s.mark }); return } catch (e) { console.error('no terminal inside the app', (e as Error).message) }
-    await openBehind(file, s.asks)
+    // Nobody asked for windows, so a failure in here never opens one: a Mac would bring back all the old ones with it.
+    if (inside) seat(id, { file, mark: s.mark }); else await openBehind(file, s.asks)
   }
   void (inside ? crowd.turn(id, stop.signal, () => tell('turn')) : Promise.resolve()).then(() => stop.signal.aborted ? undefined : wakeUp(h, { machine: machine(), base: base(), watch: { seen: (x) => monitor.seen(x), state: (x) => monitor.snapshot(x).state }, script: s, open, tell, signal: stop.signal }))
     .catch(() => tell('closed')).finally(() => { if (waking.get(id) === stop) { waking.delete(id); crowd.settled(id) } })
@@ -241,7 +244,7 @@ function beckon(h: LocalHarness): void {
 async function wipe(): Promise<void> {
   const e = E()
   for (const h of [...e.data.harnesses]) if (h.auto) await disconnect(machine(), h, e.data.harnesses).catch(() => {})
-  crowd.stop(); terminals.stop(true); host?.close(); monitor.stop(); e.stop()
+  crowd.stop(); terminals.stop(true); host?.close(); monitor.stop(); presence.stop(); e.stop()
   await Promise.all([vault.dir, join(app.getPath('userData'), 'secrets'), dirname(notesFile(app.getPath('userData'), 'x'))].map((d) => rm(d, { recursive: true, force: true })))
   send({ t: 'erased' })
   if (!process.env.AIRFLOW_HIDDEN) app.relaunch()
@@ -275,7 +278,7 @@ const api: Api = {
     if (going) throw new Error(t('{name} already goes on from that conversation', { name: going.name }))
     const folder = dir && existsSync(dir) ? dir : null, there = seated(machine(), text.parse(kind), folder, E().data.harnesses)
     if (there) throw new Error(folder ? t('{name} already works in that folder. Pick another one', { name: there.name }) : t('{name} already has that seat. Pick a project folder for this one', { name: there.name }))
-    return E().createHarness(text.parse(name), text.parse(kind), folder, strict === true, { ...(from.brief ? { brief: from.brief } : {}), ...(from.session ? { session: { ...from.session, copy: true } } : {}) }).id
+    return E().createHarness(text.parse(name), text.parse(kind), folder, strict === true, { alwaysOn: eager(text.parse(kind)), ...(from.brief ? { brief: from.brief } : {}), ...(from.session ? { session: { ...from.session, copy: true } } : {}) }).id
   },
   // Conversations that took place on this computer, for an agent that should not start from zero.
   past: (kind) => (RESUMES.has(text.parse(kind)) ? past(machine(), text.parse(kind)).map((x) => { const by = holder(E().data.harnesses, text.parse(kind), x.id)?.name; return { ...x, ...(x.dir && !existsSync(x.dir) ? { gone: true } : {}), ...(by ? { by } : {}) } }) : null),
@@ -344,7 +347,7 @@ const api: Api = {
   setModel: (id, model: string | null) => { E().harness(text.parse(id)).model = z.string().regex(MODEL_NAME, 'that does not look like the name of a model').nullable().parse(model); vault.save(); pushMe() },
   // `fresh` leaves behind the conversation it was going on from.
   reopen: async (id, fresh) => { const h = E().harness(text.parse(id)); if (fresh === true && h.session) { h.session = undefined; vault.save(); pushMe() } await rouse(h.id, true, fresh === true) },
-  alwaysOn: (id, on) => { E().harness(text.parse(id)).alwaysOn = on === true || undefined; vault.save(); pushMe() },
+  alwaysOn: (id, on) => { E().harness(text.parse(id)).alwaysOn = on === true; vault.save(); pushMe() },
   dropTimer: (id, timer) => dropTimer(E(), E().harness(text.parse(id)), text.parse(timer)),
   halt: (id) => { monitor.halt(E().harness(text.parse(id)).id) },
   // Same agent, same name, same rules: only the place where it works changes.
@@ -393,9 +396,11 @@ const api: Api = {
   hasGithubCli: () => !!which(machine(), 'gh'),
 
   settings: async (patch) => {
-    const p = z.object({ theme: z.enum(['system', 'light', 'dark']), notifications: z.boolean(), remote: z.boolean(), windows: z.boolean(), port: z.number().int().min(1024).max(65535), language: z.enum(['system', ...(Object.keys(LANGUAGES) as [Language])]) }).partial().parse(patch)
+    const p = z.object({ theme: z.enum(['system', 'light', 'dark']), notifications: z.boolean(), presence: z.boolean(), remote: z.boolean(), windows: z.boolean(), port: z.number().int().min(1024).max(65535), language: z.enum(['system', ...(Object.keys(LANGUAGES) as [Language])]) }).partial().parse(patch)
     const moved = p.port !== undefined && p.port !== E().data.port
-    Object.assign(E().data, p); vault.save(); speak()
+    const { presence: seen, ...rest } = p
+    Object.assign(E().data, rest); vault.save(); speak()
+    if (seen !== undefined) { E().showPresence(seen); presence.changed() }
     if (moved) {
       await openDoor()
       // Their configuration carries the old address.
@@ -454,7 +459,7 @@ app.on('before-quit', (e) => {
   if (busy.length && dialog.showMessageBoxSync({ type: 'question', message: plural(busy.length, '{n} agent is still working', '{n} agents are still working'), detail: t('Agents close together with Airflow. Next time they go on from the same conversation, when something arrives for them.'), buttons: [t('Stay open'), t('Quit anyway')], defaultId: 0, cancelId: 0 }) === 0) { e.preventDefault(); if (!win) openWindow(); return }
   if (!leaving && engine) for (const id of terminals.hosted()) { const h = engine.data.harnesses.find((x) => x.id === id); if (h) conversation(h, terminals.about(id)!.at) }
   leaving = true
-  crowd.stop(); terminals.stop(true); host?.close(); monitor?.stop(); engine?.stop()
+  crowd.stop(); terminals.stop(true); host?.close(); monitor?.stop(); presence?.stop(); engine?.stop()
 })
 
 void app.whenReady().then(async () => {

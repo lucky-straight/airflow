@@ -51,7 +51,7 @@ export async function hire(s: SpaceState, x: Seat, o: { channel: string; /** Of 
   try {
     await patiently(() => call('attach', s.id, id, placed(now(), { id, config: { ...c, policy: o.policy, instruct: o.obey } }, o.channel, true)))
     await call('connect', id)
-    if (o.always) await call('alwaysOn', id, true)
+    await call('alwaysOn', id, o.always)
   } catch (e) { await call('deleteHarness', id).catch(() => {}); throw e }
   return { id, sort: desk.sort, said: desk.sort === 'copy' ? t('{name} moved in, with a copy of {project}', { name: c.name, project: folderName(o.from!) }) : t('{name} now works in {folder}', { name: c.name, folder: folderName(o.from!) }) }
 }
@@ -62,7 +62,7 @@ export function Team({ s, onClose }: { s: SpaceState; onClose: () => void }): Re
   const [chosen, setChosen] = useState<string[] | null>(null), [brief, setBrief] = useState(''), [pick, setPick] = useState(''), [plan, setAreas] = useState<Area[]>([])
   // From chats: one area for each, and who coordinates them. `lead` is the kind of a new agent, or the key of one of the areas.
   const [chats, setChats] = useState<Found[]>([]), [made, setMade] = useState<Area[]>([]), [lead, setLead] = useState(''), [label, setLabel] = useState(''), [room, setRoom] = useState('')
-  const [linking, setLinking] = useState<Seat | null>(null), [policy, setPolicy] = useState<Policy>(DEFAULT_POLICY), [always, setAlways] = useState(false), [obey, setObey] = useState<HarnessConfig['instruct']>('owner')
+  const [linking, setLinking] = useState<Seat | null>(null), [policy, setPolicy] = useState<Policy>(DEFAULT_POLICY), [always, setAlways] = useState(true), [obey, setObey] = useState<HarnessConfig['instruct']>('owner')
   // What is already built stays built, so trying again goes on from there.
   const rooms = useRef(new Map<number, string>()), hired = useRef(new Map<number, string>()), sorts = useRef(new Set<Desk['sort']>()), [lines, setLines] = useState<string[]>([]), [error, setError] = useState(''), [over, setOver] = useState(false)
   useEffect(() => { void scan() }, [])

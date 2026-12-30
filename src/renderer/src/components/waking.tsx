@@ -1,12 +1,12 @@
 // Opening an agent takes a while, and people should see what is going on. Every line here is something that really happened.
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import { Check, ChevronRight, X } from 'lucide-react'
+import { Check, ChevronRight, RotateCw, X } from 'lucide-react'
 import type { WakeStep } from '../../../shared/ipc.ts'
 import { kindLabel } from '../../../shared/harnesses.ts'
 import { plural, t } from '../../../shared/i18n.ts'
 import { call, celebrate, changed, followed, moodOf, openChannel, risen, show, type Risen, spacesOf, useStore } from '../store.ts'
 import { Puff } from './art.tsx'
-import { wake } from './harness.tsx'
+import { reopen, wake } from './harness.tsx'
 import { Button, CopyLine, Dialog, Logo } from './ui.tsx'
 
 const FAR: Record<WakeStep, number> = { turn: 4, line: 8, window: 40, trust: 44, boot: 56, hello: 80, in: 100, closed: 56, quiet: 80 }
@@ -24,7 +24,7 @@ export function Waking({ id }: { id: string }): ReactNode {
   const { me, waking } = useStore()
   const h = me!.harnesses.find((x) => x.id === id), w = waking[id]
   useEffect(() => { followed.add(id); return () => { followed.delete(id) } }, [id])
-  const [tick, setTick] = useState(0), [line, setLine] = useState<string | null>(null)
+  const [tick, setTick] = useState(0), [line, setLine] = useState<string | null>(null), [patience, setPatience] = useState(0)
   const last = w?.steps.at(-1), step = last?.step, over = step === 'in' || step === 'closed' || step === 'quiet'
   useEffect(() => { if (over) return; const i = setInterval(() => setTick((n) => n + 1), 1000); return () => clearInterval(i) }, [over])
   useEffect(() => { if (step === 'in') celebrate(); if (step === 'closed' || step === 'quiet') void call<string | null>('startLine', id).then(setLine, () => {}) }, [step])
@@ -38,6 +38,8 @@ export function Waking({ id }: { id: string }): ReactNode {
   }
   const began = w.steps[0]?.at ?? Date.now(), since = last ? Math.floor((Date.now() - last.at) / 1000) : 0
   const bad = step === 'closed' || step === 'quiet'
+  // It started and then nothing: what it shows says more than any guess of ours.
+  const slow = h.inside && (step === 'quiet' || (!over && step !== 'trust' && step !== 'turn' && since > Math.max(45, patience)))
   return (
     <div className={`waking at-${step ?? 'start'}`} aria-live="polite">
       <div className="dawn" aria-hidden><i className="sun" /><i className="hill" /><span className="stars"><i /><i /><i /><i /></span>
@@ -49,7 +51,8 @@ export function Waking({ id }: { id: string }): ReactNode {
         const now = i === w.steps.length - 1, state = x.step === 'in' ? 'done' : x.step === 'closed' || x.step === 'quiet' ? 'bad' : now ? 'busy' : 'done'
         return <li key={x.step + x.at} className={state}><i>{state === 'done' ? <Check size={13} strokeWidth={3} /> : state === 'bad' ? <X size={13} strokeWidth={3} /> : <span className="loading" />}</i><span>{say[x.step]}{x.step === 'line' && now && <small>{t('{name} looks for new lines once a minute, so this can take that long', { name: label })}</small>}</span><time>{Math.max(0, Math.round((x.at - began) / 1000))}s</time></li>
       })}</ul>
-      {h.inside && (step === 'trust' || step === 'quiet') && <Look id={id} />}
+      {h.inside && (step === 'trust' || slow || step === 'quiet') && <Look id={id} />}
+      {slow && !(step === 'quiet' && patience) && <div className="alert stuck"><span>{t('This takes longer than usual. Its screen is right here: if it asks something, answer. Or start it again.')}</span><div className="row"><button className="button small" onClick={() => setPatience(since + 60)}>{t('Keep waiting')}</button><Button kind="primary small" run={() => { setPatience(0); delete waking[id]; return reopen(id) }}><RotateCw size={13} />{t('Start it again')}</Button></div></div>}
       {w.pasted && !over && <p className="alert">{t('Its hello message is copied. Paste it in its window and hit Enter.')}</p>}
       {!over && <p className="quip" key={Math.floor(tick / 6)}>{since > 4 ? t(QUIPS[Math.floor(tick / 6) % QUIPS.length]) : ''}</p>}
       {bad && <div className="alert"><p>{step === 'closed' ? t('Start it yourself once with this line: the terminal usually says what is bothering it.') : h.inside ? t('If it asks to trust the folder or to allow Airflow, say yes right here. I keep listening in the meantime.') : t('Look at its window. If it asks to trust the folder or to allow Airflow, say yes. I keep listening in the meantime.')}</p>{line && <CopyLine text={line} />}</div>}

@@ -75,6 +75,10 @@ export const WAYS: Record<string, Way> = {
   'kimi-cli': { bin: 'kimi', traces: inHome('.kimi'), files: inHome('.kimi/mcp.json') }
 }
 const present = (m: Machine, w: Way): boolean => !!(w.bin && which(m, w.bin)) || w.traces(m).some(existsSync)
+/** Whether a new agent starts with "Wake it up when there is work" on. Not those that need somebody to paste their first message. */
+export const eager = (kind: string): boolean => !!WAYS[kind]?.args
+/** Whether it opens by itself when something arrives. One that never came in is not ready for it. */
+export const wakes = (h: Pick<LocalHarness, 'alwaysOn' | 'kept' | 'connectedAt'>): boolean => !!h.kept || (!!h.alwaysOn && !!h.connectedAt)
 export const detect = (m: Machine): Found[] => Object.entries(WAYS).filter(([, w]) => present(m, w)).map(([kind, w]) => ({ kind, auto: kind === 'claude-code' || w.files!(m).length > 0, folder: kind === 'claude-code' ? 'must' : w.project ? 'can' : 'no', starts: !!(w.bin && which(m, w.bin)) }))
 
 // --- editing files -----------------------------------------------------------

@@ -24,18 +24,17 @@ export function Board({ s }: { s: SpaceState }): ReactNode {
   // Nobody is left to move the cards of an agent that is gone, and finished work makes room after a while.
   const alive = Object.values(s.tasks).filter((x) => !(x.assignee && s.harnesses[x.assignee]?.active === false && x.column !== 'done')), everything = alive.filter((x) => !(x.column === 'done' && Date.now() - x.updatedAt > OLD))
   const tasks = everything.filter((x) => (!room || x.channel === room) && (!goal || x.milestone === goal) && (!who || x.assignee === who) && matches(q, x.title, x.notes, x.assignee && nameIn(s, x.assignee), x.milestone && s.milestones[x.milestone]?.title))
-  const goals = Object.values(s.milestones), people = [...new Set(everything.flatMap((x) => x.assignee ?? []))], task = open ? s.tasks[open] : undefined
+  // A goal counts all of its cards, also those that were finished long ago.
+  const goals = Object.values(s.milestones).map((g) => ({ g, own: alive.filter((x) => x.milestone === g.id) })).filter((x) => x.own.length), people = [...new Set(everything.flatMap((x) => x.assignee ?? []))], task = open ? s.tasks[open] : undefined
   return (
     <div className="page board">
       <header className="top"><h1>{t('Board')}</h1><p>{t('Your agents keep it up to date on their own')}</p>{everything.length > 0 && <SearchBox value={q} onChange={setQ} label={t('Find a card')} />}<span className="grow" />
         {people.length > 1 && <div className="who-filter" role="radiogroup" aria-label={t('Who')}>{people.map((x) => <button key={x} role="radio" aria-checked={who === x} title={nameIn(s, x)} onClick={() => setWho(who === x ? '' : x)}><Avatar s={s} id={x} size={26} /></button>)}</div>}
         {everything.length > 0 && <Select label={t('Channel')} value={room} options={[{ value: '', label: t('All channels') }, ...channelsOf(s).map((c) => ({ value: c.id, label: '#' + c.name }))]} onChange={setRoom} />}{may && everything.length > 0 && <PickButton p={p} />}</header>
-      {everything.length > 0 && <div className="summary"><Bar tasks={tasks} /><b>{progress(tasks)}%</b><span>{tally(tasks)}</span></div>}
-      {goals.length > 0 && <div className="goals">{goals.map((g) => {
-        // A goal counts all of its cards, also those that were finished long ago.
-        const own = alive.filter((x) => x.milestone === g.id), done = progress(own), over = own.every((x) => x.column === 'done')
-        return own.length > 0 && <button key={g.id} aria-pressed={goal === g.id} className={goal === g.id ? 'on' : ''} onClick={() => setGoal(goal === g.id ? '' : g.id)}><b>{g.title}</b><em>{done}%</em><Bar tasks={own} /><small>{over ? t('All done, nice') : tally(own)}{g.due && !over && `, ${dueText(g.due)}`}</small></button>
-      })}</div>}
+      {goals.length > 0 ? <div className="goals">{goals.map(({ g, own }) => {
+        const done = progress(own), over = own.every((x) => x.column === 'done')
+        return <button key={g.id} aria-pressed={goal === g.id} className={goal === g.id ? 'on' : ''} onClick={() => setGoal(goal === g.id ? '' : g.id)}><b>{g.title}</b><em>{done}%</em><Bar tasks={own} /><small>{over ? t('All done, nice') : tally(own)}{g.due && !over && `, ${dueText(g.due)}`}</small></button>
+      })}</div> : everything.length > 0 && <div className="goals"><div><b>{t('All the cards')}</b><em>{progress(tasks)}%</em><Bar tasks={tasks} /><small>{tally(tasks)}</small></div></div>}
       {everything.length > 0 && <div className="columns">{COLUMNS.map((c) => {
         const list = tasks.filter((x) => x.column === c).sort((a, b) => b.updatedAt - a.updatedAt)
         return (

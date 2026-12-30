@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { locale, setLanguage, t } from '../../shared/i18n.ts'
-import type { Body, HarnessLive, SpaceEvent } from '../../shared/events.ts'
+import { FADES, type Body, type HarnessLive, type Presence, type SpaceEvent } from '../../shared/events.ts'
 import type { Back, Boot, Me, Push, SpaceDump, WakeStep } from '../../shared/ipc.ts'
 import { apply, arranged, emptySpace, eligibleVoters, inOrder, levelIn, placeOf, reads, type Message, type SpaceState } from '../../shared/reducer.ts'
 import type { Found } from '../../main/connect.ts'
@@ -22,6 +22,8 @@ export const store = {
   /** Everything that happened in a Space, in order. */
   logs: new Map<string, SpaceEvent[]>(),
   live: {} as Record<string, HarnessLive & { at: number }>, typing: {} as Record<string, { user: string; at: number }[]>,
+  /** Friends who are around, on each of their devices. */
+  around: {} as Record<string, Record<string, { state: Presence; at: number }>>,
   view: { at: 'inbox', filter: 'all', open: null } as View, link: null as string | null, back: null as Back | null, toast: null as { text: string; bad: boolean } | null,
   device: null as { userCode: string; url: string } | null,
   /** Windows that can be opened from many places. */
@@ -196,10 +198,10 @@ export async function start(): Promise<void> {
       const s = store.spaces.get(p.space)
       // Applying twice is harmless: the reducer ignores ids it has already seen.
       const b = p.event.body
-      if (s && b.type === 'task.update' && b.patch.column === 'done' && s.tasks[b.task]?.column !== 'done' && Date.now() - p.event.ts < 15_000) celebrate()
       if (s) { if (!s.seen.has(p.event.id)) store.logs.get(p.space)?.push(p.event); if (!apply(s, p.event)) { if (DOORS.has(b.type)) load({ id: s.id, events: store.logs.get(p.space) ?? [], error: store.errors[s.id] ?? null, waiting: waitingIn.get(s.id) ?? [] }); else card(s, p.event) } if (p.event.body.type === 'message.send') store.typing[p.event.body.channel] = (store.typing[p.event.body.channel] ?? []).filter((x) => x.user !== p.event.author) }
     } else if (p.t === 'live') {
-      if (p.live.type === 'harness') store.live[p.live.harness] = { ...p.live, at: Date.now() }
+      if (p.live.type === 'harness') { store.live[p.live.harness] = { ...p.live, at: Date.now() }; heard(p.live) }
+      else if (p.live.type === 'presence') { const x = (store.around[p.author] ??= {}); if (p.live.state === 'offline') delete x[p.live.from]; else x[p.live.from] = { state: p.live.state, at: Date.now() } }
       else store.typing[p.live.channel] = [...(store.typing[p.live.channel] ?? []).filter((x) => x.user !== p.author), { user: p.author, at: Date.now() }]
       // People who stopped writing disappear on time, not at the next round.
       if (p.live.type === 'typing') setTimeout(changed, 6100)
@@ -236,6 +238,12 @@ export const liveOf = (id: string): HarnessLive | null => {
   const mine = store.me?.harnesses.some((h) => h.id === id)
   return mine || Date.now() - l.at < 60_000 ? l : { ...l, state: 'offline', text: '', steps: [] }
 }
+/** Somebody waits for its answer in this channel: it works on it, or asked other agents first. */
+export const cooks = (l: HarnessLive | null, channel: string): boolean => !!l && l.state !== 'offline' && l.state !== 'waiting' && ((l.state === 'working' && !l.side && l.channel === channel) || !!l.owes?.some((o) => o.channel === channel))
+/** How long an agent has been at work without a sign of anything new. */
+const news: Record<string, { said: string; at: number }> = {}
+export const stuckFor = (id: string): number => (liveOf(id)?.state === 'working' && news[id] ? Date.now() - news[id].at : 0)
+function heard(l: HarnessLive): void { const said = JSON.stringify([l.state, l.text, l.channel, l.side, l.steps, l.files, l.usage?.tokens]); if (news[l.harness]?.said !== said) news[l.harness] = { said, at: Date.now() } }
 /** Agents whose way in is on the screen right now. */
 export const followed = new Set<string>()
 /** How opening an agent can begin. One that naps goes through it many times. */
@@ -246,7 +254,7 @@ export const coming = (id: string): boolean => { const w = store.waking[id], ste
 export type Risen = 'line' | 'up' | 'ask' | 'bad' | 'in'
 export const risen = (id: string): Risen => { const step = store.waking[id]?.steps.at(-1)?.step; return step === 'in' || (liveOf(id)?.state ?? 'offline') !== 'offline' ? 'in' : step === 'closed' || step === 'quiet' ? 'bad' : step === 'trust' ? 'ask' : !step || step === 'turn' ? 'line' : 'up' }
 /** It is closed, and opens by itself when something arrives. */
-export const naps = (id: string): boolean => { const h = store.me?.harnesses.find((x) => x.id === id); return !!h && (!!h.kept || !!h.alwaysOn) && !h.inside && (liveOf(id)?.state ?? 'offline') === 'offline' }
+export const naps = (id: string): boolean => { const h = store.me?.harnesses.find((x) => x.id === id); return !!h && (!!h.kept || (!!h.alwaysOn && !!h.connectedAt)) && !h.inside && (liveOf(id)?.state ?? 'offline') === 'offline' }
 /** One word for what an agent is doing, and what that means in practice. */
 export function moodOf(id: string): { state: HarnessLive['state']; label: string; hint: string } {
   const state = liveOf(id)?.state ?? 'offline', mine = store.me?.harnesses.find((h) => h.id === id)
@@ -254,13 +262,18 @@ export function moodOf(id: string): { state: HarnessLive['state']; label: string
   return { state, ...{
     offline: mine?.inside ? { label: t('Asleep'), hint: t('Its program is open but silent. Have a look at its terminal.') } : naps(id) ? { label: t('Napping'), hint: t('It\'s closed, so it takes no memory. It wakes up by itself when something arrives.') } : { label: t('Asleep'), hint: mine ? t('Agents answer only while they\'re open on your computer. This one is closed.') : t('Its owner has it closed right now.') },
     idle: { label: t('Chilling'), hint: t('It\'s open, but not listening right now. It may not notice a new message.') },
-    listening: { label: t('All ears'), hint: t('It\'s waiting for you to say something.') },
+    listening: liveOf(id)?.owes?.length ? { label: t('Asked around'), hint: t('It waits for other agents before it answers.') } : { label: t('All ears'), hint: t('It\'s waiting for you to say something.') },
     working: liveOf(id)?.side ? { label: t('Backstage'), hint: t('It\'s working with the other agents, away from the chat.') } : { label: t('Cooking'), hint: t('It\'s busy with a task.') },
     waiting: { label: t('Needs you'), hint: t('It stopped until somebody answers its question.') }
   }[state] }
 }
 export const folderName = (dir: string | null | undefined): string => dir?.split(/[\\/]/).filter(Boolean).at(-1) ?? ''
 export const nameIn = (s: SpaceState, id: string): string => s.harnesses[id]?.config.name ?? s.members[id]?.name ?? (id === store.me?.id ? store.me.name : t('Someone'))
+/** What a friend is up to, on whichever device says the most. */
+export function aroundOf(id: string): { state: Presence; label: string } {
+  const now = Object.values(store.around[id] ?? {}).filter((x) => Date.now() - x.at < FADES).map((x) => x.state), state = (['working', 'online', 'away'] as const).find((x) => now.includes(x)) ?? 'offline'
+  return { state, label: { working: t('Working with their agents'), online: t('Online'), away: t('Away'), offline: t('Offline') }[state] }
+}
 export const isMine = (id: string): boolean => id === store.me?.id
 export const peerOf = (s: SpaceState): string => s.peers.find((p) => !isMine(p)) ?? s.owner
 export const spaceName = (s: SpaceState): string => (s.kind === 'dm' ? s.members[peerOf(s)]?.name ?? t('New friend') : s.name)
@@ -286,7 +299,7 @@ export const channelsOf = (s: SpaceState): SpaceState['channels'][string][] => i
 /** The headings that people gave to their channels, in the order of the first channel under each. */
 export const groupsOf = (s: SpaceState): string[] => [...new Set(channelsOf(s).flatMap((c) => c.group ?? []))]
 /** The sections of the list at the side, as the admins put them. */
-export const sectionsOf = (s: SpaceState, order = s.settings.sections): string[] => arranged(['channels', ...groupsOf(s).map((g) => 'g:' + g), 'backstage', 'agents', 'people'], order)
+export const sectionsOf = (s: SpaceState, order = s.settings.sections): string[] => arranged(['channels', ...groupsOf(s).map((g) => 'g:' + g), 'agents', 'people'], order)
 /** The relay takes only so much in a second, so this waits when it is told to. */
 export async function patiently<T>(run: () => Promise<T>): Promise<T> {
   for (let n = 0; ; n++) try { return await run() } catch (e) { if ((e as Error).message !== 'slow down' || n >= 20) throw e; await new Promise((r) => setTimeout(r, 1500)) }
@@ -299,6 +312,8 @@ export async function each<T>(list: T[], run: (x: T) => Promise<unknown>): Promi
 }
 /** The team an agent was made for. Those made before teams had a name are known by the folder that holds their copies. */
 export const squadOf = (h: { id: string; config: { team?: string } }): string | null => (h.config.team !== undefined ? h.config.team || null : store.me!.harnesses.find((x) => x.id === h.id)?.dir?.match(/([^\\/]+)-agents[\\/][^\\/]+[\\/]?$/)?.[1] ?? null)
+/** The team of one of your own agents, wherever it works. */
+export const teamOf = (id: string): string | null => [...store.spaces.values()].flatMap((s) => (s.harnesses[id]?.active ? squadOf(s.harnesses[id]) ?? [] : []))[0] ?? squadOf({ id, config: {} })
 /** Takes agents out of a Space. One of yours that works nowhere else is unplugged as well. */
 export const dismiss = (s: SpaceState, ids: string[]): Promise<void> => each(ids, (id) => {
   const own = store.me!.harnesses.some((h) => h.id === id), elsewhere = [...store.spaces.values()].some((x) => x.id !== s.id && x.harnesses[id]?.active)
@@ -319,12 +334,14 @@ export const readable = (s: SpaceState): SpaceState['channels'][string][] => ope
 export const levelOf = (s: SpaceState, channel: string): ReturnType<typeof levelIn> => (s.kind === 'dm' ? 'write' : levelIn(s, store.me!.id, channel))
 export const channelTitle = (s: SpaceState, ch: string): string => (s.kind === 'dm' ? spaceName(s) : s.channels[ch]?.name ?? '')
 export const roomOf = (s: SpaceState, channel: string | null): string | undefined => (channel && s.channels[channel] && !s.channels[channel].archived ? channel : (readable(s)[0] ?? openRooms(s)[0])?.id)
+/** Something to read. A poll that you voted from its own page is something you have seen. */
+export const isNews = (m: Message): boolean => !m.side && !m.deleted && !isMine(m.author) && !(m.poll && store.me!.id in m.poll.votes)
 export function unread(s: SpaceState, channel: string): number {
   // Agents talking to each other are there to be read, not to be answered.
   if (s.channels[channel]?.agents) return 0
   const from = store.me?.read[s.id]?.[channel] ?? 0
   let n = 0
-  for (let i = s.messages.length - 1; i >= 0 && s.messages[i].seq > from; i--) { const m = s.messages[i]; if (m.channel === channel && !m.side && !m.deleted && !isMine(m.author)) n++ }
+  for (let i = s.messages.length - 1; i >= 0 && s.messages[i].seq > from; i--) { const m = s.messages[i]; if (m.channel === channel && isNews(m)) n++ }
   return n
 }
 export const needsMe = (s: SpaceState, m: Message): boolean =>

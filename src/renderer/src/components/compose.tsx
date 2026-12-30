@@ -39,7 +39,7 @@ function Tray({ picks, onRemove, onRetry }: { picks: Pick[]; onRemove: (p: Pick)
 type Menu = { kind: '@' | '/'; query: string; at: number; pick: number }
 export function Composer({ s, channel, reply, setReply, onEditLast }: { s: SpaceState; channel: string; reply: Message | null; setReply: (m: Message | null) => void; onEditLast: () => void }): ReactNode {
   const { me } = useStore()
-  const [text, setText] = useState(draftOf(channel)), [picks, setPicks] = useState<Pick[]>([]), [sending, setSending] = useState(false), [over, setOver] = useState(false)
+  const [text, setText] = useState(draftOf(channel)), [picks, setPicks] = useState<Pick[]>([]), [sending, setSending] = useState(false)
   const [menu, setMenu] = useState<Menu | null>(null), [open, setOpen] = useState<'' | 'poll' | 'gif' | 'shortcut'>('')
   const box = useRef<HTMLTextAreaElement>(null), chooser = useRef<HTMLInputElement>(null), typed = useRef(0)
   useEffect(() => { box.current?.focus() }, [channel, reply])
@@ -85,6 +85,9 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
     const fresh = list.slice(0, 10 - picks.length).map((f): Pick => { const name = f.name || 'image.png'; return { key: ++keys, name, size: f.size, url: isPicture(name) ? URL.createObjectURL(f) : null, data: f, ref: null, failed: false } })
     setPicks((x) => [...x, ...fresh]); fresh.forEach(upload); box.current?.focus()
   }
+  // Files are let go anywhere on the chat, and end up here.
+  const take = useRef(add); take.current = add
+  useEffect(() => { const got = (e: Event): void => { const d = (e as CustomEvent<{ channel: string; files: File[] }>).detail; if (d.channel === channel) take.current(d.files) }; window.addEventListener('dropped', got); return () => window.removeEventListener('dropped', got) }, [channel])
   const remove = (p: Pick): void => { setPicks((x) => x.filter((y) => y.key !== p.key)); if (p.url && !p.ref) URL.revokeObjectURL(p.url) }
   const waiting = picks.some((p) => !p.ref), ready = !sending && !waiting && (!!text.trim() || picks.length > 0)
   const post = async (body: string, files: FileRef[]): Promise<boolean> => {
@@ -103,12 +106,13 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
   const deaf = mentioned.find((h) => !mayInstruct(s, h, me!.id, channel)) ?? (jumps.every((h) => !mayInstruct(s, h, me!.id, channel)) ? jumps[0] : undefined), away = mentioned.find((h) => ['offline', 'idle'].includes(moodOf(h.id).state))
   const listens = deaf && (mayInstruct(s, deaf, me!.id) ? fromWho().find((x) => x[0] === s.channels[channel].rules.agents)![1].toLowerCase() : undefined) || deaf && { owner: nameIn(s, deaf.owner), admins: t('admins'), moderators: t('moderators'), members: t('members') }[instructors(deaf)]
   const crowd = mentioned.length > 1 && crewOf(s, { author: me!.id, channel, mentions: mentioned.map((h) => h.id) }).filter((x) => ['listening', 'working', 'waiting'].includes(moodOf(x).state)).length > 1
-  const note = deaf ? t('{name} only listens to {who}, so it won\'t act on this.', { name: deaf.config.name, who: listens! }) : !away ? crowd ? t('They sort it out backstage and send you one answer.') : null
+  const taken = mentioned.length === 1 && liveOf(mentioned[0].id)?.state === 'working' ? mentioned[0] : undefined
+  const note = deaf ? t('{name} only listens to {who}, so it won\'t act on this.', { name: deaf.config.name, who: listens! }) : !away ? taken ? t('{name} is on something. It reads this along the way.', { name: taken.config.name }) : crowd ? t('They sort it out backstage and send you one answer.') : null
     : moodOf(away.id).state === 'idle' ? t('{name} is open but not listening. If it doesn\'t answer, wake it up again.', { name: away.config.name })
       : naps(away.id) ? t('{name} is napping. Send this: it wakes up on its own.', { name: away.config.name })
       : isMine(away.owner) ? t('{name} is asleep. Send this anyway, it reads it as soon as it wakes up.', { name: away.config.name }) : t('{name} is asleep. It\'ll read this when {who} opens it.', { name: away.config.name, who: nameIn(s, away.owner) })
   return (
-    <div className={`composer ${over ? 'over' : ''}`} onDrop={(e) => { e.preventDefault(); setOver(false); add([...e.dataTransfer.files]) }} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) }}>
+    <div className="composer">
       {menu && size > 0 && <div className={`menu ${menu.kind === '/' ? 'wide' : ''}`} role="listbox">
         {people.map((o, i) => <button key={o.id} role="option" aria-selected={i === menu.pick} className={i === menu.pick ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>{o.id === EVERY ? <Sparkles size={18} /> : <Avatar s={s} id={o.id} size={22} />}<span>{o.name}{o.id === EVERY && <small>{t('Every agent in here')}</small>}</span>{o.harness && o.id !== EVERY && <Dot state={liveOf(o.id)?.state ?? 'offline'} />}</button>)}
         {menu.kind === '/' && <>{shortcuts.map((x, i) => <button key={x.name + i} role="option" aria-selected={i === menu.pick} className={i === menu.pick ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); choose(i) }}><b>/{x.name}</b><span>{x.text}</span></button>)}
@@ -135,7 +139,7 @@ export function Composer({ s, channel, reply, setReply, onEditLast }: { s: Space
         {files && <button className="icon" title={t('Drop a file')} aria-label={t('Attach files')} onClick={() => chooser.current!.click()}><Paperclip size={17} /></button>}
         {agentsOf(s).length > 0 && <button className="icon" title={t('Call an agent')} aria-label={t('Call an agent')} onClick={() => { const v = text && !/\s$/.test(text) ? `${text} @` : `${text}@`; write(v); setMenu({ kind: '@', query: '', at: v.length, pick: 0 }); caret(v.length) }}><AtSign size={17} /></button>}
         <button className="icon" title={t('Shortcuts')} aria-label={t('Shortcuts')} onClick={() => { if (text) { setOpen('shortcut'); return } write('/'); setMenu({ kind: '/', query: '', at: 1, pick: 0 }); caret(1) }}><Bookmark size={17} /></button>
-        <button className="icon" title={t('Send a GIF')} aria-label={t('Send a GIF')} aria-expanded={open === 'gif'} onClick={() => setOpen(open === 'gif' ? '' : 'gif')}><Clapperboard size={17} /></button>
+        <button className="icon gif-key" title={t('Send a GIF')} aria-label={t('Send a GIF')} aria-expanded={open === 'gif'} onClick={() => setOpen(open === 'gif' ? '' : 'gif')}><Clapperboard size={17} /></button>
         {has(s, 'polls') && mayIn(s, me!.id, channel, 'polls') && <button className="icon" title={t('Start a poll')} aria-label={t('Start a poll')} onClick={() => setOpen('poll')}><ChartBarBig size={18} /></button>}
         <span className="grow" />{sending && <span className="loading" />}
         <button className="send" aria-label={t('Send')} disabled={!ready} onClick={() => void send()}><ArrowUp size={17} strokeWidth={2.500} /></button>
@@ -172,7 +176,7 @@ function GifPicker({ onClose, onPick }: { onClose: () => void; onPick: (g: Gif) 
   useEffect(() => {
     const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
     window.addEventListener('keydown', esc, true)
-    const out = (e: MouseEvent): void => { if (!el.current!.parentElement!.contains(e.target as Node)) onClose() }
+    const out = (e: MouseEvent): void => { if (!el.current!.contains(e.target as Node) && !(e.target as Element).closest('.gif-key')) onClose() }
     document.addEventListener('mousedown', out)
     return () => { window.removeEventListener('keydown', esc, true); document.removeEventListener('mousedown', out) }
   }, [])

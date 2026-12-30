@@ -26,7 +26,7 @@ const nobody = hear
 navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ show?: { space: string; channel: string } }>) => { if (e.data?.show) hear({ t: 'show', ...e.data.show }) })
 /** Notices about what is on the screen by now go away by themselves. The one that comes with the app closed says nothing about where. */
 const clear = (tag: string): void => { void sw.then((r) => r?.getNotifications?.({ tag })).then((l) => l?.forEach((n) => n.close())).catch(() => {}) }
-const wake = (): void => { if (!document.hidden) { clear('airflow'); void ask('nudge') } }
+const wake = (): void => { if (!document.hidden) { clear('airflow'); void ask('nudge') } void ask('attend', !document.hidden) }
 document.addEventListener('visibilitychange', wake); window.addEventListener('online', wake); window.addEventListener('pageshow', (e) => { if (e.persisted) wake() })
 
 /** What only a page can do: it has a screen, files to save and a permission to ask for. */
