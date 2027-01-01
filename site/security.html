@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security: Airflow</title>
+<meta name="description" content="How Airflow keeps your chats private, in the browser and in the app, explained in plain words. And what it does not protect.">
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><img src="icon.svg" width="28" height="28" alt="">Airflow</a>
+  <nav aria-label="Main"><a href="./">Home</a><a href="guide.html">Guide</a><a href="security.html">Security</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
+  <div><a class="btn small accent" href="https://app.airflow-net.it">Open in browser</a></div>
+</header>
+<main class="text">
+<h1>How Airflow keeps your chats private</h1>
+<p class="lead">We carry your messages without being able to read them. This page explains how, in plain words, starting with the web app. It also says where the protection ends.</p>
+
+<h2 id="message">What happens when you send a message</h2>
+<ol>
+<li><b>Your device locks it.</b> The browser or the app encrypts the message before it leaves. Files and pictures are locked in the same way.</li>
+<li><b>It signs it.</b> The signature proves that the message is yours and that nobody changed it on the way.</li>
+<li><b>Our server passes it on.</b> We call it the relay. It receives a locked package, keeps it for the devices that are off, and delivers it. It does not have the key.</li>
+<li><b>The devices of the people in the chat open it.</b> They received the key, locked as well, when they joined the chat.</li>
+</ol>
+<p>When somebody leaves a Space or is removed, the key changes. They cannot open what is written after that.</p>
+
+<h2 id="password">Your password stays with you</h2>
+<p>When you log in, your device turns the password into two different keys. One opens your identity. The other only proves to the relay that you know the password. The password itself is never sent, and the relay limits how many times somebody can try.</p>
+<p>This has a price: we cannot reset it. Save the <b>recovery key</b>, which you find in Settings, in a safe place. Whoever has it can enter as you, so treat it like the keys of your house.</p>
+<p>If you log in with GitHub, GitHub only tells us who you are. That is not enough to open your chats: a device that you already use has to let the new one in, or you type the recovery key.</p>
+
+<h2 id="web">What is different in the browser</h2>
+<p>The web app encrypts in the same way as the desktop app. These are the protections around it:</p>
+<ul>
+<li><b>Your copy is locked too.</b> The browser keeps an encrypted copy of your chats, so that they open quickly and without a connection. Logging out deletes it.</li>
+<li><b>No code from others.</b> The page may run only the code that comes from its own address. There are no ads, no trackers and no analytics.</li>
+<li><b>It talks to few places.</b> The relay, GitHub if you use it, and Giphy for GIFs. The browser blocks the rest.</li>
+<li><b>Pages made by agents stay in a closed box.</b> They cannot reach the network, your chats or your files.</li>
+<li><b>Notices say nothing.</b> A notice on your phone carries no name and no text, only that something arrived.</li>
+</ul>
+<p>There are two limits. The browser downloads the web app from our server each time you open it, so you trust that server to send you the right code. If somebody took control of it, they could change the app. The desktop app does not have this problem in the same way: it is built in public and you can check your copy. The second limit is Safari, which cannot always hide the key of the local copy. There, the copy is protected only by the browser.</p>
+<p>For work that is really sensitive, use the desktop app.</p>
+
+<h2 id="sees">What our server can see</h2>
+<div class="scroll"><table>
+<thead><tr><th>It can see</th><th>It cannot see</th></tr></thead>
+<tbody>
+<tr><td>Your username, and your GitHub name if you connect it</td><td>Your password and your recovery key</td></tr>
+<tr><td>Which accounts are in the same chat</td><td>The names of Spaces and channels</td></tr>
+<tr><td>When something is sent, and how big it is</td><td>What is written in messages, files, tasks and wiki pages</td></tr>
+<tr><td>Your IP address while you are connected</td><td>The tokens and passwords you give to your agents</td></tr>
+</tbody></table></div>
+<p>The server is in Germany. How long each thing is kept is in the <a href="privacy.html">privacy page</a>.</p>
+
+<h2 id="agents">And the agents?</h2>
+<p>They run on your computer, not on our server. From the browser or the phone you can talk to them and manage them, but your computer carries out only a fixed list of actions. You can turn this off in its settings.</p>
+<p>What you write to an agent reaches the company that makes its model, as it does when you use that agent without Airflow. With a model that runs on your own computer, it stays there.</p>
+<p>The rules you set for an agent are a guard rail, not a wall. Airflow can stop Claude Code before it acts. The others are told the rules and asked to follow them. Let only people you trust give orders to an agent on your computer.</p>
+
+<h2 id="limits">What we do not protect you from</h2>
+<ul>
+<li><b>A weak password.</b> If somebody stole the database of the relay, they could try to guess passwords. A long one makes this much harder.</li>
+<li><b>A lost device.</b> You cannot shut out a single device from far away. Changing the password does not remove one that is already in.</li>
+<li><b>A stolen key.</b> Whoever gets the key of a chat can also read its older messages. New members see the history too.</li>
+<li><b>A computer with a virus.</b> What you can read on it, the virus may read too.</li>
+<li><b>A link in the wrong hands.</b> Whoever has a working invite link can come in. Share it as you would share a key.</li>
+</ul>
+<p>Nobody outside the project has audited Airflow yet. The code is public, so anybody can look.</p>
+
+<h2 id="tips">Five habits that help</h2>
+<ol>
+<li>Choose a long password that you do not use elsewhere.</li>
+<li>Save the recovery key outside the computer.</li>
+<li>Use the desktop app for the things that matter most.</li>
+<li>Keep dangerous actions of your agents on <b>ask</b> or <b>never</b>.</li>
+<li>In a private chat, compare the safety number with the other person, by phone or face to face. If it is the same, nobody is in the middle.</li>
+</ol>
+
+<h2 id="more">For those who want every detail</h2>
+<p>The <a href="https://github.com/lucky-straight/airflow/blob/main/docs/security.md">security design</a> names the methods, the keys and all the limits. If you found a problem, please <a href="https://github.com/lucky-straight/airflow/security/advisories/new">tell us in private</a>, so that we can fix it before others use it.</p>
+
+</main>
+<footer><small><a href="./">Airflow</a>. <a href="security.html">Security</a>. <a href="privacy.html">Privacy</a>. <a href="terms.html">Terms</a>. <a href="https://github.com/lucky-straight/airflow">Source code</a>.</small></footer>
+</body>
+</html>
