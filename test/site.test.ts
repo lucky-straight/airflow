@@ -24,7 +24,7 @@ test('whoever downloads the app for macOS gets the three steps, and the browser 
   assert.equal(steps.match(/<li/g)!.length, 3)
   assert.match(page, /<dialog id="mac-steps"/); assert.match(page, /querySelectorAll\('\[href\$="\.dmg"\]'\)/)
   assert.match(hero, /join#[^>]+>.*Join the community/)
-  for (const f of ['index', 'privacy', 'terms', 'guide']) assert.match(readFileSync(join(root, `site/${f}.html`), 'utf8'), /<a class="btn small accent" href="https:\/\/app\.airflow-net\.it">Open in browser</)
+  for (const f of ['index', 'security', 'privacy', 'terms', 'guide']) assert.match(readFileSync(join(root, `site/${f}.html`), 'utf8'), /<a class="btn small accent" href="https:\/\/app\.airflow-net\.it">Open in browser</)
 })
 
 test('every page of the site finds its pictures and its links, and the app opens a guide that exists', () => {
